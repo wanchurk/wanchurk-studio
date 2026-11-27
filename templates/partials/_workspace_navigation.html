@@ -31,7 +31,8 @@
     </div>
 </details>
 
-{% if sidebar_can_use_inbox %}
+{% url 'commerce:inbox' workspace_id=request.workspace.id as shop_inbox_url %}
+{% if sidebar_can_use_inbox and shop_inbox_url %}
 <details class="sidebar-workspace-section" name="workspace-tools" data-workspace-section="commerce"{% if route.app_name == 'commerce' %} open{% endif %}>
     <summary class="sidebar-nav-item sidebar-workspace-summary{% if route.app_name == 'commerce' %} is-current{% endif %}"
              @click="if (sidebarIsRail) { $event.preventDefault(); $el.parentElement.open = true; sidebarCollapsed = false }"
@@ -41,7 +42,7 @@
         {% include 'partials/_workspace_nav_chevron.html' %}
     </summary>
     <div class="sidebar-workspace-children">
-        <a class="sidebar-workspace-leaf" href="{% url 'commerce:inbox' workspace_id=request.workspace.id %}"{% if route.app_name == 'commerce' %} aria-current="page"{% endif %}>
+        <a class="sidebar-workspace-leaf" href="{{ shop_inbox_url }}"{% if route.app_name == 'commerce' %} aria-current="page"{% endif %}>
             <span>{% trans "Shop Inbox" %}</span>
         </a>
     </div>

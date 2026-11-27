@@ -13,6 +13,7 @@ from apps.members.models import CustomRole, WorkspaceMembership
 from apps.workspaces.models import Workspace
 
 pytestmark = pytest.mark.django_db
+commerce_preview = pytest.mark.urls("tests.urls_commerce_preview")
 
 
 @pytest.fixture
@@ -36,6 +37,7 @@ def _triage_revision(response):
     return int(field[1])
 
 
+@commerce_preview
 def test_commerce_inbox_starts_with_an_explicit_manual_intake_state(client, ops_workspace):
     url = f"/workspace/{ops_workspace.pk}/commerce/inbox/"
     client.cookies["ui_lang"] = "zh"
@@ -48,6 +50,35 @@ def test_commerce_inbox_starts_with_an_explicit_manual_intake_state(client, ops_
     assert "发送回复" not in response.content.decode()
 
 
+def test_unlisted_shop_inbox_leaves_social_inbox_available(client, ops_workspace):
+    args = {"workspace_id": ops_workspace.pk}
+    client.cookies["ui_lang"] = "zh"
+    calendar = client.get(reverse("calendar:calendar", kwargs=args))
+    assert calendar.status_code == 200
+    html = calendar.content.decode()
+    assert 'data-workspace-section="commerce"' not in html
+    assert "/commerce/inbox/" not in html
+    assert "电商客服" not in html
+    social = reverse("inbox:feed", kwargs=args)
+    assert f'href="{social}"' in html
+    assert client.get(social).status_code == 200
+
+
+def test_unlisted_shop_inbox_bookmarks_and_forms_cannot_read_or_write(client, ops_workspace, triage_conversation):
+    root = f"/workspace/{ops_workspace.pk}/commerce/inbox/"
+    record = triage_conversation
+    detail = f"{root}{record.pk}/"
+    for url in (root, f"{root}new/", detail, f"{detail}update/"):
+        assert client.get(url).status_code == 404, url
+    new_conversation = {"platform": "amazon", "shop_name": "Shop", "subject": "New", "body": "New message"}
+    assert client.post(f"{root}new/", new_conversation).status_code == 404
+    assert client.post(f"{detail}update/", {"revision": record.revision, "status": "resolved"}).status_code == 404
+    assert SupportConversation.objects.for_workspace(ops_workspace.pk).count() == 1
+    record.refresh_from_db()
+    assert (record.body, record.status, record.revision) == ("Original", "open", 1)
+
+
+@commerce_preview
 def test_commerce_sidebar_keeps_social_inbox_separate(client, ops_workspace):
     response = client.get(reverse("calendar:calendar", kwargs={"workspace_id": ops_workspace.pk}))
     html = response.content.decode()
@@ -57,6 +88,7 @@ def test_commerce_sidebar_keeps_social_inbox_separate(client, ops_workspace):
     assert f'href="/workspace/{ops_workspace.pk}/commerce/inbox/"' in html
 
 
+@commerce_preview
 def test_manual_buyer_conversation_keeps_a_draft_and_can_be_resolved(client, ops_workspace, org_owner):
     root = f"/workspace/{ops_workspace.pk}/commerce/inbox/"
     response = client.post(
@@ -89,6 +121,7 @@ def test_manual_buyer_conversation_keeps_a_draft_and_can_be_resolved(client, ops
     assert "Bag colour question" in client.get(f"{root}?status=resolved").content.decode()
 
 
+@commerce_preview
 def test_stale_commerce_triage_requires_review_before_saving_again(client, ops_workspace, triage_conversation):
     record = triage_conversation
     args = {"workspace_id": ops_workspace.pk, "conversation_id": record.pk}
@@ -132,6 +165,7 @@ def test_stale_commerce_triage_requires_review_before_saving_again(client, ops_w
 
 
 @pytest.mark.parametrize("revision", [None, "not-a-version", "0", str(2**63)])
+@commerce_preview
 def test_commerce_triage_rejects_invalid_revision(client, ops_workspace, triage_conversation, revision):
     record = triage_conversation
     url = reverse("commerce:update", kwargs={"workspace_id": ops_workspace.pk, "conversation_id": record.pk})
@@ -149,6 +183,7 @@ def test_commerce_triage_rejects_invalid_revision(client, ops_workspace, triage_
     assert (record.reply_draft, record.status) == ("", "open")
 
 
+@commerce_preview
 def test_invalid_commerce_triage_keeps_the_submitted_revision(client, ops_workspace, triage_conversation):
     record = triage_conversation
     args = {"workspace_id": ops_workspace.pk, "conversation_id": record.pk}
@@ -169,6 +204,7 @@ def test_invalid_commerce_triage_keeps_the_submitted_revision(client, ops_worksp
     assert (record.reply_draft, record.status) == (saved_draft, "resolved")
 
 
+@commerce_preview
 def test_commerce_cannot_open_or_update_other_workspace_conversation(client, ops_workspace, org_owner):
     other = Workspace.objects.create(name="Other workspace", organization=ops_workspace.organization)
     WorkspaceMembership.objects.create(user=org_owner, workspace=other, workspace_role="manager")
@@ -182,6 +218,7 @@ def test_commerce_cannot_open_or_update_other_workspace_conversation(client, ops
     assert record.status == SupportConversation.Status.OPEN
 
 
+@commerce_preview
 def test_viewer_does_not_get_commerce_navigation_or_access(client, ops_workspace, org_owner):
     WorkspaceMembership.objects.filter(user=org_owner, workspace=ops_workspace).update(workspace_role="viewer")
     response = client.get(reverse("calendar:calendar", kwargs={"workspace_id": ops_workspace.pk}))
@@ -226,6 +263,7 @@ def test_first_creative_brief_is_visible_in_an_uninitialized_ideas_board(client,
     assert IdeaGroup.objects.for_workspace(ops_workspace.pk).count() == 4
 
 
+@commerce_preview
 def test_commerce_read_only_custom_role_cannot_create_or_triage(client, ops_workspace, org_owner):
     role = CustomRole.objects.create(
         organization=ops_workspace.organization, name="Can read conversations", permissions={"use_inbox": True}
@@ -249,6 +287,7 @@ def test_commerce_read_only_custom_role_cannot_create_or_triage(client, ops_work
     assert record.status == SupportConversation.Status.OPEN
 
 
+@commerce_preview
 def test_mutations_require_csrf_and_get_does_not_update(client, ops_workspace, org_owner):
     client = Client(enforce_csrf_checks=True)
     client.force_login(org_owner)
@@ -265,6 +304,7 @@ def test_mutations_require_csrf_and_get_does_not_update(client, ops_workspace, o
     assert record.status == SupportConversation.Status.OPEN
 
 
+@commerce_preview
 def test_invalid_conversation_and_brief_values_do_not_write(client, ops_workspace):
     args = {"workspace_id": ops_workspace.pk}
     response = client.post(
