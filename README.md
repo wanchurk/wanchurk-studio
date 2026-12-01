@@ -86,20 +86,27 @@ A hosted build runs this repository as-is, with no setup or maintenance required
 
 If you'd rather self-host, choose one of the options below.
 
-### One-Click Deploy
+### Deploy From This Repository
 
-| [![Deploy to Heroku](https://www.herokucdn.com/deploy/button.svg)](https://heroku.com/deploy?template=https://github.com/wanchurk/wanchurk-studio) | [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/wanchurk/wanchurk-studio) | [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/wanchurk-studio) |
-|:---:|:---:|:---:|
+Copy this repository's URL and point your platform at it. Each platform reads the manifest already in the repo, so there is nothing to pre-configure:
 
-Each button deploys this repository straight from its manifest — `Procfile` + `app.json` (Heroku), `render.yaml` (Render), `railway.toml` (Railway). **If this repo is private the one-click fetch won't run:** instead connect your GitHub account on the platform and pick the repo — Heroku via Git Integration, Render and Railway via "Deploy from repo".
+```
+https://github.com/wanchurk/wanchurk-studio
+```
+
+- **Heroku** — New → Create new app → Deployment method **GitHub** → pick the repo.
+- **Render** — New → **Blueprint** → connect the repo.
+- **Railway** — New project → **Deploy from GitHub repo** → pick the repo.
+
+The repository must be public for a platform to fetch it on your behalf; otherwise connect your own GitHub account and select the repo. Manifests used on import: `Procfile` + `app.json` (Heroku), `render.yaml` (Render), `railway.toml` (Railway).
 
 After deploying, set these environment variables in your platform's dashboard:
 
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `DJANGO_SETTINGS_MODULE` | Auto-set | `config.settings.production`. Set if deployment config has not placed it. |
-| `SECRET_KEY` | Auto-generated | Django secret key. Set automatically by the deploy button. |
-| `ENCRYPTION_KEY_SALT` | Auto-generated | Encryption salt. Set automatically by the deploy button. |
+| `SECRET_KEY` | Auto-generated | Django secret key. Set from the platform manifest when you import the repo. |
+| `ENCRYPTION_KEY_SALT` | Auto-generated | Encryption salt. Set from the platform manifest when you import the repo. |
 | `DATABASE_URL` | Auto-provisioned | PostgreSQL connection string. Set automatically. |
 | `ALLOWED_HOSTS` | Yes | Your app's domain, e.g. `your-app.herokuapp.com` |
 | `APP_URL` | Yes | Full public URL, e.g. `https://your-app.herokuapp.com` |
@@ -303,7 +310,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 
 | Platform | Config file | Notes |
 |----------|-------------|-------|
-| **Heroku** | `Procfile` + `app.json` | Deploy-button ready. Must use Basic+ dynos (Eco dynos break the worker). |
+| **Heroku** | `Procfile` + `app.json` | Import from your GitHub repo. Must use Basic+ dynos (Eco dynos break the worker). |
 | **Railway** | `railway.toml` | The template provisions three services: web (Gunicorn, runs `migrate` on startup), worker (`python manage.py run_studio_worker`), and managed PostgreSQL. The web service's startup `migrate` fires the `post_migrate` hooks that register the recurring tasks, so scheduling works out of the box. |
 | **Render** | `render.yaml` | Blueprint with web, worker, PostgreSQL. Must use paid tier. |
 
@@ -405,7 +412,7 @@ wanchurk-studio/
 ├── Caddyfile                  # Reverse proxy + auto-HTTPS config
 ├── .env.example               # All environment variables
 ├── Procfile                   # Heroku
-├── app.json                   # Heroku deploy button
+├── app.json                   # Heroku app manifest
 ├── railway.toml               # Railway config
 └── render.yaml                # Render blueprint
 ```
