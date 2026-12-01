@@ -2,6 +2,7 @@
 
 import re
 from html import escape
+from html.parser import HTMLParser
 
 import pytest
 from django.test import Client
@@ -62,6 +63,51 @@ def test_unlisted_shop_inbox_leaves_social_inbox_available(client, ops_workspace
     social = reverse("inbox:feed", kwargs=args)
     assert f'href="{social}"' in html
     assert client.get(social).status_code == 200
+
+
+def test_checklist_reserves_space_below_main_on_drawer_screens(client, ops_workspace):
+    response = client.get(reverse("calendar:calendar", kwargs={"workspace_id": ops_workspace.pk}))
+    assert response.status_code == 200
+    html = response.content.decode()
+    checklist = re.search(r'<div id="onboarding-checklist"[^>]*?\bclass="([^"]+)"', html)
+    assert checklist, "The checklist should remain available to a new workspace"
+    classes = checklist[1].split()
+    assert "fixed" not in classes and "lg:fixed" in classes
+    # It must share the main flex column; a normal-flow widget outside the
+    # viewport-height shell would instead end up below the entire application.
+    assert html[: checklist.start()].rstrip().endswith("</main>")
+
+
+class _ButtonTags(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.buttons: list[dict[str, str | None]] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "button":
+            self.buttons.append(dict(attrs))
+
+
+@pytest.mark.parametrize(("lang", "label"), [("zh", "关闭菜单"), ("en", "Close menu")])
+def test_mobile_close_is_named_inside_workspace_drawer(client, ops_workspace, lang, label):
+    client.cookies["ui_lang"] = lang
+    response = client.get(reverse("media_library:index", kwargs={"workspace_id": ops_workspace.pk}))
+    assert response.status_code == 200
+    sidebar = response.content.decode().split('<aside id="workspace-sidebar"', 1)[1].split("</aside>", 1)[0]
+    tags = _ButtonTags()
+    tags.feed('<aside id="workspace-sidebar"' + sidebar + "</aside>")
+    assert [button.get("type") for button in tags.buttons if button.get("aria-label") == label] == ["button"]
+
+
+def test_mobile_media_folder_trigger_does_not_float_over_the_checklist(client, ops_workspace):
+    response = client.get(reverse("media_library:index", kwargs={"workspace_id": ops_workspace.pk}))
+    assert response.status_code == 200
+    html = response.content.decode()
+    trigger = re.search(r'<button\b[^>]*\baria-controls="media-folder-sidebar"[^>]*>', html)
+    assert trigger, "Mobile users need a folder button associated with the folder panel"
+    classes = re.search(r'\bclass="([^"]+)"', trigger[0])
+    assert classes and {"fixed", "absolute"}.isdisjoint(classes[1].split())
+    assert 'id="media-folder-sidebar"' in html
 
 
 def test_unlisted_shop_inbox_bookmarks_and_forms_cannot_read_or_write(client, ops_workspace, triage_conversation):

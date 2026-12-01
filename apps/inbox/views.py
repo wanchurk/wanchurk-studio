@@ -4,19 +4,27 @@ import logging
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q
-from django.http import HttpResponse
-from django.shortcuts import get_object_or_404, redirect, render
+from django.db.models import Exists, Q
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_list_or_404, get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
+from django.views.decorators.vary import vary_on_headers
 
-from apps.members.decorators import require_permission
-from apps.members.models import WorkspaceMembership
+from apps.members.decorators import membership_permissions, require_permission
+from apps.members.models import BUILTIN_ROLE_PERMISSIONS, WorkspaceMembership
 from apps.notifications.engine import notify
 from apps.notifications.models import EventType
 from apps.social_accounts.models import SocialAccount
 from apps.workspaces.models import Workspace
 
 from . import services as inbox_services
+from .conversations import (
+    MESSAGES_PER_PAGE,
+    browser_conversation_key,
+    conversation_feed,
+    conversation_members,
+    selected_conversation_members,
+)
 from .forms import (
     AssignForm,
     BulkActionForm,
@@ -37,31 +45,52 @@ from .models import (
 
 logger = logging.getLogger(__name__)
 
-MESSAGES_PER_PAGE = 50
-
 
 def _detail_context(workspace, message, *, actor=None):
     """Build the full context needed for the message detail panel."""
+    if message.workspace_id != workspace.pk:
+        raise Http404
     sla_config = InboxSLAConfig.objects.filter(workspace=workspace, is_active=True).first()
     saved_replies = SavedReply.objects.for_workspace(workspace.id)
     team_members = WorkspaceMembership.objects.filter(
         workspace=workspace,
     ).select_related("user")
-    replies = list(message.replies.select_related("author"))
-    notes = list(message.internal_notes.select_related("author"))
+    is_dm = message.message_type == InboxMessage.MessageType.DM
+    if is_dm:
+        incoming = get_list_or_404(
+            conversation_members(message)
+            .prefetch_related("social_account", "assigned_to")
+            .order_by("received_at", "pk")
+        )
+        message = incoming[-1]
+    else:
+        incoming = [message]
+    member_ids = [item.pk for item in incoming]
+    replies = list(
+        InboxReply.objects.filter(inbox_message_id__in=member_ids).select_related("author").order_by("created_at", "pk")
+    )
+    notes = InternalNote.objects.filter(inbox_message_id__in=member_ids).select_related("author")
     # Sent replies sit in the chronological thread; drafts (and failed
     # sends awaiting a retry) are pending work, surfaced by the composer.
     sent_replies = [r for r in replies if r.status == InboxReply.Status.SENT]
     draft_replies = [r for r in replies if r.status != InboxReply.Status.SENT]
-    thread = sorted(
-        [("reply", r, r.sent_at or r.created_at) for r in sent_replies] + [("note", n, n.created_at) for n in notes],
-        key=lambda x: x[2],
+    thread = [("incoming", item, item.received_at) for item in incoming] if is_dm else []
+    thread.extend(("reply", r, r.sent_at or r.created_at) for r in sent_replies)
+    thread.extend(("note", n, n.created_at) for n in notes)
+    order = {"incoming": 0, "reply": 1, "note": 2}
+    thread.sort(key=lambda entry: (entry[2], order[entry[0]], entry[1].pk))
+    child_messages = (
+        ()
+        if is_dm
+        else InboxMessage.objects.filter(workspace=workspace, parent_message=message).select_related("social_account")
     )
-    child_messages = InboxMessage.objects.filter(parent_message=message).select_related("social_account")
     return {
         "workspace": workspace,
         "message": message,
+        "conversation_key": browser_conversation_key(message),
         "thread": thread,
+        "is_dm_conversation": is_dm,
+        "conversation_count": len(incoming) + len(sent_replies),
         "draft_replies": draft_replies,
         "child_messages": child_messages,
         "sla_config": sla_config,
@@ -94,78 +123,73 @@ def _get_workspace(request, workspace_id):
 
 @login_required
 @require_permission("use_inbox")
+@vary_on_headers("HX-Request", "HX-History-Restore-Request", "X-Inbox-Controls")
 def inbox_feed(request, workspace_id):
     """Main inbox feed with filtering, pagination, and split-panel layout."""
     workspace = _get_workspace(request, workspace_id)
+    context = _feed_context(request, workspace)
 
-    qs = InboxMessage.objects.for_workspace(workspace.id).select_related("social_account", "assigned_to")
+    if request.htmx and not request.htmx.history_restore_request:
+        # Only the feed controls opt in; other HTMX callers still receive just the rows.
+        if request.headers.get("X-Inbox-Controls") == "true":
+            return render(request, "inbox/partials/_feed_update.html", context)
+        return render(request, "inbox/partials/_message_list.html", context)
+    return render(request, "inbox/feed.html", context)
+
+
+def _feed_filters(request):
+    scope_filter = Q()
+    member_filter = Q()
 
     # View shortcuts
     view = request.GET.get("view", "all")
     if view == "mine":
-        qs = qs.filter(assigned_to=request.user)
+        member_filter &= Q(assigned_to=request.user)
     elif view == "unassigned":
-        qs = qs.filter(assigned_to__isnull=True)
+        member_filter &= Q(assigned_to__isnull=True)
+    else:
+        view = "all"
 
     # Filters
-    platforms = request.GET.getlist("platform")
+    def filter_values(key):
+        # A select's empty ("All") option imposes no constraint.
+        return [value for value in request.GET.getlist(key) if value]
+
+    platforms = filter_values("platform")
     if platforms:
-        qs = qs.filter(social_account__platform__in=platforms)
+        scope_filter &= Q(social_account__platform__in=platforms)
 
-    accounts = request.GET.getlist("account")
+    accounts = filter_values("account")
     if accounts:
-        qs = qs.filter(social_account_id__in=accounts)
+        scope_filter &= Q(social_account_id__in=accounts)
 
-    types = request.GET.getlist("type")
+    types = filter_values("type")
     if types:
-        qs = qs.filter(message_type__in=types)
+        scope_filter &= Q(message_type__in=types)
 
-    statuses = request.GET.getlist("status")
+    statuses = filter_values("status")
     if statuses:
-        qs = qs.filter(status__in=statuses)
+        member_filter &= Q(status__in=statuses)
 
     assigned = request.GET.get("assigned")
     if assigned:
-        qs = qs.filter(assigned_to__isnull=True) if assigned == "unassigned" else qs.filter(assigned_to_id=assigned)
+        member_filter &= Q(assigned_to__isnull=True) if assigned == "unassigned" else Q(assigned_to_id=assigned)
 
-    sentiments = request.GET.getlist("sentiment")
+    sentiments = filter_values("sentiment")
     if sentiments:
-        qs = qs.filter(sentiment__in=sentiments)
+        member_filter &= Q(sentiment__in=sentiments)
 
     date_from = request.GET.get("date_from")
     if date_from:
-        qs = qs.filter(received_at__date__gte=date_from)
+        member_filter &= Q(received_at__date__gte=date_from)
 
     date_to = request.GET.get("date_to")
     if date_to:
-        qs = qs.filter(received_at__date__lte=date_to)
+        member_filter &= Q(received_at__date__lte=date_to)
 
     q = request.GET.get("q", "").strip()
-    if q:
-        qs = qs.filter(Q(body__icontains=q) | Q(sender_name__icontains=q) | Q(sender_handle__icontains=q))
-
-    messages = qs[:MESSAGES_PER_PAGE]
-
-    # SLA config for countdown display
-    sla_config = InboxSLAConfig.objects.filter(workspace=workspace, is_active=True).first()
-
-    # Team members for assignment dropdown
-    team_members = WorkspaceMembership.objects.filter(
-        workspace=workspace,
-    ).select_related("user")
-
-    # Connected accounts for filter dropdown
-    social_accounts = SocialAccount.objects.filter(
-        workspace=workspace,
-        connection_status=SocialAccount.ConnectionStatus.CONNECTED,
-    )
-
-    context = {
-        "workspace": workspace,
-        "inbox_messages": messages,
-        "sla_config": sla_config,
-        "team_members": team_members,
-        "social_accounts": social_accounts,
+    query = {"member_filter": member_filter, "scope_filter": scope_filter, "search": q, "limit": MESSAGES_PER_PAGE}
+    return query, {
         "current_view": view,
         "active_filters": {
             "platform": platforms,
@@ -180,9 +204,32 @@ def inbox_feed(request, workspace_id):
         },
     }
 
-    if request.htmx:
-        return render(request, "inbox/partials/_message_list.html", context)
-    return render(request, "inbox/feed.html", context)
+
+def _feed_context(request, workspace):
+    query, controls = _feed_filters(request)
+    messages = conversation_feed(workspace.pk, **query)
+
+    # SLA config for countdown display
+    sla_config = InboxSLAConfig.objects.filter(workspace=workspace, is_active=True).first()
+
+    # Evaluated only when rendering the permission-gated bulk assignment controls.
+    team_members = _bulk_assignees(workspace).select_related("user").order_by("user__name", "user__email")
+
+    # Connected accounts for filter dropdown
+    social_accounts = SocialAccount.objects.filter(
+        workspace=workspace,
+        connection_status=SocialAccount.ConnectionStatus.CONNECTED,
+    )
+
+    return {
+        "workspace": workspace,
+        "inbox_messages": messages,
+        "can_bulk_action": membership_permissions(request).get("reply_from_inbox", False),
+        "sla_config": sla_config,
+        "team_members": team_members,
+        "social_accounts": social_accounts,
+        **controls,
+    }
 
 
 # --- Message Detail ---
@@ -199,10 +246,12 @@ def message_detail(request, workspace_id, message_id):
         workspace=workspace,
     )
 
-    # Mark as read → open
-    if message.status == InboxMessage.Status.UNREAD:
-        message.status = InboxMessage.Status.OPEN
-        message.save(update_fields=["status"])
+    # The clicked anchor may already be open, resolved, or archived while an
+    # older member is unread. Guard the transition at the database write.
+    if message.message_type == InboxMessage.MessageType.DM or message.status == InboxMessage.Status.UNREAD:
+        conversation_members(message).filter(status=InboxMessage.Status.UNREAD).update(status=InboxMessage.Status.OPEN)
+        if message.message_type != InboxMessage.MessageType.DM:
+            message.refresh_from_db(fields=["status"])
 
     context = _detail_context(workspace, message, actor=request.user)
 
@@ -392,12 +441,15 @@ def assign_message(request, workspace_id, message_id):
     else:
         message.assigned_to = None
 
-    message.save(update_fields=["assigned_to"])
+    assignee = message.assigned_to
+    conversation_members(message).update(assigned_to=assignee)
+    context = _detail_context(workspace, message, actor=request.user)
+    message = context["message"]
 
     # Notify the assignee
-    if message.assigned_to and message.assigned_to != request.user:
+    if assignee and assignee != request.user:
         notify(
-            user=message.assigned_to,
+            user=assignee,
             event_type=EventType.NEW_INBOX_MESSAGE,
             title=f"You were assigned a {message.get_message_type_display()}",
             body=f"From {message.sender_name}: {message.body[:100]}",
@@ -407,7 +459,6 @@ def assign_message(request, workspace_id, message_id):
             },
         )
 
-    context = _detail_context(workspace, message, actor=request.user)
     return render(request, "inbox/partials/_message_panel.html", context)
 
 
@@ -427,7 +478,7 @@ def change_status(request, workspace_id, message_id):
         return HttpResponse("Invalid status.", status=400)
 
     message.status = form.cleaned_data["status"]
-    message.save(update_fields=["status"])
+    conversation_members(message).update(status=message.status)
 
     context = _detail_context(workspace, message, actor=request.user)
     return render(request, "inbox/partials/_message_panel.html", context)
@@ -459,7 +510,18 @@ def change_sentiment(request, workspace_id, message_id):
 # --- Bulk Actions ---
 
 
+def _bulk_assignees(workspace):
+    """Active members who can open the inbox (including custom roles)."""
+    inbox_roles = [role for role, permissions in BUILTIN_ROLE_PERMISSIONS.items() if permissions.get("use_inbox")]
+    return WorkspaceMembership.objects.filter(
+        Q(custom_role__isnull=True, workspace_role__in=inbox_roles) | Q(custom_role__permissions__use_inbox=True),
+        workspace=workspace,
+        user__is_active=True,
+    )
+
+
 @login_required
+@require_permission("use_inbox")
 @require_permission("reply_from_inbox")
 @require_POST
 def bulk_action(request, workspace_id):
@@ -472,9 +534,9 @@ def bulk_action(request, workspace_id):
 
     message_ids = form.cleaned_data["message_ids"]
     action = form.cleaned_data["action"]
-    value = form.cleaned_data.get("value", "")
 
-    qs = InboxMessage.objects.filter(id__in=message_ids, workspace=workspace)
+    query, _ = _feed_filters(request)
+    qs = selected_conversation_members(workspace.id, message_ids, **query)
 
     if action == "mark_read":
         qs.filter(status=InboxMessage.Status.UNREAD).update(status=InboxMessage.Status.OPEN)
@@ -482,18 +544,14 @@ def bulk_action(request, workspace_id):
         qs.exclude(status=InboxMessage.Status.ARCHIVED).update(status=InboxMessage.Status.RESOLVED)
     elif action == "archive":
         qs.update(status=InboxMessage.Status.ARCHIVED)
-    elif action == "assign" and value:
-        membership = WorkspaceMembership.objects.filter(workspace=workspace, user_id=value).first()
-        if membership:
-            qs.update(assigned_to=membership.user)
+    elif action == "assign":
+        target = form.cleaned_data["value"]
+        assignee = _bulk_assignees(workspace).filter(user_id=target)
+        # Recheck eligibility in the write itself. An empty selection is still a valid no-op.
+        if not qs.filter(Exists(assignee)).update(assigned_to_id=target) and not assignee.exists():
+            return HttpResponse("This member is unavailable. Choose another member.", status=400)
 
-    # Re-fetch and return updated list
-    messages = InboxMessage.objects.for_workspace(workspace.id).select_related("social_account", "assigned_to")[
-        :MESSAGES_PER_PAGE
-    ]
-
-    context = {"workspace": workspace, "inbox_messages": messages}
-    return render(request, "inbox/partials/_message_list.html", context)
+    return render(request, "inbox/partials/_message_list.html", _feed_context(request, workspace))
 
 
 # --- Saved Replies ---

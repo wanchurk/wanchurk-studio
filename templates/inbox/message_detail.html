@@ -5,7 +5,14 @@
 
 {% block extra_head %}
 <style>
+    {% include "inbox/partials/_desktop_checklist.css" %}
     .inbox-detail-full { margin: -1.5rem; height: calc(100% + 3rem); }
+    @media (min-width: 64rem) {
+        /* The detail fills main's padding; the timeline, not the inset wrapper, scrolls. */
+        :has(> .inbox-detail-full) { overflow: visible; }
+        .inbox-detail-full { display: flex; flex-direction: column; min-height: 0; }
+        .inbox-detail-full > #inbox-detail-panel { min-height: 0; }
+    }
     .badge-pill {
         display: inline-flex; align-items: center; gap: 3px;
         font-size: 10px; font-weight: 600; padding: 2px 7px;
@@ -54,8 +61,10 @@
             {% trans "Back to Inbox" %}
         </a>
     </div>
-    <div id="inbox-detail-panel" class="flex-1" style="height: calc(100% - 41px);">
+    <div id="inbox-detail-panel" x-data="inboxPanel()" class="flex-1" style="height: calc(100% - 41px);">
         {% include "inbox/partials/_message_panel.html" %}
     </div>
 </div>
 {% endblock %}
+
+{% block extra_js %}{% include "inbox/partials/_panel_script.html" %}{% endblock %}

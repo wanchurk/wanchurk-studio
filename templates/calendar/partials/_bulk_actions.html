@@ -1,0 +1,41 @@
+{% load i18n %}
+<div x-data>
+    <div x-cloak x-show="$store.sel.count > 0" x-effect="document.body.classList.toggle('has-selection', $store.sel.count > 0)"
+         class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-1 bg-stone-900 text-white rounded-full shadow-2xl pl-4 pr-2 py-2">
+        <span class="text-sm font-medium whitespace-nowrap" aria-live="polite"><span x-text="$store.sel.count"></span> {% trans "selected" %}</span>
+        <span class="w-px h-5 bg-white/20 mx-1.5"></span>
+        <button type="button" @click="$store.sel.ask('draft')" :disabled="$store.sel.busy" class="px-3 py-1.5 text-xs font-semibold rounded-full hover:bg-white/10">{% trans "Draft" %}</button>
+        {% if can_bulk_publish %}
+        <button type="button" data-bulk-action="publish" @click="$store.sel.ask('publish')" :disabled="$store.sel.busy || !$store.sel.mayPublish" aria-describedby="bulk-publish-hint"
+                class="px-3 py-1.5 text-xs font-semibold rounded-full bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50">{% trans "Publish" %}</button>
+        <span id="bulk-publish-hint" x-cloak x-show="!$store.sel.mayPublish" class="text-xs">{% trans "Deselect posts that cannot be published." %}</span>
+        {% endif %}
+        <button type="button" @click="$store.sel.ask('delete')" :disabled="$store.sel.busy" class="px-3 py-1.5 text-xs font-semibold rounded-full text-red-300 hover:bg-red-500/20">{% trans "Delete" %}</button>
+        <button type="button" @click="$store.sel.clear()" :disabled="$store.sel.busy" class="w-7 h-7 rounded-full hover:bg-white/10" aria-label="{% trans 'Clear selection' %}">×</button>
+    </div>
+
+    <dialog id="bulk-confirmation" aria-labelledby="bulk-review-title" @cancel.prevent="$store.sel.cancel()" @click.self="$store.sel.cancel()"
+            class="m-auto rounded-2xl p-0 shadow-2xl bg-white text-stone-900">
+        <div class="p-6 text-left">
+            <h3 id="bulk-review-title" class="text-base font-bold"><span x-show="$store.sel.pending?.action === 'publish'">{% trans "Review bulk publish" %}</span><span x-show="$store.sel.pending?.action === 'delete'">{% trans "Delete posts?" %}</span></h3>
+            <p class="mt-2 text-sm"><span>{% trans "Selected posts:" %}</span> <strong x-text="$store.sel.pending?.rows.length"></strong></p>
+            <div x-show="$store.sel.pending?.action === 'publish'">
+                <p class="mt-2 text-sm text-stone-600">{% trans "These posts will be queued for publishing, not sent immediately." %}</p>
+                <h4 class="mt-4 text-sm font-semibold">{% trans "Target accounts" %}</h4>
+                <ul class="bulk-account-list mt-1 text-sm" aria-label="{% trans 'Target accounts' %}">
+                    <template x-for="account in ($store.sel.pending?.accounts || [])" :key="account.id">
+                        <li><span x-text="account.label"></span> <span class="text-stone-500" x-text="'× ' + account.count"></span></li>
+                    </template>
+                </ul>
+            </div>
+            <p x-show="$store.sel.pending?.action === 'delete'" class="mt-2 text-sm text-stone-600">{% trans "This cannot be undone." %}</p>
+            <div class="flex justify-end gap-2 mt-5">
+                <button type="button" autofocus @click="$store.sel.cancel()" class="px-4 py-2 text-sm font-semibold rounded-full border border-stone-200">{% trans "Cancel" %}</button>
+                <button type="button" @click="$store.sel.confirm()" :disabled="!$store.sel.pending || $store.sel.busy"
+                        :class="$store.sel.pending?.action === 'delete' ? 'bg-red-500' : 'bg-emerald-500'" class="px-4 py-2 text-sm font-semibold rounded-full text-white disabled:opacity-50">
+                    <span x-show="$store.sel.pending?.action === 'publish'">{% trans "Confirm publish" %}</span><span x-show="$store.sel.pending?.action === 'delete'">{% trans "Delete" %}</span>
+                </button>
+            </div>
+        </div>
+    </dialog>
+</div>

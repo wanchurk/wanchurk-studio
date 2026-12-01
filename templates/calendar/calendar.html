@@ -9,7 +9,7 @@
 
     <div class="flex items-center gap-3">
         <!-- List / Calendar toggle -->
-        <div class="flex items-center bg-stone-50 rounded-full p-0.5" x-data="{ activeMode: '{{ mode|default:'calendar' }}' }">
+        <div class="flex items-center bg-stone-50 rounded-full p-0.5" hx-sync="#publish-body:replace" x-data="{ activeMode: '{{ mode|default:'calendar' }}' }">
             <button class="view-btn{% if mode == 'list' %} active{% endif %}" :class="{ active: activeMode === 'list' }"
                     @click="activeMode = 'list'"
                     hx-get="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=list&tab={{ active_tab|default:'queue' }}&_switch_mode=1"
@@ -339,7 +339,17 @@
     .cal-select-box.is-checked { background: #F97316; border-color: #F97316; }
     .cal-select-box:hover { border-color: #F97316; }
     /* In list rows the checkbox is always visible (there's room). */
-    .row-select-box { opacity: 1; }
+    .row-select-box, .post-chip:focus-within .cal-select-box { opacity: 1; }
+    .cal-select-box:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .bulk-pick-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.5rem 1rem; }
+    .bulk-pick-controls button { border: 1px solid var(--border); border-radius: 0.5rem; padding: 0.3rem 0.65rem; color: var(--text-secondary); font-size: 0.75rem; font-weight: 600; }
+    .bulk-pick-controls button:not(:disabled):hover { background: var(--surface-1); color: var(--text-primary); }
+    .bulk-pick-controls button:disabled { opacity: 0.5; cursor: not-allowed; }
+    #bulk-confirmation { position: fixed; inset: 0; margin: auto; width: min(28rem, calc(100% - 2rem)); max-height: 85vh; }
+    /* Leave ordinary clicks on Next/Previous reachable above the floating action bar. */
+    body.has-selection .publish-pages { padding-bottom: 6rem; }
+    #bulk-confirmation::backdrop { background: rgb(0 0 0 / 45%); }
+    .bulk-account-list { max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; }
     /* The shared toast host and the selection bar both sit bottom-centre. Lift
        the toasts clear while a selection is active, so a rejected bulk action
        doesn't render its own explanation on top of the bar it came from. */
@@ -415,52 +425,16 @@
         {% include "calendar/partials/publish_calendar_shell.html" %}
     {% endif %}
 </div>
+<template id="publish-read-error">
+    <div role="alert" class="py-6 text-center text-sm">
+        <p>{% trans "Could not load these posts. Refresh to try again." %}</p>
+        <button type="button" class="mt-2 font-semibold underline">{% trans "Retry" %}</button>
+    </div>
+</template>
 {# Toast host — outside #tab-content so an approval action's list refresh doesn't tear down the toast #}
 {% include "approvals/partials/_toasts.html" %}
 
-{% comment %}Floating bulk-selection bar — outside the swapped regions so the
-selection survives grid reloads / tab switches. Shown when ≥1 chip/row is
-ticked (see the `sel` Alpine store).{% endcomment %}
-<div x-data="bulkBar()">
-    {# Floating action bar #}
-    <div x-cloak x-show="$store.sel.count > 0"
-         x-effect="document.body.classList.toggle('has-selection', $store.sel.count > 0)"
-         class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-1 bg-stone-900 text-white rounded-full shadow-2xl pl-4 pr-2 py-2">
-        <span class="text-sm font-medium whitespace-nowrap" x-text="$store.sel.count ? interpolate(gettext('%(count)s selected'), {count: $store.sel.count}, true) : ''"></span>
-        <span class="w-px h-5 bg-white/20 mx-1.5"></span>
-        <button @click="ask('draft')" :disabled="busy" class="px-3 py-1.5 text-xs font-semibold rounded-full hover:bg-white/10 transition-colors disabled:opacity-50">{% trans "Draft" %}</button>
-        <button @click="ask('publish')" :disabled="busy" class="px-3 py-1.5 text-xs font-semibold rounded-full bg-emerald-500 hover:bg-emerald-600 transition-colors disabled:opacity-50">{% trans "Publish" %}</button>
-        <button @click="ask('delete')" :disabled="busy" class="px-3 py-1.5 text-xs font-semibold rounded-full text-red-300 hover:bg-red-500/20 transition-colors disabled:opacity-50">{% trans "Delete" %}</button>
-        <button @click="$store.sel.clear()" class="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center transition-colors" title="{% trans 'Clear selection' %}">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-        </button>
-    </div>
-
-    {% comment %}Confirmation dialog for impactful actions (publish / delete).
-    Draft is reversible so it runs without a prompt.{% endcomment %}
-    <div x-cloak x-show="confirmAction" @keydown.escape.window="confirmAction = null"
-         class="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 px-4" @click.self="confirmAction = null">
-        <div class="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-xs text-center">
-            <div class="w-11 h-11 mx-auto rounded-full flex items-center justify-center mb-3"
-                 :class="confirmAction === 'delete' ? 'bg-red-50 text-red-500' : 'bg-emerald-50 text-emerald-600'">
-                <svg x-show="confirmAction === 'delete'" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-                <svg x-show="confirmAction === 'publish'" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 10l7-7m0 0l7 7m-7-7v18"/></svg>
-            </div>
-            <h3 class="text-base font-bold text-stone-900" x-text="confirmAction === 'delete' ? gettext('Delete posts?') : gettext('Publish now?')"></h3>
-            <p class="text-sm text-stone-500 mt-1 leading-relaxed"
-               x-text="confirmAction === 'delete'
-                   ? interpolate(gettext('Permanently delete %(count)s selected post. This can\'t be undone.'), {count: $store.sel.count}, true)
-                   : interpolate(gettext('Publish %(count)s selected post now — they go out on their platforms shortly.'), {count: $store.sel.count}, true)"></p>
-            <div class="flex gap-2 mt-5">
-                <button @click="confirmAction = null" class="flex-1 px-4 py-2 text-sm font-semibold rounded-full border border-stone-200 text-stone-600 hover:bg-stone-50 transition-colors">{% trans "Cancel" %}</button>
-                <button @click="exec(confirmAction)" :disabled="busy"
-                        :class="confirmAction === 'delete' ? 'bg-red-500 hover:bg-red-600' : 'bg-emerald-500 hover:bg-emerald-600'"
-                        class="flex-1 px-4 py-2 text-sm font-semibold rounded-full text-white transition-colors disabled:opacity-50"
-                        x-text="confirmAction === 'delete' ? gettext('Delete') : gettext('Publish')"></button>
-            </div>
-        </div>
-    </div>
-</div>
+{% include "calendar/partials/_bulk_actions.html" %}
 {% endblock %}
 
 {% block extra_js %}
@@ -477,88 +451,74 @@ function bbFailureToast(res, fallback) {
     });
 }
 
-/* Bulk-selection store (survives HTMX grid/tab swaps) + floating-bar controller. */
-document.addEventListener('alpine:init', () => {
-    Alpine.store('sel', {
-        ids: [],
-        has(id) { return this.ids.includes(id); },
-        toggle(id) { const i = this.ids.indexOf(id); if (i >= 0) this.ids.splice(i, 1); else this.ids.push(id); },
-        clear() { this.ids = []; },
-        get count() { return this.ids.length; },
-    });
+{% include "calendar/partials/_bulk_selection_script.html" %}
+function replaceFilter(params, key, values) {
+    params.delete(key);
+    values.filter(Boolean).forEach(value => params.append(key, value));
+}
+function filteredPublishURL(path, currentQuery) {
+    const url = new URL(path, location.href), current = new URLSearchParams(currentQuery);
+    for (const key of ['channel', 'platform', 'author', 'category', 'tag', 'status', 'tz', 'holidays', 'start_date', 'end_date']) {
+        replaceFilter(url.searchParams, key, current.getAll(key));
+    }
+    return url.pathname + url.search;
+}
+document.body.addEventListener('htmx:configRequest', e => {
+    const button = e.detail.elt;
+    if (!button.matches('.view-btn[hx-target="#publish-body"]')) return;
+    const shell = document.querySelector('#publish-body [data-publish-query]');
+    if (!shell) return;
+    const next = new URL(filteredPublishURL(e.detail.path, shell.dataset.publishQuery), location.href);
+    if (next.searchParams.get('mode') === 'list' && shell.dataset.tab) next.searchParams.set('tab', shell.dataset.tab);
+    e.detail.path = next.pathname + next.search;
+    next.searchParams.delete('_switch_mode');
+    button.setAttribute('hx-push-url', next.pathname + next.search);
 });
-function bulkBar() {
-    return {
-        busy: false,
-        confirmAction: null, // 'publish' | 'delete' pending confirmation, else null
-        // Draft is reversible → run straight away. Publish/Delete open the dialog.
-        ask(action) {
-            if (!Alpine.store('sel').count || this.busy) return;
-            if (action === 'publish' || action === 'delete') { this.confirmAction = action; return; }
-            this.exec(action);
-        },
-        exec(action) {
-            this.confirmAction = null;
-            const store = Alpine.store('sel');
-            if (!store.count || this.busy) return;
-            this.busy = true;
-            const csrf = (document.querySelector('[name=csrfmiddlewaretoken]') || {}).value
-                || (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/) || [])[1] || '';
-            const body = new URLSearchParams();
-            body.set('action', action);
-            store.ids.forEach(id => body.append('platform_post_ids', id));
-            fetch('{% url "calendar:bulk_platform_action" workspace_id=workspace.id %}', {
-                method: 'POST',
-                headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/x-www-form-urlencoded' },
-                body,
-            }).then((res) => {
-                this.busy = false;
-                if (!res.ok) {
-                    // e.g. the publish_directly gate. Keep the selection so the
-                    // user can retry with an action they are allowed to take.
-                    bbFailureToast(res, gettext('Could not complete that action.'));
-                    return;
-                }
-                store.clear();
-                // Refresh whichever view is mounted: the calendar shell reloads
-                // its grid on `calendarRefresh` (from body); publishList reloads
-                // the active tab on the `post-deleted` window event.
-                if (window.htmx) htmx.trigger(document.body, 'calendarRefresh');
-                window.dispatchEvent(new CustomEvent('post-deleted'));
-            }).catch(() => { this.busy = false; });
-        },
+const publishReads = new WeakMap();
+function loadPublishResults(id, url) {
+    const result = document.getElementById(id);
+    if (!result) return;
+    // Use the results container as the HTMX request source as well as target.
+    // Its hx-sync=replace makes the last filter/tab win even on a slow link.
+    const read = Symbol();
+    publishReads.set(result, read);
+    // Keep stale rows inert while loading; the tabs, filters and fresh rows remain usable.
+    for (const child of result.children) child.inert = true;
+    const showFailure = () => {
+        if (!result.isConnected || publishReads.get(result) !== read) return;
+        result.replaceChildren(document.getElementById('publish-read-error').content.cloneNode(true));
+        result.querySelector('button').addEventListener('click', () => loadPublishResults(id, url));
     };
+    // HTMX resolves its promise on HTTP errors; only a transport failure rejects it.
+    const onHttpError = e => {
+        if (e.detail.elt !== result) return;
+        e.stopPropagation(); // This read has its own localized error; leave child requests alone.
+        showFailure();
+    };
+    result.addEventListener('htmx:responseError', onHttpError);
+    htmx.ajax('GET', url, {source: result, target: result, swap: 'innerHTML'}).catch(showFailure)
+        .finally(() => result.removeEventListener('htmx:responseError', onHttpError));
 }
 function calendarApp() {
     return {
-        activeView: '{{ view_type }}',
-        draggedPlatformPostId: null,
-        calendarFilters: {
-            status: '{{ active_filters.statuses.0|default:"" }}',
-            channels: [],
-            tag: '{{ active_filters.tags.0|default:"" }}',
-            tz: '{{ display_timezone|default:"UTC" }}',
+        activeView: '', draggedPlatformPostId: null, query: '', shell: null,
+        calendarFilters: {status: '', channels: [], tag: '', tz: ''},
+        reloadCalendar(changed) {
+            const params = new URLSearchParams(this.query);
+            params.set('mode', 'calendar'); params.set('view', this.activeView);
+            params.set('date', this.shell.dataset.targetDate);
+            replaceFilter(params, 'channel', this.calendarFilters.channels);
+            if (changed === 'status') replaceFilter(params, 'status', [this.calendarFilters.status]);
+            if (changed === 'tag') replaceFilter(params, 'tag', [this.calendarFilters.tag]);
+            replaceFilter(params, 'tz', [this.calendarFilters.tz]);
+            this.query = params.toString(); this.shell.dataset.publishQuery = this.query;
+            loadPublishResults('calendar-content', '{% url "calendar:calendar" workspace_id=workspace.id %}?' + this.query);
         },
-
-        reloadCalendar() {
-            // The selection bar acts on ids, not on what's rendered, so a
-            // filter change would otherwise leave rows ticked that the new grid
-            // doesn't show — and Delete would hit them.
-            Alpine.store('sel').clear();
-            const params = new URLSearchParams();
-            params.set('mode', 'calendar');
-            params.set('view', this.activeView);
-            params.set('date', '{{ target_date|date:"Y-m-d" }}');
-            if (this.calendarFilters.status) params.set('status', this.calendarFilters.status);
-            this.calendarFilters.channels.forEach(c => params.append('channel', c));
-            if (this.calendarFilters.tag) params.set('tag', this.calendarFilters.tag);
-            if (this.calendarFilters.tz) params.set('tz', this.calendarFilters.tz);
-            {% if show_holidays %}params.set('holidays', '1');{% endif %}
-            const url = '{% url "calendar:calendar" workspace_id=workspace.id %}?' + params.toString();
-            htmx.ajax('GET', url, {target: '#calendar-content', swap: 'innerHTML'});
-        },
-
         init() {
+            this.shell = this.$el;
+            const root = this.shell.dataset, params = new URLSearchParams(root.publishQuery);
+            this.activeView = root.view; this.query = params.toString();
+            this.calendarFilters = {channels: params.getAll('channel'), status: params.get('status') || '', tag: params.get('tag') || '', tz: root.tz};
             // SortableJS drag-and-drop. Wire on first load and re-wire after
             // every HTMX swap of the calendar grid (nav, view change, filters).
             this.$nextTick(() => this.initCalendarDnD());
@@ -679,10 +639,7 @@ function calendarApp() {
 
 function publishList() {
     return {
-        activeTab: '{{ active_tab|default:"queue" }}',
-        selectedChannels: [],
-        activeTag: '',
-        displayTimezone: '{{ display_timezone|default:"UTC" }}',
+        activeTab: '', selectedChannels: [], activeTag: '', displayTimezone: '', query: '', shell: null,
 
         tabUrls: {
             queue: '{% url "calendar:publish_tab_queue" workspace_id=workspace.id %}',
@@ -692,26 +649,32 @@ function publishList() {
         },
 
         init() {
-            window.addEventListener('post-deleted', () => this.reloadTab());
+            this.shell = this.$el;
+            const root = this.shell.dataset, params = new URLSearchParams(root.publishQuery);
+            this.activeTab = root.tab; this.selectedChannels = params.getAll('channel');
+            this.activeTag = params.get('tag') || ''; this.displayTimezone = root.tz; this.query = params.toString();
         },
 
         switchTab(tab) {
-            this.activeTab = tab;
+            this.activeTab = tab; this.shell.dataset.tab = tab;
             this.reloadTab();
         },
 
-        reloadTab() {
-            // Drop the selection whenever the visible set changes (tab switch,
-            // channel/tag/tz filter). The bar acts on stored ids regardless of
-            // what's rendered, so a stale tick would let Delete hit a row the
-            // user can no longer see.
-            Alpine.store('sel').clear();
-            const params = new URLSearchParams();
-            this.selectedChannels.forEach(c => params.append('channel', c));
-            if (this.activeTag) params.set('tag', this.activeTag);
-            if (this.displayTimezone) params.set('tz', this.displayTimezone);
-            const url = this.tabUrls[this.activeTab] + '?' + params.toString();
-            htmx.ajax('GET', url, {target: '#tab-content', swap: 'innerHTML'});
+        rememberApprovalStatus(status) {
+            const params = new URLSearchParams(this.query);
+            params.set('approval_status', status); params.delete('page');
+            this.query = params.toString(); this.shell.dataset.publishQuery = this.query;
+        },
+
+        reloadTab(change) {
+            const params = new URLSearchParams(this.query);
+            if (change !== 'refresh') params.delete('page');
+            replaceFilter(params, 'channel', this.selectedChannels);
+            if (change === 'tag') replaceFilter(params, 'tag', [this.activeTag]);
+            replaceFilter(params, 'tz', [this.displayTimezone]);
+            params.set('tab', this.activeTab); params.set('mode', 'list');
+            this.query = params.toString(); this.shell.dataset.publishQuery = this.query;
+            loadPublishResults('tab-content', this.tabUrls[this.activeTab] + '?' + this.query);
         }
     };
 }

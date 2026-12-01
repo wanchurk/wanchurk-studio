@@ -4,9 +4,16 @@ from django import template
 from django.utils.html import escape
 from django.utils.safestring import mark_safe
 
+from apps.common.validators import MAX_TAGS
 from apps.ui_zh.middleware import lookup
 
 register = template.Library()
+
+
+@register.simple_tag
+def tag_selection_limit():
+    """Use the post / idea save limit in every tag picker, including the sidebar."""
+    return MAX_TAGS
 
 
 @register.simple_tag
@@ -67,7 +74,8 @@ def ui_select(
 
     Params:
       model        Alpine expression holding the selection, e.g. "filters.status".
-      options      iterable of model instances, or ``{"value","label","icon"}`` dicts.
+      options      iterable of model instances, or value/label/icon dicts. A
+                   multi-select dict can set ``disabled=True`` to exclude a choice.
       multiple     checkbox multi-select (True) vs single-select (False).
       onchange     Alpine expression run after a change, e.g. "reloadTab()".
       placeholder  trigger label shown when nothing is selected.
@@ -93,7 +101,14 @@ def ui_select(
             value = getattr(o, value_field, None)
             label = getattr(o, label_field) if label_field else str(o)
             opt_icon = getattr(o, icon_field, None) if icon_field else None
-        norm.append({"value": str(value) if value is not None else "", "label": label, "icon": opt_icon})
+        norm.append(
+            {
+                "value": str(value) if value is not None else "",
+                "label": label,
+                "icon": opt_icon,
+                "disabled": isinstance(o, dict) and bool(o.get("disabled")),
+            }
+        )
 
     return {
         "model": model,

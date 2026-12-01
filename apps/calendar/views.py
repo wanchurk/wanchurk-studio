@@ -22,6 +22,7 @@ from apps.workspaces.models import Workspace
 
 from .holidays import get_holidays_for_range
 from .models import CustomCalendarEvent, PostingSlot, Queue, QueueEntry
+from .selection import bulk_publishable, selection_version
 
 # Common timezones for the publish page timezone dropdown
 COMMON_TIMEZONES = [
@@ -188,43 +189,7 @@ def _get_filtered_platform_posts(workspace, request):
         .annotate(effective_at=Coalesce("scheduled_at", "post__scheduled_at"))
     )
 
-    # Status filter — editorial status now lives on the PlatformPost itself,
-    # so each chip can stand on its own per-account state.
-    statuses = request.GET.getlist("status")
-    if statuses:
-        qs = qs.filter(status__in=statuses)
-
-    # Platform filter
-    platforms = request.GET.getlist("platform")
-    if platforms:
-        qs = qs.filter(social_account__platform__in=platforms)
-
-    # Channel filter (calendar toolbar sends the selected SocialAccount id).
-    channels = _get_channel_filters(request)
-    if channels:
-        qs = qs.filter(social_account_id__in=channels)
-
-    # Author filter
-    authors = request.GET.getlist("author")
-    if authors:
-        qs = qs.filter(post__author_id__in=authors)
-
-    # Category filter
-    categories = request.GET.getlist("category")
-    if categories:
-        qs = qs.filter(post__category_id__in=categories)
-
-    # Tag filter (OR)
-    tags = request.GET.getlist("tag")
-    if tags:
-        from django.db.models import Q
-
-        tag_q = Q()
-        for tag in tags:
-            tag_q |= Q(post__tags__contains=[tag])
-        qs = qs.filter(tag_q)
-
-    return qs
+    return _apply_pp_publish_filters(qs, request, workspace)
 
 
 def _get_calendar_slot_occurrences(workspace, request, display_tz, visible_dates, platform_posts):
@@ -358,7 +323,7 @@ def _publish_tab_counts(workspace, request):
 
     def _pp(**kwargs):
         return _apply_pp_publish_filters(
-            PlatformPost.objects.filter(post__workspace_id=workspace.id, **kwargs), request
+            PlatformPost.objects.filter(post__workspace_id=workspace.id, **kwargs), request, workspace
         ).count()
 
     # Approvals is a distinct-Post count (one row per post in the redesigned
@@ -366,14 +331,8 @@ def _publish_tab_counts(workspace, request):
     # reuses the tab's own Exists subquery shape rather than chaining
     # .filter(platform_posts__...) — see the comment in `_get_tab_context`.
     pp_match = PlatformPost.objects.filter(post_id=OuterRef("pk"), status__in=_APPROVAL_TAB_STATUSES)
-    channels = _get_channel_filters(request)
-    if channels:
-        pp_match = pp_match.filter(social_account_id__in=channels)
+    pp_match = _apply_pp_publish_filters(pp_match, request, workspace)
     approvals = Post.objects.for_workspace(workspace.id).filter(Exists(pp_match))
-    # Tag is a Post-level attribute (can't cross child rows) — apply it directly.
-    tag = request.GET.get("tag")
-    if tag:
-        approvals = approvals.filter(tags__contains=[tag])
 
     return {
         "queue_count": _pp(status="scheduled"),
@@ -438,16 +397,58 @@ def _get_publish_context(workspace, request):
     }
 
 
-def _apply_pp_publish_filters(qs, request):
-    """Apply channel and tag filters to a PlatformPost queryset."""
+def _apply_pp_publish_filters(qs, request, workspace):
+    """Use the same child-row filters in badges, lists and calendar grids."""
+    # Status filter — editorial status now lives on the PlatformPost itself,
+    # so each chip can stand on its own per-account state.
+    statuses = request.GET.getlist("status")
+    if statuses:
+        qs = qs.filter(status__in=statuses)
+
+    # Platform filter
+    platforms = request.GET.getlist("platform")
+    if platforms:
+        qs = qs.filter(social_account__platform__in=platforms)
+
+    # Channel filter (calendar toolbar sends the selected SocialAccount id).
     channels = _get_channel_filters(request)
     if channels:
         qs = qs.filter(social_account_id__in=channels)
 
-    tag = request.GET.get("tag")
-    if tag:
-        qs = qs.filter(post__tags__contains=[tag])
+    # Author filter
+    authors = request.GET.getlist("author")
+    if authors:
+        qs = qs.filter(post__author_id__in=authors)
 
+    # Category filter
+    categories = request.GET.getlist("category")
+    if categories:
+        qs = qs.filter(post__category_id__in=categories)
+
+    # Tag filter (OR)
+    tags = request.GET.getlist("tag")
+    if tags:
+        from django.db.models import Q
+
+        tag_q = Q()
+        for tag in tags:
+            tag_q |= Q(post__tags__contains=[tag])
+        qs = qs.filter(tag_q)
+
+    if request.GET.get("start_date") or request.GET.get("end_date"):
+        from zoneinfo import ZoneInfo
+
+        from django.db.models.functions import Coalesce, TruncDate
+
+        tz = ZoneInfo(_coerce_timezone(request.GET.get("tz"), workspace.effective_timezone))
+        qs = qs.alias(publish_day=TruncDate(Coalesce("scheduled_at", "post__scheduled_at"), tzinfo=tz))
+        for key, lookup in (("start_date", "publish_day__gte"), ("end_date", "publish_day__lte")):
+            if value := request.GET.get(key):
+                try:
+                    day = date.fromisoformat(value)
+                except ValueError:
+                    return qs.none()  # Never broaden an explicitly restricted batch.
+                qs = qs.filter(**{lookup: day})
     return qs
 
 
@@ -476,6 +477,25 @@ def _coerce_timezone(*candidates: str | None) -> str:
             continue
         return name
     return "UTC"
+
+
+def _tab_page(request, workspace, tab, queryset):
+    from django.core.paginator import Paginator
+    from django.urls import reverse
+
+    page = Paginator(queryset, 200).get_page(request.GET.get("page"))
+
+    def page_url(number):
+        params = request.GET.copy()
+        params.pop("_switch_mode", None)
+        params["mode"], params["tab"], params["page"] = "list", tab, str(number)
+        return reverse("calendar:calendar", args=[workspace.pk]) + "?" + params.urlencode()
+
+    return {
+        "publish_page": page,
+        "prev_page_url": page_url(page.previous_page_number()) if page.has_previous() else "",
+        "next_page_url": page_url(page.next_page_number()) if page.has_next() else "",
+    }
 
 
 def _get_tab_context(request, workspace, tab: str) -> dict:
@@ -511,20 +531,22 @@ def _get_tab_context(request, workspace, tab: str) -> dict:
             .select_related("post__author", "social_account")
             .prefetch_related("post__media_attachments__media_asset")
             .annotate(effective_at=Coalesce("scheduled_at", "post__scheduled_at"))
-            .order_by("effective_at", "-post__created_at")
+            .order_by("effective_at", "-post__created_at", "pk")
         )
-        platform_posts = _apply_pp_publish_filters(platform_posts, request)
-        return {**base_ctx, "platform_posts": platform_posts[:200]}
+        platform_posts = _apply_pp_publish_filters(platform_posts, request, workspace)
+        page_ctx = _tab_page(request, workspace, tab, platform_posts)
+        return {**base_ctx, **page_ctx, "platform_posts": page_ctx["publish_page"].object_list}
 
     if tab == "drafts":
         platform_posts = (
             PlatformPost.objects.filter(post__workspace_id=workspace.id, status="draft")
             .select_related("post__author", "social_account")
             .prefetch_related("post__media_attachments__media_asset")
-            .order_by("-post__updated_at")
+            .order_by("-post__updated_at", "pk")
         )
-        platform_posts = _apply_pp_publish_filters(platform_posts, request)
-        return {**base_ctx, "platform_posts": platform_posts[:200]}
+        platform_posts = _apply_pp_publish_filters(platform_posts, request, workspace)
+        page_ctx = _tab_page(request, workspace, tab, platform_posts)
+        return {**base_ctx, **page_ctx, "platform_posts": page_ctx["publish_page"].object_list}
 
     if tab == "sent":
         platform_posts = (
@@ -534,10 +556,11 @@ def _get_tab_context(request, workspace, tab: str) -> dict:
             )
             .select_related("post__author", "social_account")
             .prefetch_related("post__media_attachments__media_asset")
-            .order_by("-post__scheduled_at", "-post__created_at")
+            .order_by("-post__scheduled_at", "-post__created_at", "pk")
         )
-        platform_posts = _apply_pp_publish_filters(platform_posts, request)
-        return {**base_ctx, "platform_posts": platform_posts[:200]}
+        platform_posts = _apply_pp_publish_filters(platform_posts, request, workspace)
+        page_ctx = _tab_page(request, workspace, tab, platform_posts)
+        return {**base_ctx, **page_ctx, "platform_posts": page_ctx["publish_page"].object_list}
 
     # approvals — one row per Post (bundled), matching the approval-action model
     # and the approved design. on_hold is included so client-held posts surface
@@ -548,6 +571,7 @@ def _get_tab_context(request, workspace, tab: str) -> dict:
     from django.utils.http import urlencode
 
     from apps.approvals.models import PostComment
+    from apps.approvals.review import prepare_review_control
 
     approval_statuses = ["pending_review", "pending_client", "approved", "rejected", "changes_requested", "on_hold"]
     status_filter = request.GET.get("approval_status", "all")
@@ -558,28 +582,23 @@ def _get_tab_context(request, workspace, tab: str) -> dict:
     # channel than the one filtered — surfacing (and letting bulk actions target) a
     # post that isn't actually pending for the selected channel. An Exists subquery
     # anchors every condition to one child row.
-    pp_match = PlatformPost.objects.filter(post_id=OuterRef("pk"))
-    if status_filter != "all" and status_filter in approval_statuses:
-        pp_match = pp_match.filter(status=status_filter)
-    else:
-        pp_match = pp_match.filter(status__in=approval_statuses)
-    channels = _get_channel_filters(request)
-    if channels:
-        pp_match = pp_match.filter(social_account_id__in=channels)
+    in_scope = _apply_pp_publish_filters(
+        PlatformPost.objects.filter(post__workspace=workspace, status__in=approval_statuses), request, workspace
+    )
+    pp_match = in_scope.filter(status=status_filter) if status_filter in approval_statuses else in_scope
+    children = PlatformPost.objects.select_related("social_account").annotate(
+        in_approval_scope=Exists(pp_match.filter(pk=OuterRef("pk")))
+    )
 
     posts_qs = (
         Post.objects.for_workspace(workspace.id)
-        .filter(Exists(pp_match))
+        .filter(Exists(pp_match.filter(post_id=OuterRef("pk"))))
         .select_related("author")
-        .prefetch_related("platform_posts__social_account", "media_attachments__media_asset", "versions")
-        .order_by("scheduled_at", "-created_at")
+        .prefetch_related(Prefetch("platform_posts", queryset=children), "media_attachments__media_asset", "versions")
+        .order_by("scheduled_at", "-created_at", "pk")
     )
-    # Tag is a Post-level attribute (can't cross child rows) — apply it directly.
-    tag = request.GET.get("tag")
-    if tag:
-        posts_qs = posts_qs.filter(tags__contains=[tag])
-
-    posts = list(posts_qs[:200])
+    page_ctx = _tab_page(request, workspace, tab, posts_qs)
+    posts = list(page_ctx["publish_page"].object_list)
 
     membership = getattr(request, "workspace_membership", None)
     perms = membership.effective_permissions if membership else {}
@@ -605,34 +624,29 @@ def _get_tab_context(request, workspace, tab: str) -> dict:
         comments_by_post[comment.post_id].append(comment)
     for post in posts:
         post.visible_comments = comments_by_post.get(post.id, [])
-        # Actionability follows the child platforms, not the aggregate Post.status
-        # (a lower-ranked sibling like draft must not mask a pending child).
-        post.is_actionable = any(pp.status in ("pending_review", "pending_client") for pp in post.platform_posts.all())
+        if can_approve:
+            prepare_review_control(post, request.user.pk)
 
     # Pill counts in one conditional-aggregate query (was 6 separate COUNTs).
-    counts = (
-        Post.objects.for_workspace(workspace.id)
-        .filter(platform_posts__status__in=approval_statuses)
-        .aggregate(
-            all=Count("id", distinct=True),
-            pending_review=Count("id", filter=Q(platform_posts__status="pending_review"), distinct=True),
-            pending_client=Count("id", filter=Q(platform_posts__status="pending_client"), distinct=True),
-            approved=Count("id", filter=Q(platform_posts__status="approved"), distinct=True),
-            rejected=Count("id", filter=Q(platform_posts__status="rejected"), distinct=True),
-            changes_requested=Count("id", filter=Q(platform_posts__status="changes_requested"), distinct=True),
-            on_hold=Count("id", filter=Q(platform_posts__status="on_hold"), distinct=True),
-        )
+    counts = in_scope.aggregate(
+        all=Count("post_id", distinct=True),
+        **{status: Count("post_id", filter=Q(status=status), distinct=True) for status in approval_statuses},
     )
 
     # Preserve the active channel/tag/timezone filters across status pills and the
     # post-action self-refresh (otherwise acting on a post drops the filter).
-    _filter_params = [("channel", c) for c in _get_channel_filters(request)]
-    _filter_params += [(k, request.GET[k]) for k in ("tag", "tz") if request.GET.get(k)]
-    filter_qs = urlencode(_filter_params)
+    filter_qs = urlencode(
+        [
+            (key, value)
+            for key in ("channel", "tag", "author", "platform", "status", "category", "tz", "start_date", "end_date")
+            for value in request.GET.getlist(key)
+        ]
+    )
 
     return {
         **base_ctx,
         "posts": posts,
+        **page_ctx,
         "status_filter": status_filter,
         "can_approve": can_approve,
         "approval_filter_qs": filter_qs,
@@ -647,7 +661,7 @@ def _get_tab_context(request, workspace, tab: str) -> dict:
 
 
 @login_required
-def calendar_view(request, workspace_id):
+def calendar_view(request, workspace_id, *, mode=None, tab=None):
     """Main publish page - renders calendar or list mode."""
     workspace = _get_workspace(request, workspace_id)
     has_connected_accounts = SocialAccount.objects.filter(
@@ -655,8 +669,10 @@ def calendar_view(request, workspace_id):
         connection_status=SocialAccount.ConnectionStatus.CONNECTED,
     ).exists()
     default_mode = "calendar" if has_connected_accounts else "list"
-    mode = request.GET.get("mode", default_mode)
-    active_tab = request.GET.get("tab", "queue")
+    mode = mode or request.GET.get("mode", default_mode)
+    active_tab = tab or request.GET.get("tab", "queue")
+    if active_tab not in _TAB_TEMPLATES:
+        active_tab = "queue"
     view_type = request.GET.get("view", "month")
     target_date = _parse_date(request.GET.get("date"))
 
@@ -719,10 +735,18 @@ def calendar_view(request, workspace_id):
     else:  # month (and any fallback)
         is_today_in_view = (target_date.year, target_date.month) == (today.year, today.month)
 
+    publish_query = request.GET.copy()
+    publish_query.pop("_switch_mode", None)
+    nav_filters = publish_query.copy()
+    for key in ("mode", "view", "date", "tab", "approval_status", "page"):
+        nav_filters.pop(key, None)
     context = {
         "workspace": workspace,
+        "publish_query": publish_query.urlencode(),
+        "publish_nav_filters": nav_filters.urlencode(),
         "mode": mode,
         "active_tab": active_tab,
+        "can_bulk_publish": membership_permissions(request).get("publish_directly", False),
         "view_type": view_type,
         "target_date": target_date,
         "social_accounts": social_accounts,
@@ -1266,6 +1290,13 @@ def _sync_queue_entries(touched):
             )
 
 
+def _selection_error(request, message, status):
+    from apps.ui_zh.language import is_chinese
+    from apps.ui_zh.middleware import lookup
+
+    return JsonResponse({"error": lookup(message) if is_chinese(request) else message}, status=status)
+
+
 @login_required
 @require_POST
 def bulk_platform_action(request, workspace_id):
@@ -1297,6 +1328,11 @@ def bulk_platform_action(request, workspace_id):
     pp_ids = request.POST.getlist("platform_post_ids")
     if action not in ("draft", "delete", "publish") or not pp_ids:
         return JsonResponse({"error": "action and platform_post_ids required"}, status=400)
+    try:
+        for raw in pp_ids:
+            uuid.UUID(raw)
+    except ValueError:
+        return _selection_error(request, "Invalid post selection.", 400)
 
     perms = membership_permissions(request)
     # Publishing now hands rows straight to the publisher's poll loop, skipping
@@ -1306,50 +1342,76 @@ def bulk_platform_action(request, workspace_id):
     if action == "publish" and not perms.get("publish_directly", False):
         return JsonResponse({"error": "You do not have permission to publish directly."}, status=403)
 
-    # Ordered by the time each row is currently due, because the publish branch
-    # staggers same-channel rows in iteration order — an unordered ``id__in``
-    # would hand out those offsets in arbitrary database order and could publish
-    # a later-scheduled Queue post ahead of an earlier one. Rows with no time at
-    # all (drafts) sort last, then by creation so the order is fully determined.
-    pps = list(
-        PlatformPost.objects.filter(id__in=pp_ids, post__workspace=workspace)
-        .select_related("post", "social_account")
-        .annotate(effective_at=Coalesce("scheduled_at", "post__scheduled_at"))
-        .order_by(F("effective_at").asc(nulls_last=True), "post__created_at", "id")
-    )
-    pps = [pp for pp in pps if can_edit_post(request, pp.post)]
-
-    if action == "publish":
-        # Refuse the whole batch rather than skip the rows that can't publish:
-        # a skipped row would vanish from the count with no reason given, and
-        # the bar keeps the selection on failure so they can be deselected.
-        # Rows already ``scheduled`` are left alone — they were committed
-        # before, and publishing now only moves them in time.
-        promoting = [pp for pp in pps if _promotes_to_scheduled(pp)]
-        # Unreviewed drafts can't skip a required approval workflow.
-        if any(pp.status == "draft" for pp in promoting):
-            try:
-                _require_approval_gate_passes(workspace)
-            except ValueError as exc:
-                return JsonResponse({"error": str(exc)}, status=400)
-        media_by_post = media_types_by_post({pp.post_id for pp in promoting})
-        blocked = []
-        for pp in promoting:
-            try:
-                require_publishable(pp, media_types=media_by_post.get(pp.post_id, set()))
-            except ValueError as exc:
-                blocked.append(str(exc))
-        if blocked:
-            noun = "post" if len(blocked) == 1 else "posts"
-            reasons = " ".join(dict.fromkeys(blocked))
-            return JsonResponse(
-                {"error": f"{len(blocked)} selected {noun} can't publish, so nothing was published. {reasons}"},
-                status=400,
-            )
-
-    affected = set()
-    touched = []  # rows whose queue mirror must follow, as (pp, new_slot_dt|None)
     with transaction.atomic():
+        # Lock the parent posts first, in pk order. Taking the child rows first made
+        # the implicit parent lock (from the FK) arrive after them, which deadlocked
+        # against a concurrent media edit that locks the Post before its rows.
+        parent_ids = (
+            PlatformPost.objects.filter(id__in=pp_ids, post__workspace=workspace)
+            .values_list("post_id", flat=True)
+            .distinct()
+        )
+        list(Post.objects.filter(pk__in=list(parent_ids)).order_by("pk").select_for_update())
+        # Ordered by the time each row is currently due, because the publish branch
+        # staggers same-channel rows in iteration order — an unordered ``id__in``
+        # would hand out those offsets in arbitrary database order and could publish
+        # a later-scheduled Queue post ahead of an earlier one. Rows with no time at
+        # all (drafts) sort last, then by creation so the order is fully determined.
+        pps = list(
+            PlatformPost.objects.filter(id__in=pp_ids, post__workspace=workspace)
+            .select_for_update(of=("self",))
+            .select_related("post", "social_account")
+            .annotate(effective_at=Coalesce("scheduled_at", "post__scheduled_at"))
+            .order_by(F("effective_at").asc(nulls_last=True), "post__created_at", "id")
+        )
+        pps = [pp for pp in pps if can_edit_post(request, pp.post)]
+
+        # Old open browser tabs did not carry a review precondition. A fresh
+        # Queue click and a replay of a claimed Draft are otherwise identical.
+        browser_publish = action == "publish" and request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        if browser_publish or "expected_versions" in request.POST:
+            try:
+                expected = json.loads(request.POST.get("expected_versions", ""))
+            except (ValueError, TypeError):
+                expected = None
+            current = {str(pp.pk): selection_version(pp) for pp in pps}
+            if (
+                expected != current
+                or set(pp_ids) != current.keys()
+                or (action == "publish" and not all(bulk_publishable(pp) for pp in pps))
+            ):
+                return _selection_error(request, "The selected posts changed. Refresh and review them again.", 409)
+
+        if action == "publish":
+            # Refuse the whole batch rather than skip the rows that can't publish:
+            # a skipped row would vanish from the count with no reason given, and
+            # the bar keeps the selection on failure so they can be deselected.
+            # Rows already ``scheduled`` are left alone — they were committed
+            # before, and publishing now only moves them in time.
+            promoting = [pp for pp in pps if _promotes_to_scheduled(pp)]
+            # Unreviewed drafts can't skip a required approval workflow.
+            if any(pp.status == "draft" for pp in promoting):
+                try:
+                    _require_approval_gate_passes(workspace)
+                except ValueError as exc:
+                    return JsonResponse({"error": str(exc)}, status=400)
+            media_by_post = media_types_by_post({pp.post_id for pp in promoting})
+            blocked = []
+            for pp in promoting:
+                try:
+                    require_publishable(pp, media_types=media_by_post.get(pp.post_id, set()))
+                except ValueError as exc:
+                    blocked.append(str(exc))
+            if blocked:
+                noun = "post" if len(blocked) == 1 else "posts"
+                reasons = " ".join(dict.fromkeys(blocked))
+                return JsonResponse(
+                    {"error": f"{len(blocked)} selected {noun} can't publish, so nothing was published. {reasons}"},
+                    status=400,
+                )
+
+        affected = set()
+        touched = []  # rows whose queue mirror must follow, as (pp, new_slot_dt|None)
         if action == "delete":
             deletable = [pp for pp in pps if pp.status not in PlatformPost.PROTECTED_STATUSES]
             for pp in deletable:
@@ -1388,6 +1450,10 @@ def bulk_platform_action(request, workspace_id):
                     continue
                 slot = now + timedelta(minutes=per_channel.get(pp.social_account_id, 0))
                 per_channel[pp.social_account_id] = per_channel.get(pp.social_account_id, 0) + 1
+                # Publish now may bring a queued row forward, never postpone it.
+                # A replay therefore also keeps every already-staggered slot.
+                if pp.status == "scheduled" and pp.effective_at and pp.effective_at <= slot:
+                    continue
                 pp.scheduled_at = slot
                 if pp.status == "failed":
                     # Retrying: the previous attempt's failure state must not
@@ -1408,15 +1474,19 @@ def bulk_platform_action(request, workspace_id):
 
         _sync_queue_entries(touched)
 
-        # Reconcile each touched parent Post (aggregate scheduled_at) and drop any
-        # post whose last platform row was just deleted. Fetched in one query with
-        # the children prefetched, so the loop below adds none.
+        # A parent time is an aggregate only while no committed child inherits it.
+        # Changing that fallback (even from NULL) would retime an untouched row.
         posts = Post.objects.filter(id__in=affected, workspace=workspace).prefetch_related("platform_posts")
         for post in posts:
-            if not post.platform_posts.all():
+            children = post.platform_posts.all()
+            if not children:
                 post.delete()
-            else:
+            elif not any(pp.scheduled_at is None and pp.status in ("scheduled", "publishing") for pp in children):
                 sync_post_scheduled_at(post)
+            elif post.proposed_publish_at is not None and any(pp.scheduled_at is not None for pp in children):
+                # Still retire the draft proposal when a child has a committed time.
+                post.proposed_publish_at = None
+                post.save(update_fields=["proposed_publish_at", "updated_at"])
 
     # Plain JSON, not an HX-Trigger header: the selection bar posts with fetch(),
     # not htmx, and fires its own calendar/tab refresh events on success.

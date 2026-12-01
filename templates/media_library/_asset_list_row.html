@@ -7,6 +7,7 @@
 
   <!-- Name + thumbnail -->
   <div class="col-span-5 flex items-center gap-3 min-w-0">
+    {% include "media_library/_asset_choice.html" %}
     <div class="w-9 h-9 rounded-lg overflow-hidden flex-shrink-0" style="background: var(--surface-2, #F5F5F4);">
       {% if asset.thumbnail %}
         <img src="{{ asset.thumbnail.url }}" alt="" class="w-full h-full object-cover">

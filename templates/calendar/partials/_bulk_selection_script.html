@@ -1,0 +1,102 @@
+/* A result fragment owns its selection. Never expand selected IDs via a server
+   filter: the month grid, for example, renders only three chips per day. */
+document.addEventListener('alpine:init', () => {
+    Alpine.store('sel', {
+        scope: null, ids: [], pending: null, busy: false,
+        get count() { return this.ids.length; },
+        has(id) { return this.ids.includes(id); },
+        rows() {
+            if (!this.scope?.isConnected) return [];
+            return Array.from(this.scope.querySelectorAll('[data-bulk-row]')).filter(el =>
+                !el.matches(':disabled, [disabled], [aria-disabled="true"]') &&
+                !el.closest('[hidden], [inert], [aria-hidden="true"]') && el.getClientRects().length &&
+                getComputedStyle(el).visibility === 'visible');
+        },
+        get available() { return this.rows().length; },
+        get allChecked() { return this.count > 0 && this.rows().every(el => this.has(el.dataset.bulkRow)); },
+        get mayPublish() {
+            if (!this.count) return false;
+            const selected = this.rows().filter(el => this.has(el.dataset.bulkRow));
+            return selected.length === this.count && selected.every(el => el.dataset.bulkPublishable === 'yes');
+        },
+        mount(el) { this.clear(); this.scope = el; },
+        unmount() { this.scope = null; this.clear(); },
+        toggle(id) {
+            if (this.busy || !this.rows().some(el => el.dataset.bulkRow === id)) return;
+            this.cancel();
+            this.ids = this.has(id) ? this.ids.filter(other => other !== id) : [...this.ids, id];
+        },
+        selectVisible() {
+            if (this.busy) return;
+            this.cancel();
+            this.ids = [...new Set(this.rows().map(el => el.dataset.bulkRow))];
+        },
+        clear() { this.cancel(); this.ids = []; },
+        cancel() {
+            this.pending = null;
+            const dialog = document.getElementById('bulk-confirmation');
+            if (dialog?.open) dialog.close();
+        },
+        snapshot() {
+            return this.rows().filter(el => this.has(el.dataset.bulkRow)).map(({dataset: d}) => ({
+                id: d.bulkRow, version: d.bulkVersion, account: d.bulkAccount, label: d.bulkLabel,
+            }));
+        },
+        ask(action) {
+            if (this.busy || this.pending || !this.count) return;
+            const rows = this.snapshot();
+            if (rows.length !== this.count) { this.clear(); return; }
+            if (action === 'draft') { this.submit(action, rows); return; }
+            if (action === 'publish' && !this.mayPublish) return;
+            const accounts = new Map();
+            rows.forEach(row => {
+                if (!accounts.has(row.account)) accounts.set(row.account, {id: row.account, label: row.label, count: 0});
+                accounts.get(row.account).count++;
+            });
+            this.pending = {action, rows, accounts: [...accounts.values()]};
+            document.getElementById('bulk-confirmation').showModal();
+        },
+        confirm() {
+            const review = this.pending;
+            if (!review || this.busy) return;
+            // A row can disappear/be disabled (or HTMX can replace the whole
+            // scope) while the dialog is open. Never silently substitute rows.
+            if (JSON.stringify(review.rows) !== JSON.stringify(this.snapshot()) ||
+                (review.action === 'publish' && !this.mayPublish)) { this.clear(); return; }
+            this.cancel();
+            this.submit(review.action, review.rows);
+        },
+        async submit(action, rows) {
+            if (this.busy || !rows.length) return;
+            this.busy = true;
+            const source = this.scope;
+            const csrf = document.querySelector('[name=csrfmiddlewaretoken]')?.value ||
+                (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/) || [])[1] || '';
+            const body = new URLSearchParams({action, expected_versions: JSON.stringify(Object.fromEntries(rows.map(r => [r.id, r.version])))});
+            rows.forEach(row => body.append('platform_post_ids', row.id));
+            try {
+                const res = await fetch('{% url "calendar:bulk_platform_action" workspace_id=workspace.id %}', {
+                    method: 'POST', headers: {'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest'}, body,
+                });
+                if (!res.ok) bbFailureToast(res, gettext('Could not complete that action.'));
+                if ((res.ok || res.status === 409) && this.scope === source) {
+                    this.unmount();
+                    if (document.getElementById('calendar-content')) htmx.trigger(document.body, 'calendarRefresh');
+                    else window.dispatchEvent(new CustomEvent('post-deleted'));
+                }
+            } catch {
+                document.body.dispatchEvent(new CustomEvent('showToast', {detail: {tone: 'error', title: gettext('Could not complete that action.')}}));
+            } finally { this.busy = false; }
+        },
+    });
+    Alpine.data('publishRows', () => ({
+        init() { this.$store.sel.mount(this.$el); },
+        destroy() { if (this.$store.sel.scope === this.$el) this.$store.sel.unmount(); },
+    }));
+    document.body.addEventListener('htmx:beforeRequest', e => {
+        if (['tab-content', 'calendar-content', 'publish-body'].includes(e.detail.target?.id)) {
+            Alpine.store('sel').unmount();
+            window.dispatchEvent(new CustomEvent('publish-scope-changing'));
+        }
+    });
+});

@@ -5,12 +5,13 @@ Shows all draft platform posts in a table. Loaded via HTMX into #tab-content.
 {% endcomment %}
 {% load tz i18n %}
 
-<div x-data{% if is_htmx %} class="tab-slide-in"{% endif %}>
+<div data-bulk-scope x-data="publishRows"{% if is_htmx %} class="tab-slide-in"{% endif %}>
+    {% include "calendar/partials/_selection_controls.html" %}
     {% if platform_posts %}
     <table class="w-full">
         <thead>
             <tr class="border-b border-stone-200 text-left">
-                <th class="pl-4 w-8"></th>
+                <th scope="col" class="pl-4 w-8">{% include "calendar/partials/_selection_header.html" %}</th>
                 <th class="px-4 py-3 text-xs font-semibold text-stone-400 uppercase tracking-wider">{% trans "Media" %}</th>
                 <th class="px-4 py-3 text-xs font-semibold text-stone-400 uppercase tracking-wider">{% trans "Caption" %}</th>
                 <th class="px-4 py-3 text-xs font-semibold text-stone-400 uppercase tracking-wider">{% trans "Platform" %}</th>
@@ -103,4 +104,5 @@ Shows all draft platform posts in a table. Loaded via HTMX into #tab-content.
     {% endif %}
     {% endif %}
     {% include "calendar/partials/_delete_post_modal.html" %}
+    {% include "calendar/partials/_publish_pagination.html" %}
 </div>

@@ -1,0 +1,5 @@
+{% load i18n %}
+<input type="checkbox" aria-label="{% trans 'Select all visible posts' %}" title="{% trans 'Select all visible posts' %}"
+       :checked="$store.sel.allChecked" :disabled="!$store.sel.available || $store.sel.busy"
+       x-effect="$el.indeterminate = $store.sel.count > 0 && !$store.sel.allChecked"
+       @change="$el.checked ? $store.sel.selectVisible() : $store.sel.clear()" class="rounded border-stone-300 text-orange-500">

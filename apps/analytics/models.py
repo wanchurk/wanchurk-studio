@@ -42,6 +42,17 @@ class AccountInsightsSnapshot(models.Model):
         return f"{self.social_account_id} · {self.metric_key} · {self.date} = {self.value}"
 
 
+class TikTokStatsGrant(models.Model):
+    """Short-lived proof of user.info.stats for an exact app and bearer token.
+
+    Token exchange/rotation and the analytics worker need not share a process.
+    No bearer token, user identifier or refresh credential is stored here.
+    """
+
+    token_key = models.CharField(max_length=64, primary_key=True)
+    expires_at = models.DateTimeField(db_index=True)
+
+
 class YouTubePeriodReport(models.Model):
     """Native channel totals returned for an exact YouTube reporting window."""
 

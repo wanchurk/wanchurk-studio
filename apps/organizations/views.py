@@ -1,6 +1,7 @@
 import calendar as cal_mod
 from collections import defaultdict
 from datetime import date, timedelta
+from uuid import UUID
 from zoneinfo import available_timezones
 
 from django.contrib import messages
@@ -8,10 +9,12 @@ from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.db.models import Q
+from django.http import QueryDict
 from django.shortcuts import redirect, render
 from django.utils import timezone as django_tz
 from django.utils.translation import gettext
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_safe
 
 from apps.accounts.signup_links import custom_signup_url, signup_allowed
 from apps.common.validators import clean_display_name
@@ -220,6 +223,7 @@ def _handle_cancel_deletion(request, org):
 
 
 @login_required
+@require_safe
 def cross_workspace_calendar(request):
     """Org-level calendar showing all workspaces' posts, color-coded by workspace."""
     org = request.org
@@ -228,19 +232,16 @@ def cross_workspace_calendar(request):
 
         return HttpResponseForbidden("Organization required.")
 
-    # Get workspaces the user has membership in
-    user_workspace_ids = set(
-        WorkspaceMembership.objects.filter(user=request.user).values_list("workspace_id", flat=True)
+    workspaces = list(
+        Workspace.objects.filter(organization=org, memberships__user=request.user, is_archived=False).order_by(
+            "name", "pk"
+        )
     )
-    workspaces = Workspace.objects.filter(
-        organization=org,
-        id__in=user_workspace_ids,
-        is_archived=False,
-    ).order_by("name")
-
-    # Workspace filter
-    selected_ws_ids = request.GET.getlist("workspace")
-    filtered_workspaces = workspaces.filter(id__in=selected_ws_ids) if selected_ws_ids else workspaces
+    # No parameter is the legacy all-workspaces view. An explicit selection
+    # (including workspace=) never falls back to all when its IDs disappear.
+    requested = set(request.GET.getlist("workspace"))
+    filtered_workspaces = [ws for ws in workspaces if "workspace" not in request.GET or str(ws.pk) in requested]
+    selected_ws_ids = [str(ws.pk) for ws in filtered_workspaces]
 
     # View type (month/week/day)
     view_type = request.GET.get("view", "month")
@@ -254,18 +255,26 @@ def cross_workspace_calendar(request):
     else:
         target_date = date.today()
 
-    # Social accounts across filtered workspaces (for channel filter)
+    # Keep the active filter visible when its workspace is deselected, without
+    # offering channels from outside the user's accessible workspaces.
+    channel = request.GET.get("channel")
+    try:
+        channel_id = UUID(channel) if channel else None
+    except ValueError:
+        channel_id = None
+    account_scope = Q(workspace__in=filtered_workspaces)
+    if channel_id:
+        account_scope |= Q(pk=channel_id, workspace__in=workspaces)
     social_accounts = (
-        SocialAccount.objects.filter(
-            workspace__in=filtered_workspaces,
-            connection_status=SocialAccount.ConnectionStatus.CONNECTED,
-        )
-        .select_related("workspace")
+        SocialAccount.objects.filter(account_scope, connection_status=SocialAccount.ConnectionStatus.CONNECTED)
+        .only("pk", "account_name", "account_handle", "platform")
         .order_by("platform", "account_name")
     )
 
-    # Tags across filtered workspaces
-    all_tags = sorted(set(Tag.objects.filter(workspace__in=filtered_workspaces).values_list("name", flat=True)))
+    tag = request.GET.get("tag")
+    all_tags = set(Tag.objects.filter(workspace__in=filtered_workspaces).values_list("name", flat=True))
+    if tag:
+        all_tags.add(tag)
 
     # Base PlatformPost queryset with filters - each chip is one PP.
     from django.db.models.functions import Coalesce
@@ -278,12 +287,10 @@ def cross_workspace_calendar(request):
     )
 
     # Channel filter
-    channel = request.GET.get("channel")
     if channel:
-        base_pps = base_pps.filter(social_account_id=channel)
+        base_pps = base_pps.filter(social_account_id=channel_id) if channel_id else base_pps.none()
 
     # Tag filter
-    tag = request.GET.get("tag")
     if tag:
         base_pps = base_pps.filter(post__tags__contains=[tag])
 
@@ -292,10 +299,14 @@ def cross_workspace_calendar(request):
     if status:
         base_pps = base_pps.filter(status=status)
 
-    # Workspace colors for legend
-    workspace_colors = {}
-    for ws in workspaces:
-        workspace_colors[str(ws.id)] = ws.primary_color or "#F97316"
+    # Navigation and client-side controls start from the same, encoded state.
+    query = QueryDict(mutable=True)
+    query.update({"view": view_type, "date": target_date.isoformat()})
+    for key in ("channel", "status", "tag"):
+        if request.GET.get(key):
+            query[key] = request.GET[key]
+    if "workspace" in request.GET:
+        query.setlist("workspace", selected_ws_ids or [""])
 
     today = date.today()
 
@@ -311,15 +322,16 @@ def cross_workspace_calendar(request):
         {
             "organization": org,
             "workspaces": workspaces,
+            "filtered_workspaces": filtered_workspaces,
             "selected_workspace_ids": selected_ws_ids,
-            "workspace_colors": workspace_colors,
+            "calendar_query": query,
             "target_date": target_date,
-            "default_workspace": workspaces.first(),
+            "default_workspace": next(iter(filtered_workspaces), None),
             "day_names": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
             "settings_active": "calendars",
             "view_type": view_type,
             "social_accounts": social_accounts,
-            "all_tags": all_tags,
+            "all_tags": sorted(all_tags),
             "status_choices": Post.Status.choices,
         }
     )

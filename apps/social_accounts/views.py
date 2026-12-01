@@ -23,7 +23,7 @@ from django_ratelimit.decorators import ratelimit
 
 from apps.common.validators import is_safe_url as _is_safe_url
 from apps.credentials.models import PlatformCredential, derive_is_configured
-from apps.members.decorators import require_permission
+from apps.members.decorators import membership_permissions, require_permission
 from providers.exceptions import QuotaExceededError
 
 from .error_messages import quota_connect_error
@@ -207,19 +207,21 @@ def account_list(request, workspace_id):
 @require_permission("manage_social_accounts")
 @require_GET
 def account_detail(request, workspace_id, account_id):
-    """Show account metadata and this workspace's recent posts for the account."""
-    from apps.composer.models import PlatformPost
+    """Show cached profile data and this workspace's publication history for the account."""
+    from .profile import metrics_notice, profile_metrics, published_page
 
     account = get_object_or_404(SocialAccount.objects.for_workspace(workspace_id), id=account_id)
-    recent_posts = (
-        PlatformPost.objects.filter(social_account=account, post__workspace_id=workspace_id)
-        .select_related("post")
-        .order_by("-created_at", "-id")[:10]
-    )
+    notice = metrics_notice(account, membership_permissions(request))
     return render(
         request,
         "social_accounts/account_detail.html",
-        {"account": account, "recent_posts": recent_posts, "workspace_id": workspace_id},
+        {
+            "account": account,
+            "metrics_notice": notice,
+            "metrics": [] if notice else profile_metrics(account),
+            "published": published_page(request, account),
+            "workspace_id": workspace_id,
+        },
     )
 
 

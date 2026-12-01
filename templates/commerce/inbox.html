@@ -1,12 +1,12 @@
 {% extends 'base.html' %}
 {% load i18n %}
-{% block page_title %}{% trans 'Commerce Support Inbox' %}{% endblock %}
+{% block page_title %}{% trans 'Commerce Messages' %}{% endblock %}
 {% block content %}
 <section class="ops-module" aria-labelledby="commerce-title">
     <header class="ops-module-header">
         <div>
-            <p class="ops-eyebrow">{% trans 'Shop Support' %}</p>
-            <h1 id="commerce-title">{% trans 'Commerce Support Inbox' %}</h1>
+            <p class="ops-eyebrow">{% trans 'Commerce Support Inbox' %}</p>
+            <h1 id="commerce-title">{% trans 'Commerce Messages' %}</h1>
             <p>{% trans 'Keep buyer questions and reply drafts separate from social messages.' %}</p>
         </div>
         {% if can_triage %}

@@ -4,12 +4,20 @@ One approval row per Post (bundled actions on post.id). Matches the approved
 can_approve, display_timezone, and the parent Alpine scope (selectedPosts, diffOpen).
 {% endcomment %}
 {% load tz approval_extras i18n %}
+{% if forloop.first and can_approve %}
+{% include "components/_picker_controls.html" with group="approval-posts" selected="selectedPosts" only %}
+{% endif %}
 <div class="bg-white border border-stone-200 rounded-xl hover:border-stone-300 transition-colors"
      x-data="{ expanded: false, panel: null, comment: '' }">
     <div class="flex items-start gap-3 p-4">
         {% if can_approve and post.is_actionable %}
-        <input type="checkbox" :value="'{{ post.id }}'" x-model="selectedPosts"
+        <input type="checkbox" name="post_ids" value="{{ post.id }}" x-model="selectedPosts" data-picker-item
+               aria-label="{{ post.title|default:post.caption_snippet|default:post.id }}"
                class="mt-1.5 w-4 h-4 rounded border-stone-300 cursor-pointer flex-shrink-0" style="accent-color: var(--primary);">
+        {% endif %}
+
+        {% if can_approve and post.is_actionable or can_approve and post.is_resumable %}
+        <input type="hidden" id="review-bundle-{{ post.id }}" name="reviewed_bundle" value="{{ post.id }}:{{ post.review_version }}">
         {% endif %}
 
         {# media thumbnail #}
@@ -98,7 +106,7 @@ can_approve, display_timezone, and the parent Alpine scope (selectedPosts, diffO
         {# right-hand actions #}
         {% if can_approve and post.is_actionable %}
         <div class="flex items-center gap-1.5 flex-shrink-0">
-            <button hx-post="{% url 'approvals:approve' workspace_id=workspace.id post_id=post.id %}" hx-swap="none"
+            <button hx-post="{% url 'approvals:approve' workspace_id=workspace.id post_id=post.id %}" hx-include="#review-bundle-{{ post.id }}" hx-swap="none"
                     class="px-3 py-1.5 text-[0.8125rem] font-semibold rounded-full bg-emerald-500 hover:bg-emerald-600 text-white transition-colors">{% trans "Approve" %}</button>
             <button @click="panel = panel ? null : 'changes'"
                     class="px-3 py-1.5 text-[0.8125rem] font-semibold rounded-full border transition-colors"
@@ -111,9 +119,9 @@ can_approve, display_timezone, and the parent Alpine scope (selectedPosts, diffO
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> {% trans "Edit" %}
             </a>
         </div>
-        {% elif post.status == 'on_hold' and can_approve %}
+        {% elif post.is_resumable and can_approve %}
         <div class="flex items-center gap-1.5 flex-shrink-0">
-            <button hx-post="{% url 'approvals:resume' workspace_id=workspace.id post_id=post.id %}" hx-swap="none"
+            <button hx-post="{% url 'approvals:resume' workspace_id=workspace.id post_id=post.id %}" hx-include="#review-bundle-{{ post.id }}" hx-swap="none"
                     class="px-3.5 py-1.5 text-[0.8125rem] font-semibold rounded-full text-white inline-flex items-center gap-1.5 transition-colors" style="background: #7C3AED;">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg> {% trans "Resume" %}
             </button>
@@ -135,12 +143,12 @@ can_approve, display_timezone, and the parent Alpine scope (selectedPosts, diffO
             <div class="flex items-center gap-2 mt-2">
                 <button x-show="panel === 'changes'"
                         hx-post="{% url 'approvals:request_changes' workspace_id=workspace.id post_id=post.id %}"
-                        hx-include="#review-comment-{{ post.id }}" hx-swap="none" :disabled="!comment.trim()"
+                        hx-include="#review-bundle-{{ post.id }}, #review-comment-{{ post.id }}" hx-swap="none" :disabled="!comment.trim()"
                         class="px-3.5 py-1.5 text-[0.75rem] font-semibold rounded-full text-white transition-colors"
                         :class="comment.trim() ? 'bg-amber-500 hover:bg-amber-600' : 'bg-stone-300 cursor-not-allowed'">{% trans "Send back for changes" %}</button>
                 <button x-show="panel === 'reject'"
                         hx-post="{% url 'approvals:reject' workspace_id=workspace.id post_id=post.id %}"
-                        hx-include="#review-comment-{{ post.id }}" hx-swap="none" :disabled="!comment.trim()"
+                        hx-include="#review-bundle-{{ post.id }}, #review-comment-{{ post.id }}" hx-swap="none" :disabled="!comment.trim()"
                         class="px-3.5 py-1.5 text-[0.75rem] font-semibold rounded-full text-white transition-colors"
                         :class="comment.trim() ? 'bg-red-500 hover:bg-red-600' : 'bg-stone-300 cursor-not-allowed'">{% trans "Reject post" %}</button>
                 <button @click="panel = null; comment = ''" class="px-3 py-1.5 text-[0.75rem] font-medium rounded-full text-stone-500 hover:bg-stone-100">{% trans "Cancel" %}</button>

@@ -1,27 +1,27 @@
-{% load humanize i18n %}
+{% load i18n %}
+{% url 'inbox:feed' workspace_id=workspace.id as feed_url %}
+{# Every control sends the *current* values of the whole bar, not the values baked into the page at render time. #}
+{# A second filter changed inside the first request's window used to drop the first one. #}
 <!-- Filter bar -->
-<div class="px-4 py-2.5 border-b border-stone-100 flex items-center gap-2 flex-wrap flex-shrink-0" style="background: var(--surface-1);">
-    <!-- Search -->
+<div id="inbox-filters" class="px-4 py-2.5 border-b border-stone-100 flex items-center gap-2 flex-wrap flex-shrink-0" style="background: var(--surface-1);"
+     {% if oob %}hx-swap-oob="true"{% endif %}
+     hx-target="#inbox-message-list" hx-swap="innerHTML settle:0ms" hx-push-url="true"
+     hx-headers='{"X-Inbox-Controls":"true"}' hx-sync="closest .inbox-shell:replace">
+    {# Abort an in-flight filter swap as soon as typing resumes, before the next debounced GET. #}
     <div class="relative flex-1 min-w-[160px]">
         <svg class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-stone-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input type="text"
+        <input id="inbox-filter-q" type="text"
                name="q"
-               value="{{ active_filters.q|default:'' }}"
+               value="{{ request.GET.q|default:'' }}"
                placeholder="{% trans 'Search messages...' %}"
                class="w-full pl-8 pr-3 py-1.5 text-[12px] bg-white border border-stone-200 rounded-md focus:outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 transition-all"
-               hx-get="{% url 'inbox:feed' workspace_id=workspace.id %}"
-               hx-target="#inbox-message-list"
-               hx-swap="innerHTML"
-               hx-trigger="keyup changed delay:400ms"
-               hx-include="[name='platform'],[name='type'],[name='status'],[name='sentiment']">
+               hx-get="{{ feed_url }}{% if request.GET.view %}?view={{ request.GET.view|urlencode }}{% endif %}" hx-include="#inbox-filters"
+               @input="pauseSelection(); htmx.trigger($el.closest('.inbox-shell'), 'htmx:abort')"
+               hx-trigger="input delay:400ms">
     </div>
 
     <!-- Platform filter -->
-    <select name="platform" class="filter-select"
-            hx-get="{% url 'inbox:feed' workspace_id=workspace.id %}"
-            hx-target="#inbox-message-list"
-            hx-swap="innerHTML"
-            hx-include="[name='q'],[name='type'],[name='status'],[name='sentiment']">
+    <select id="inbox-filter-platform" name="platform" class="filter-select" hx-get="{{ feed_url }}{% if request.GET.view %}?view={{ request.GET.view|urlencode }}{% endif %}" hx-include="#inbox-filters">
         <option value="">{% trans "All platforms" %}</option>
         {% for account in social_accounts %}
         <option value="{{ account.platform }}" {% if account.platform in active_filters.platform %}selected{% endif %}>{% if account.platform == "youtube" %}YouTube{% else %}{{ account.get_platform_display|default:account.platform|title }}{% endif %}</option>
@@ -29,11 +29,7 @@
     </select>
 
     <!-- Type filter -->
-    <select name="type" class="filter-select"
-            hx-get="{% url 'inbox:feed' workspace_id=workspace.id %}"
-            hx-target="#inbox-message-list"
-            hx-swap="innerHTML"
-            hx-include="[name='q'],[name='platform'],[name='status'],[name='sentiment']">
+    <select id="inbox-filter-type" name="type" class="filter-select" hx-get="{{ feed_url }}{% if request.GET.view %}?view={{ request.GET.view|urlencode }}{% endif %}" hx-include="#inbox-filters">
         <option value="">{% trans "All types" %}</option>
         <option value="comment" {% if 'comment' in active_filters.type %}selected{% endif %}>{% trans "Comments" %}</option>
         <option value="mention" {% if 'mention' in active_filters.type %}selected{% endif %}>{% trans "Mentions" %}</option>
@@ -42,11 +38,7 @@
     </select>
 
     <!-- Status filter -->
-    <select name="status" class="filter-select"
-            hx-get="{% url 'inbox:feed' workspace_id=workspace.id %}"
-            hx-target="#inbox-message-list"
-            hx-swap="innerHTML"
-            hx-include="[name='q'],[name='platform'],[name='type'],[name='sentiment']">
+    <select id="inbox-filter-status" name="status" class="filter-select" hx-get="{{ feed_url }}{% if request.GET.view %}?view={{ request.GET.view|urlencode }}{% endif %}" hx-include="#inbox-filters">
         <option value="">{% trans "All statuses" %}</option>
         <option value="unread" {% if 'unread' in active_filters.status %}selected{% endif %}>{% trans "Unread" %}</option>
         <option value="open" {% if 'open' in active_filters.status %}selected{% endif %}>{% trans "Open" %}</option>
@@ -55,11 +47,7 @@
     </select>
 
     <!-- Sentiment filter -->
-    <select name="sentiment" class="filter-select"
-            hx-get="{% url 'inbox:feed' workspace_id=workspace.id %}"
-            hx-target="#inbox-message-list"
-            hx-swap="innerHTML"
-            hx-include="[name='q'],[name='platform'],[name='type'],[name='status']">
+    <select id="inbox-filter-sentiment" name="sentiment" class="filter-select" hx-get="{{ feed_url }}{% if request.GET.view %}?view={{ request.GET.view|urlencode }}{% endif %}" hx-include="#inbox-filters">
         <option value="">{% trans "All sentiment" %}</option>
         <option value="positive" {% if 'positive' in active_filters.sentiment %}selected{% endif %}>{% trans "Positive" %}</option>
         <option value="neutral" {% if 'neutral' in active_filters.sentiment %}selected{% endif %}>{% trans "Neutral" %}</option>

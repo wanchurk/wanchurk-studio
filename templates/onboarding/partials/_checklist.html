@@ -1,12 +1,12 @@
 {% load i18n %}
 {% if not checklist_dismissed and checklist_items %}
-<div id="onboarding-checklist" x-data="{ open: true }"
+<div id="onboarding-checklist" x-data="{ open: desktopSidebar }"
      {% if request.workspace %}
      hx-get="{% url 'onboarding:checklist_partial' workspace_id=request.workspace.id %}"
      hx-trigger="ideaChanged from:body"
      hx-swap="outerHTML"
      {% endif %}
-     class="fixed bottom-2 right-2 left-2 sm:left-auto sm:bottom-4 sm:right-4 z-[55] sm:w-[340px]">
+     class="m-2 max-h-[40dvh] shrink-0 overflow-y-auto lg:fixed lg:bottom-4 lg:right-4 lg:z-[55] lg:m-0 lg:max-h-none lg:w-[340px] lg:overflow-visible">
 
     <!-- Collapsed trigger button -->
     <button x-show="!open" x-cloak

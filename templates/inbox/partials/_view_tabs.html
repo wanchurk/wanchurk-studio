@@ -1,0 +1,13 @@
+{% load i18n %}
+{% url 'inbox:feed' workspace_id=workspace.id as feed_url %}
+<div id="inbox-view-tabs" class="flex items-center gap-1 bg-stone-50 rounded-full p-0.5"
+     {% if oob %}hx-swap-oob="true"{% endif %}
+     hx-boost="true" hx-target="#inbox-message-list" hx-swap="innerHTML show:none settle:0ms"
+     hx-headers='{"X-Inbox-Controls":"true"}' hx-sync="closest .inbox-shell:replace">
+    <a id="inbox-tab-all" href="{{ feed_url }}{% querystring view='all' %}"
+       {% if current_view == 'all' %}class="inbox-tab active" aria-current="page"{% else %}class="inbox-tab"{% endif %}>{% trans "All" %}</a>
+    <a id="inbox-tab-mine" href="{{ feed_url }}{% querystring view='mine' %}"
+       {% if current_view == 'mine' %}class="inbox-tab active" aria-current="page"{% else %}class="inbox-tab"{% endif %}>{% trans "My Queue" %}</a>
+    <a id="inbox-tab-unassigned" href="{{ feed_url }}{% querystring view='unassigned' %}"
+       {% if current_view == 'unassigned' %}class="inbox-tab active" aria-current="page"{% else %}class="inbox-tab"{% endif %}>{% trans "Unassigned" %}</a>
+</div>

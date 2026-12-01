@@ -1,4 +1,7 @@
 {% load humanize i18n %}
+{% if message.message_type == 'dm' %}
+{% include "inbox/partials/_dm_bubble.html" with item=reply outgoing=True timestamp=reply.sent_at|default:reply.created_at %}
+{% else %}
 <div class="flex gap-2.5 items-start">
     <div class="w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold text-white flex-shrink-0" style="background: var(--primary);">
         {{ reply.author.email|make_list|first|upper }}
@@ -14,3 +17,4 @@
         </div>
     </div>
 </div>
+{% endif %}

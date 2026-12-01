@@ -1,17 +1,20 @@
 {% load humanize %}
+{% url 'inbox:message_detail' workspace_id=workspace.id message_id=message.id as detail_url %}
 <div id="msg-{{ message.id }}"
-     class="inbox-row {% if message.status == 'unread' %}is-unread{% endif %}"
-     @click="selectMessage('{{ message.id }}', '{% url 'inbox:message_detail' workspace_id=workspace.id message_id=message.id %}')"
-     role="button"
-     tabindex="0">
+     class="inbox-row {% if message.message_type == 'dm' %}{% if message.conversation_unread %}is-unread{% endif %}{% elif message.status == 'unread' %}is-unread{% endif %}"
+     {% if message.message_type == 'dm' %}data-dm-conversation{% endif %}
+     data-conversation-key="{{ message.conversation_key }}" :class="{ 'is-active': activeConversation === $el.dataset.conversationKey }">
 
     <!-- Checkbox -->
-    <div class="flex-shrink-0 pt-0.5" @click.stop>
+    {% if can_bulk_action %}
+    <div class="flex-shrink-0 pt-0.5">
         <input type="checkbox"
-               :checked="isSelected('{{ message.id }}')"
-               @change="toggleSelect('{{ message.id }}')"
+               id="select-{{ message.id }}" aria-label="{% if ui_is_zh %}选择{% else %}Select{% endif %} {{ message.sender_name }}"
+               data-conversation-key="{{ message.conversation_key }}" value="{{ message.id }}" {% if message.conversation_unread %}data-unread{% endif %}
+               @change="countSelection()"
                class="w-3.5 h-3.5 rounded border-stone-300 text-orange-500 focus:ring-orange-200 cursor-pointer">
     </div>
+    {% endif %}
 
     <!-- Platform icon -->
     {% if message.social_account.platform != "youtube" %}
@@ -34,18 +37,38 @@
     <!-- Content -->
     <div class="flex-1 min-w-0">
         <div class="flex items-center gap-2 mb-0.5">
-            <span class="inbox-row-sender text-[13px] font-semibold text-stone-700 truncate">{{ message.sender_name }}</span>
+            <a href="{{ detail_url }}" hx-get="{{ detail_url }}" hx-target="#inbox-detail-panel" hx-swap="innerHTML settle:0ms"
+               hx-sync="#inbox-detail-panel:replace" @keydown.space.prevent="$el.click()"
+               class="inbox-row-sender text-[13px] font-semibold text-stone-700 truncate">{{ message.sender_name }}</a>
             {% if message.sender_handle %}
             <span class="text-[11px] text-stone-400 truncate">@{{ message.sender_handle }}</span>
             {% endif %}
+            {% if message.message_type == 'dm' %}
+            <time class="text-[11px] text-stone-400 ml-auto flex-shrink-0" datetime="{{ message.conversation_activity_at|date:'c' }}" title="{{ message.conversation_activity_at|date:'Y-m-d H:i' }}">{{ message.conversation_activity_at|date:'m-d H:i' }}</time>
+            {% else %}
             <span class="text-[11px] text-stone-400 ml-auto flex-shrink-0" title="{{ message.received_at|date:'N j, Y g:i A' }}">{{ message.received_at|timesince }} ago</span>
+            {% endif %}
         </div>
+        {% if message.message_type == 'dm' %}
+        {% firstof message.social_account.account_name message.social_account.account_handle as receiving_account %}
+        {% if receiving_account %}<p class="text-[11px] text-stone-500 truncate" data-dm-account title="{{ receiving_account }}">{% if ui_is_zh %}接收账号：{% else %}Account: {% endif %}{{ receiving_account|truncatechars:36 }}</p>{% endif %}
+        <p class="inbox-row-preview text-[12px] text-stone-500 truncate leading-snug">{% if message.conversation_last_outgoing %}{% if ui_is_zh %}团队：{% else %}Team: {% endif %}{% endif %}{% if message.conversation_preview %}{{ message.conversation_preview|truncatewords:20 }}{% elif message.extra.is_deleted %}{% if ui_is_zh %}消息已删除{% else %}Message deleted{% endif %}{% elif message.extra.is_unsupported or message.attachments %}{% if ui_is_zh %}附件{% else %}Attachment{% endif %}{% endif %}</p>
+        {% else %}
         <p class="inbox-row-preview text-[12px] text-stone-500 truncate leading-snug">{{ message.body|truncatewords:20 }}</p>
-        <div class="flex items-center gap-1.5 mt-1.5">
+        {% endif %}
+        <div class="flex items-center gap-1.5 mt-1.5{% if message.message_type == 'dm' %} flex-wrap{% endif %}">
             <!-- Type badge -->
+            {% if message.message_type == 'dm' %}
+            <span class="badge-pill badge-type">{% if ui_is_zh %}私信{% else %}{{ message.get_message_type_display }}{% endif %}</span>
+            <span class="badge-pill badge-type" data-dm-count="{{ message.conversation_count }}">{{ message.conversation_count }} {% if ui_is_zh %}条消息{% else %}message{{ message.conversation_count|pluralize }}{% endif %}</span>
+            {% if message.conversation_unread %}<span class="badge-pill badge-status-unread" data-dm-unread="{{ message.conversation_unread }}">{{ message.conversation_unread }} {% if ui_is_zh %}条未读{% else %}unread{% endif %}</span>{% endif %}
+            {% else %}
             <span class="badge-pill badge-type">{{ message.get_message_type_display }}</span>
+            {% endif %}
             <!-- Status badge -->
+            {% if message.message_type != 'dm' or message.status != 'unread' %}
             <span class="badge-pill badge-status-{{ message.status }}">{{ message.get_status_display }}</span>
+            {% endif %}
             <!-- Sentiment badge -->
             {% include "inbox/partials/_sentiment_badge.html" %}
             <!-- Assignment -->

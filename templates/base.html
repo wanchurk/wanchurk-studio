@@ -1,9 +1,16 @@
-{% load static i18n %}
+{% load static i18n common_extras %}{% tag_selection_limit as tag_limit %}
 <!DOCTYPE html>
 <html lang="{{ LANGUAGE_CODE }}" style="{% block html_style %}{% endblock %}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {% if user.is_authenticated %}
+    {% comment %}
+    A body snapshot detaches Alpine's teleports and x-for items from their scopes.
+    Keep filter swaps and URL pushes; Back/Forward needs the full page, not an HX fragment.
+    {% endcomment %}
+    <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true}'>
+    {% endif %}
     <title>{% block title %}{{ brand_name }}{% endblock %}</title>
     <link rel="icon" href="{% static 'favicon/favicon.ico' %}" sizes="any">
     <link rel="icon" type="image/svg+xml" href="{% static 'favicon/favicon.svg' %}">
@@ -11,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="{% static 'favicon/apple-touch-icon.png' %}">
     <link rel="manifest" href="{% static 'favicon/site.webmanifest' %}">
     <link rel="stylesheet" href="{% static 'css/dist/styles.css' %}">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
+    <link rel="stylesheet" href="{% static 'vendor/flatpickr-4.6.13/flatpickr.min.css' %}">
         <script nonce="{{ request.csp_nonce }}">
         // Set sidebar state class on <html> before first paint to prevent flash
         if (localStorage.getItem('sidebarCollapsed') === 'true') {
@@ -53,7 +60,7 @@
         html.sidebar-is-collapsed .sidebar-initial .sidebar-org-collapsed { display: flex !important; }
 
         /* Mobile: hide sidebar off-screen before Alpine loads */
-        @media (max-width: 1023px) {
+        @media (width < 64rem) {
             .sidebar-initial {
                 position: fixed;
                 top: 0; bottom: 0; left: 0;
@@ -354,14 +361,37 @@
         });
     </script>
     {% if user.is_authenticated %}
+    <script nonce="{{ request.csp_nonce }}">
+        function workspaceSidebar() {
+            // Use the same media query as Tailwind's lg layout, including user font preferences.
+            const desktop = window.matchMedia('(min-width: 64rem)');
+            let onChange;
+            return {
+                sidebarCollapsed: localStorage.getItem('sidebarCollapsed') === 'true',
+                mobileMenuOpen: false,
+                desktopSidebar: desktop.matches,
+                get sidebarIsRail() { return this.desktopSidebar && this.sidebarCollapsed; },
+                init() {
+                    onChange = ({ matches }) => {
+                        this.desktopSidebar = matches;
+                        if (matches) this.mobileMenuOpen = false;
+                    };
+                    desktop.addEventListener('change', onChange);
+                },
+                destroy() { desktop.removeEventListener('change', onChange); },
+                closeMobileMenu() {
+                    if (!this.mobileMenuOpen || this.desktopSidebar) return;
+                    this.mobileMenuOpen = false;
+                    this.$nextTick(() => this.$refs.mobileMenuToggle.focus({ preventScroll: true }));
+                },
+            };
+        }
+    </script>
     <div class="flex h-dvh overflow-hidden"
          style="background: var(--surface-page);"
-         x-data="{ sidebarCollapsed: localStorage.getItem('sidebarCollapsed') === 'true', mobileMenuOpen: false,
-                   desktopSidebar: window.matchMedia('(min-width: 1024px)').matches,
-                   get sidebarIsRail() { return this.desktopSidebar &amp;&amp; this.sidebarCollapsed } }"
+         x-data="workspaceSidebar()"
          x-effect="localStorage.setItem('sidebarCollapsed', sidebarCollapsed)"
-         @resize.window="desktopSidebar = window.matchMedia('(min-width: 1024px)').matches"
-         @keydown.escape.window="if (mobileMenuOpen &amp;&amp; !desktopSidebar) { mobileMenuOpen = false; $nextTick(() => $refs.mobileMenuToggle.focus()) }">
+         @keydown.escape.window="closeMobileMenu()">
 
         <!-- Mobile backdrop overlay -->
         <div x-show="mobileMenuOpen" x-cloak
@@ -371,7 +401,7 @@
              x-transition:leave="transition ease-in duration-150"
              x-transition:leave-start="opacity-100"
              x-transition:leave-end="opacity-0"
-             @click="mobileMenuOpen = false"
+             @click="closeMobileMenu()"
              class="fixed inset-0 bg-black/30 z-30 lg:hidden"></div>
 
         <!-- Sidebar -->
@@ -388,9 +418,9 @@
                @click="if (!desktopSidebar &amp;&amp; $event.target.closest('a')) { mobileMenuOpen = false }">
 
             <!-- Workspace switcher (top of sidebar) -->
-            <div class="relative shrink-0 border-b border-stone-100" x-data="{ wsOpen: false }">
+            <div class="relative flex shrink-0 items-center border-b border-stone-100" x-data="{ wsOpen: false }">
                 <button @click="wsOpen = !wsOpen"
-                        class="sidebar-ws-btn w-full flex items-center gap-2.5 px-4 py-3.5 text-left hover:bg-black/[0.04] transition-colors cursor-pointer rounded-br-lg"
+                        class="sidebar-ws-btn min-w-0 flex-1 flex items-center gap-2.5 px-4 py-3.5 text-left hover:bg-black/[0.04] transition-colors cursor-pointer rounded-br-lg"
                         :class="sidebarIsRail ? 'justify-center px-0' : 'gap-2.5 px-4'">
                     {% with current_ws=request.workspace %}
                     {% if current_ws %}
@@ -413,6 +443,12 @@
                     {% endif %}
                     {% endwith %}
                     <svg class="w-4 h-4 text-stone-400 flex-shrink-0 transition-transform" :class="wsOpen && 'rotate-180'" x-show="!sidebarIsRail" x-cloak fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                </button>
+                <button type="button" @click="closeMobileMenu()"
+                        x-effect="if (mobileMenuOpen) $nextTick(() => { if (mobileMenuOpen) $el.focus({ preventScroll: true }) })"
+                        aria-label="{% trans 'Close menu' %}" title="{% trans 'Close menu' %}"
+                        class="mr-1 flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-lg text-stone-600 hover:bg-stone-100 focus-visible:outline-2 cursor-pointer lg:hidden">
+                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg>
                 </button>
 
                 <!-- Workspace dropdown -->
@@ -572,10 +608,12 @@
                                                            style="border-color: var(--border);"
                                                            placeholder="{% trans 'Search or create tag...' %}">
                                                 </div>
+                                                {% include "components/_picker_controls.html" with group="sidebar-idea-tags" choices="filteredCreateTags" selected="createSelectedTags" limit=tag_limit limit_label="Tag limit" only %}
                                                 <template x-for="tag in filteredCreateTags" :key="tag">
                                                     <label>
                                                         <input type="checkbox" class="rounded accent-orange-500"
                                                                :checked="createSelectedTags.includes(tag)"
+                                                               :disabled="!createSelectedTags.includes(tag) && createSelectedTags.length >= {{ tag_limit }}"
                                                                @change="toggleCreateTag(tag)">
                                                         <span x-text="tag"></span>
                                                     </label>
@@ -586,6 +624,7 @@
                                                 <template x-if="createTagSearch.trim() && !filteredCreateTags.includes(createTagSearch.trim())">
                                                     <div class="border-t" style="border-color: var(--border); margin-top: 2px; padding-top: 2px;">
                                                         <button type="button" @click="persistAndToggleCreateTag(createTagSearch.trim())"
+                                                                :disabled="createSelectedTags.length >= {{ tag_limit }}"
                                                                 style="color: var(--primary);">
                                                             <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                                                             Create "<span x-text="createTagSearch.trim()"></span>"
@@ -594,6 +633,7 @@
                                                 </template>
                                                 <div class="border-t border-stone-100 px-1 py-1">
                                                     <button type="button" @click="createTagDropdownOpen = false; showCreateTagModal = true; newTagName = createTagSearch; createTagSearch = ''; $nextTick(() => $refs.sidebarNewTagNameInput.focus())"
+                                                            :disabled="createSelectedTags.length >= {{ tag_limit }}"
                                                             class="flex items-center gap-2 w-full px-2.5 py-1.5 text-sm text-stone-600 hover:bg-stone-50 rounded-md cursor-pointer transition-colors">
                                                         <svg class="w-3.5 h-3.5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                                                         {% trans "Create new tag" %}
@@ -942,10 +982,10 @@
         </aside>
 
         <!-- Main content area -->
-        <div class="flex-1 flex flex-col overflow-hidden">
+        <div class="flex-1 flex flex-col overflow-hidden" x-effect="$el.inert = !desktopSidebar &amp;&amp; mobileMenuOpen">
             <!-- Mobile top bar -->
             <div class="flex lg:hidden items-center justify-between px-4 py-3 border-b border-stone-200 bg-white flex-shrink-0">
-                <button x-ref="mobileMenuToggle" type="button" @click="mobileMenuOpen = !mobileMenuOpen"
+                <button x-ref="mobileMenuToggle" type="button" @click="mobileMenuOpen = true"
                         aria-controls="workspace-sidebar" :aria-expanded="mobileMenuOpen"
                         class="w-9 h-9 flex items-center justify-center rounded-lg text-stone-600 hover:bg-stone-100 transition-colors cursor-pointer -ml-1"
                         title="{% trans 'Toggle menu' %}">
@@ -988,13 +1028,12 @@
                 {% block content %}{% endblock %}
                 </div>
             </main>
+            {# Reserve space below the pane on narrow screens; the checklist floats only beside a desktop sidebar. #}
+            {% if request.resolver_match.app_name != 'commerce' and request.resolver_match.app_name != 'studio' %}
+            {% include "onboarding/partials/_checklist.html" %}
+            {% endif %}
         </div>
     </div>
-
-    {# These focused tools have forms and a mobile drawer that the floating checklist could cover. #}
-    {% if request.resolver_match.app_name != 'commerce' and request.resolver_match.app_name != 'studio' %}
-    {% include "onboarding/partials/_checklist.html" %}
-    {% endif %}
 
     {% else %}
     <main class="auth-bg min-h-screen flex items-center justify-center py-12 px-4" style="font-family: var(--font-body);">
@@ -1050,11 +1089,12 @@
         });
     </script>
     <script src="{% url 'ui_zh:javascript_catalog' %}"></script>
+    <script src="{% static 'js/scoped-picker.js' %}" defer></script>
     <script src="{% static 'js/alpine.min.js' %}" defer></script>
-    <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/l10n/zh.js" nonce="{{ request.csp_nonce }}"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
+    <script src="{% static 'vendor/flatpickr-4.6.13/flatpickr.min.js' %}"></script>
+    <script src="{% static 'vendor/flatpickr-4.6.13/zh.js' %}" nonce="{{ request.csp_nonce }}"></script>
+    <script src="{% static 'vendor/chartjs-4.4.6/chart.umd.js' %}"></script>
+    <script src="{% static 'vendor/sortablejs-1.15.6/Sortable.min.js' %}"></script>
     <script nonce="{{ request.csp_nonce }}">
         /* Analytics hero chart: read data attrs off the canvas, (re)create Chart.js.
            Lives in base.html so its CSP nonce matches the parent page — the chart
@@ -1306,8 +1346,8 @@
 
                 toggleCreateTag(tag) {
                     var idx = this.createSelectedTags.indexOf(tag);
-                    if (idx === -1) { this.createSelectedTags.push(tag); }
-                    else { this.createSelectedTags.splice(idx, 1); }
+                    if (idx >= 0) { this.createSelectedTags.splice(idx, 1); }
+                    else if (this.createSelectedTags.length < {{ tag_limit }}) { this.createSelectedTags.push(tag); }
                 },
 
                 get filteredCreateTags() {
@@ -1317,7 +1357,7 @@
 
                 persistAndToggleCreateTag(name) {
                     name = name.trim();
-                    if (!name) return;
+                    if (!name || this.createSelectedTags.length >= {{ tag_limit }}) return;
                     if (!this.allTags.includes(name)) { this.allTags.push(name); this.allTags.sort(); }
                     if (!this.createSelectedTags.includes(name)) { this.createSelectedTags.push(name); }
                     this.createTagSearch = '';

@@ -634,10 +634,12 @@
                                            placeholder="{% trans 'Search or create tag...' %}">
                                 </div>
                                 <!-- Filtered tag list -->
+                                {% include "components/_picker_controls.html" with group="create-idea-tags" choices="filteredCreateTags" selected="createSelectedTags" limit=tag_limit limit_label="Tag limit" only %}
                                 <template x-for="tag in filteredCreateTags" :key="tag">
                                     <label>
                                         <input type="checkbox" class="rounded accent-orange-500"
                                                :checked="createSelectedTags.includes(tag)"
+                                               :disabled="!createSelectedTags.includes(tag) && createSelectedTags.length >= {{ tag_limit }}"
                                                @change="toggleCreateTag(tag)">
                                         <span x-text="tag"></span>
                                     </label>
@@ -649,6 +651,7 @@
                                 <template x-if="createTagSearch.trim() && !filteredCreateTags.includes(createTagSearch.trim())">
                                     <div class="border-t" style="border-color: var(--border); margin-top: 2px; padding-top: 2px;">
                                         <button type="button" @click="persistAndToggleCreateTag(createTagSearch.trim())"
+                                                :disabled="createSelectedTags.length >= {{ tag_limit }}"
                                                 style="color: var(--primary);">
                                             <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                                             Create "<span x-text="createTagSearch.trim()"></span>"
@@ -657,6 +660,7 @@
                                 </template>
                                 <div class="border-t border-stone-100 px-1 py-1">
                                     <button type="button" @click="openIdeaCreateTagModal('create')"
+                                            :disabled="createSelectedTags.length >= {{ tag_limit }}"
                                             class="flex items-center gap-2 w-full px-2.5 py-1.5 text-sm text-stone-600 hover:bg-stone-50 rounded-md cursor-pointer transition-colors">
                                         <svg class="w-3.5 h-3.5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                                         {% trans "Create new tag" %}
@@ -831,10 +835,12 @@
                                            placeholder="{% trans 'Search or create tag...' %}">
                                 </div>
                                 <!-- Filtered tag list -->
+                                {% include "components/_picker_controls.html" with group="edit-idea-tags" choices="filteredEditTags" selected="editSelectedTags" limit=tag_limit limit_label="Tag limit" only %}
                                 <template x-for="tag in filteredEditTags" :key="tag">
                                     <label>
                                         <input type="checkbox" class="rounded accent-orange-500"
                                                :checked="editSelectedTags.includes(tag)"
+                                               :disabled="!editSelectedTags.includes(tag) && editSelectedTags.length >= {{ tag_limit }}"
                                                @change="toggleEditTag(tag)">
                                         <span x-text="tag"></span>
                                     </label>
@@ -846,6 +852,7 @@
                                 <template x-if="editTagSearch.trim() && !filteredEditTags.includes(editTagSearch.trim())">
                                     <div class="border-t" style="border-color: var(--border); margin-top: 2px; padding-top: 2px;">
                                         <button type="button" @click="persistAndToggleEditTag(editTagSearch.trim())"
+                                                :disabled="editSelectedTags.length >= {{ tag_limit }}"
                                                 style="color: var(--primary);">
                                             <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                                             Create "<span x-text="editTagSearch.trim()"></span>"
@@ -854,6 +861,7 @@
                                 </template>
                                 <div class="border-t border-stone-100 px-1 py-1">
                                     <button type="button" @click="openIdeaCreateTagModal('edit')"
+                                            :disabled="editSelectedTags.length >= {{ tag_limit }}"
                                             class="flex items-center gap-2 w-full px-2.5 py-1.5 text-sm text-stone-600 hover:bg-stone-50 rounded-md cursor-pointer transition-colors">
                                         <svg class="w-3.5 h-3.5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                                         {% trans "Create new tag" %}
@@ -1232,7 +1240,7 @@ function kanbanBoard() {
         toggleEditTag(tag) {
             var idx = this.editSelectedTags.indexOf(tag);
             if (idx === -1) {
-                this.editSelectedTags.push(tag);
+                if (this.editSelectedTags.length < {{ tag_limit }}) this.editSelectedTags.push(tag);
             } else {
                 this.editSelectedTags.splice(idx, 1);
             }
@@ -1241,7 +1249,7 @@ function kanbanBoard() {
         toggleCreateTag(tag) {
             var idx = this.createSelectedTags.indexOf(tag);
             if (idx === -1) {
-                this.createSelectedTags.push(tag);
+                if (this.createSelectedTags.length < {{ tag_limit }}) this.createSelectedTags.push(tag);
             } else {
                 this.createSelectedTags.splice(idx, 1);
             }
@@ -1259,7 +1267,7 @@ function kanbanBoard() {
 
         persistAndToggleCreateTag(name) {
             name = name.trim();
-            if (!name) return;
+            if (!name || this.createSelectedTags.length >= {{ tag_limit }}) return;
             if (!this.allTags.includes(name)) { this.allTags.push(name); this.allTags.sort(); }
             if (!this.createSelectedTags.includes(name)) { this.createSelectedTags.push(name); }
             this.createTagSearch = '';
@@ -1268,7 +1276,7 @@ function kanbanBoard() {
 
         persistAndToggleEditTag(name) {
             name = name.trim();
-            if (!name) return;
+            if (!name || this.editSelectedTags.length >= {{ tag_limit }}) return;
             if (!this.allTags.includes(name)) { this.allTags.push(name); this.allTags.sort(); }
             if (!this.editSelectedTags.includes(name)) { this.editSelectedTags.push(name); }
             this.editTagSearch = '';

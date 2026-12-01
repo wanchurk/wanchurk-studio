@@ -1,8 +1,10 @@
 {% load static i18n %}
 
 {% if page.object_list %}
+<div x-data="{ selectedAssets: [] }">
+{% include "components/_picker_controls.html" with group="workspace-media" selected="selectedAssets" only %}
 <div x-show="viewMode === 'grid'" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3"
-     hx-get="{% url 'media_library:index' workspace_id=workspace.id %}?page=1&q={{ query|urlencode }}&sort={{ current_sort|urlencode }}"
+     hx-get="{% url 'media_library:index' workspace_id=workspace.id %}{% querystring page=1 %}"
      hx-trigger="uploadsComplete from:body"
      hx-target="#asset-grid"
      hx-swap="innerHTML">
@@ -28,14 +30,15 @@
   </div>
 </div>
 
+</div>
 <!-- Pagination -->
 {% if page.has_other_pages %}
 <div class="flex items-center justify-center gap-2 mt-6 pb-4">
   {% if page.has_previous %}
-  <a href="?page={{ page.previous_page_number }}&q={{ query|urlencode }}&sort={{ current_sort|urlencode }}"
+  <a href="{% querystring page=page.previous_page_number %}"
      class="px-3 py-1.5 text-xs font-semibold rounded-full border transition-colors"
      style="border-color: var(--border, #E7E5E4); color: var(--text-secondary, #57534E);"
-     hx-get="{% url 'media_library:index' workspace_id=workspace.id %}?page={{ page.previous_page_number }}&q={{ query|urlencode }}&sort={{ current_sort|urlencode }}"
+     hx-get="{% url 'media_library:index' workspace_id=workspace.id %}{% querystring page=page.previous_page_number %}"
      hx-target="#asset-grid"
      hx-swap="innerHTML">
     {% trans "Previous" %}
@@ -47,10 +50,10 @@
   {% endblocktrans %}</span>
 
   {% if page.has_next %}
-  <a href="?page={{ page.next_page_number }}&q={{ query|urlencode }}&sort={{ current_sort|urlencode }}"
+  <a href="{% querystring page=page.next_page_number %}"
      class="px-3 py-1.5 text-xs font-semibold rounded-full border transition-colors"
      style="border-color: var(--border, #E7E5E4); color: var(--text-secondary, #57534E);"
-     hx-get="{% url 'media_library:index' workspace_id=workspace.id %}?page={{ page.next_page_number }}&q={{ query|urlencode }}&sort={{ current_sort|urlencode }}"
+     hx-get="{% url 'media_library:index' workspace_id=workspace.id %}{% querystring page=page.next_page_number %}"
      hx-target="#asset-grid"
      hx-swap="innerHTML">
     {% trans "Next" %}

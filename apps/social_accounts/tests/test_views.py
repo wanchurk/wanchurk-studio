@@ -1259,7 +1259,7 @@ class TestAccountDetail:
 
         account = self._account(workspace)
         post = Post.objects.create(workspace=workspace, author=user, title="My Detail Post")
-        PlatformPost.objects.create(post=post, social_account=account, status=PlatformPost.Status.DRAFT)
+        PlatformPost.objects.create(post=post, social_account=account, status="published", published_at=timezone.now())
 
         url = reverse("social_accounts:detail", kwargs={"workspace_id": workspace.id, "account_id": account.id})
         response = authenticated_client.get(url)
@@ -1279,9 +1279,17 @@ class TestAccountDetail:
         account = self._account(workspace)
         sibling = self._account(workspace, account_platform_id="ig-other")
         post = Post.objects.create(workspace=workspace, author=user)
-        PlatformPost.objects.create(post=post, social_account=account, platform_specific_caption="New shop photos")
+        PlatformPost.objects.create(
+            post=post,
+            social_account=account,
+            status="published",
+            published_at=timezone.now(),
+            platform_specific_caption="New shop photos",
+        )
         other_post = Post.objects.create(workspace=workspace, author=user, title="Sibling account post")
-        PlatformPost.objects.create(post=other_post, social_account=sibling)
+        PlatformPost.objects.create(
+            post=other_post, social_account=sibling, status="published", published_at=timezone.now()
+        )
 
         url = reverse("social_accounts:detail", kwargs={"workspace_id": workspace.id, "account_id": account.id})
         body = authenticated_client.get(url).content.decode()

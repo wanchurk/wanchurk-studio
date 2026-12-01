@@ -344,8 +344,12 @@
 
                 <!-- Platform account pills -->
                 <div class="flex items-center gap-2 flex-wrap">
+                    {% if social_accounts and not post_is_readonly %}
+                    {% include "components/_picker_controls.html" with group="composer-accounts" selected="selectedAccounts" apply="setAccounts" only %}
+                    {% endif %}
                     {% for account in social_accounts %}
-                    <label class="acct-pill"
+                    <button type="button" class="acct-pill" data-picker-item value="{{ account.id }}" {% if post_is_readonly %}disabled{% endif %}
+                           :aria-pressed="selectedAccounts.includes('{{ account.id }}')"
                            :class="{ 'selected': selectedAccounts.includes('{{ account.id }}') }"
                            @click="toggleAccount('{{ account.id }}')">
                         <span class="checkmark">
@@ -364,7 +368,7 @@
                             </div>{% endif %}
                         </div>
                         <span class="text-sm font-medium text-stone-700 truncate">{{ account.account_name|default:account.account_handle }}{% if account.platform == "youtube" %} <small>YouTube</small>{% endif %}</span>
-                    </label>
+                    </button>
                     {% empty %}
                     <span class="text-xs text-stone-400">{% trans "No accounts connected" %}</span>
                     {% endfor %}
@@ -614,13 +618,13 @@
                 <!-- Pinterest settings (auto-visible when any Pinterest account is selected) -->
                 <template x-for="accId in selectedAccounts" :key="'pin-settings-' + accId">
                     <div x-show="charLimits[accId]?.platform === 'pinterest'"
-                         x-data="{ boards: [], boardsLoading: false, boardsLoaded: false }"
-                         x-effect="if (charLimits[accId]?.platform === 'pinterest' && !boardsLoaded) {
-                             boardsLoading = true;
+                         x-data="{ boards: [], boardsLoading: false, boardsLoaded: false, settingsError: false }"
+                         @load-account-settings="if (charLimits[accId]?.platform === 'pinterest' && !boardsLoading && !boardsLoaded) {
+                             boardsLoading = true; settingsError = false;
                              fetch(`/workspace/{{ workspace.id }}/compose/pinterest-boards/${accId}/`)
-                                 .then(r => r.json())
+                                 .then(r => r.ok ? r.json() : Promise.reject())
                                  .then(data => { boards = data.boards || []; boardsLoaded = true; })
-                                 .catch(() => {})
+                                 .catch(() => { settingsError = true; })
                                  .finally(() => { boardsLoading = false; });
                          }"
                          class="border border-stone-200 rounded-xl bg-white p-4 space-y-3">
@@ -629,6 +633,7 @@
                                   :class="'pi-' + (charLimits[accId]?.platform || '')"
                                   x-html="platformIconSvg(charLimits[accId]?.platform || '')"></span>
                             <span class="text-xs font-semibold text-stone-600" x-text="charLimits[accId]?.name + ' - Pin Settings'"></span>
+                            {% include "composer/partials/_load_picker_settings.html" with loading="boardsLoading" loaded="boardsLoaded" only %}
                         </div>
                         <p x-show="!hasMediaAttached" class="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
                             <span class="font-semibold">{% trans "Pinterest needs an image or a video." %}</span>
@@ -643,6 +648,9 @@
                                     class="w-full text-sm px-3 py-2 rounded-lg border border-stone-200 bg-white outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-100 transition-all"
                                     :required="charLimits[accId]?.platform === 'pinterest' && selectedAccounts.includes(accId)">
                                 <option value="">{% trans "Select a board…" %}</option>
+                                <template x-if="!boardsLoaded && platformExtras[accId]?.board_id">
+                                    <option :value="platformExtras[accId].board_id" selected x-text="platformExtras[accId].board_id"></option>
+                                </template>
                                 <template x-for="board in boards" :key="board.id">
                                     <option :value="board.id"
                                             :selected="platformExtras[accId]?.board_id === board.id"
@@ -865,6 +873,7 @@
                              tt: null,
                              ttLoading: false,
                              ttLoaded: false,
+                             settingsError: false,
                              ttPrivacy: platformExtras[accId]?.privacy_level || '',
                              ttAllowComment: platformExtras[accId]?.disable_comment === false,
                              ttAllowDuet: platformExtras[accId]?.disable_duet === false,
@@ -906,12 +915,12 @@
                          }"
                          x-init="enforceBrandingLock();
                                  $watch('ttBrandingBlocked', () => enforceBrandingLock())"
-                         x-effect="if (charLimits[accId]?.platform === 'tiktok' && !ttLoaded && !ttLoading) {
-                             ttLoading = true;
+                         @load-account-settings="if (charLimits[accId]?.platform === 'tiktok' && !ttLoaded && !ttLoading) {
+                             ttLoading = true; settingsError = false;
                              fetch(`/workspace/{{ workspace.id }}/compose/tiktok-creator-info/${accId}/`)
-                                 .then(r => r.ok ? r.json() : null)
+                                 .then(r => r.ok ? r.json() : Promise.reject())
                                  .then(data => {
-                                     if (data) {
+                                     if (data?.available === true) {
                                          tt = data;
                                          if (data.comment_disabled) ttAllowComment = false;
                                          if (data.duet_disabled) ttAllowDuet = false;
@@ -919,10 +928,12 @@
                                          const opts = data.privacy_level_options || [];
                                          if (!ttPrivacy && opts.length === 1 && opts[0] === 'SELF_ONLY') ttPrivacy = 'SELF_ONLY';
                                          if (ttPrivacy && opts.length && !opts.includes(ttPrivacy)) ttPrivacy = '';
+                                         ttLoaded = true;
+                                     } else {
+                                         settingsError = true;
                                      }
-                                     ttLoaded = true;
                                  })
-                                 .catch(() => { ttLoaded = true; })
+                                 .catch(() => { settingsError = true; })
                                  .finally(() => { ttLoading = false; });
                          }"
                          class="border border-stone-200 rounded-xl bg-white p-4 space-y-3">
@@ -931,6 +942,7 @@
                                   :class="'pi-' + (charLimits[accId]?.platform || '')"
                                   x-html="platformIconSvg(charLimits[accId]?.platform || '')"></span>
                             <span class="text-xs font-semibold text-stone-600" x-text="charLimits[accId]?.name + ' - Post Settings'"></span>
+                            {% include "composer/partials/_load_picker_settings.html" with loading="ttLoading" loaded="ttLoaded" only %}
                             <span class="ml-auto text-[11px] text-stone-400" x-show="tt?.creator_nickname" x-text="interpolate(gettext('Posting to @%(handle)s'), {handle: (tt?.creator_nickname || '')}, true)"></span>
                         </div>
                         <p x-show="!hasVideoAttached" class="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
@@ -967,6 +979,7 @@
                                  }">
                                 <button type="button"
                                         x-ref="trigger"
+                                        :disabled="!ttLoaded"
                                         @click="open ? (open = false) : openMenu()"
                                         @keydown.arrow-down.prevent="openMenu()"
                                         @keydown.arrow-up.prevent="openMenu()"
@@ -1255,11 +1268,11 @@
                     toggleTag(name) {
                         const idx = this.tags.indexOf(name);
                         if (idx >= 0) { this.tags.splice(idx, 1); }
-                        else { this.tags.push(name); }
+                        else if (this.tags.length < {{ tag_limit }}) { this.tags.push(name); }
                     },
                     createTag() {
                         const name = this.tagSearch.trim();
-                        if (!name) return;
+                        if (!name || this.tags.length >= {{ tag_limit }}) return;
                         if (!this.allTags.includes(name)) { this.allTags.push(name); this.allTags.sort(); }
                         if (!this.tags.includes(name)) { this.tags.push(name); }
                         this.tagSearch = '';
@@ -1274,6 +1287,7 @@
                     showCreateTagModal: false,
                     newTagName: '',
                     _persistTag(name) {
+                        if (this.tags.length >= {{ tag_limit }}) return;
                         if (!this.allTags.includes(name)) { this.allTags.push(name); this.allTags.sort(); }
                         if (!this.tags.includes(name)) { this.tags.push(name); }
                         fetch('{% url "composer:tag_create" workspace_id=workspace.id %}', {
@@ -1282,7 +1296,7 @@
                             body: 'name=' + encodeURIComponent(name),
                         });
                     },
-                }" @click.away="tagDropdownOpen = false">
+                }" @click.away="tagDropdownOpen = false" @keydown.escape="if (tagDropdownOpen) { tagDropdownOpen = false; $refs.tagTrigger.focus(); $event.stopPropagation(); }">
                     <div class="flex items-center gap-2 mb-2">
                         <label class="text-sm font-semibold text-stone-500 uppercase tracking-wider">{% trans "Tags" %}</label>
                         <span class="text-[10px] font-semibold text-stone-400 bg-stone-100 px-2 py-0.5 rounded-full uppercase tracking-wider">{% trans "Internal team only" %}</span>
@@ -1290,21 +1304,25 @@
                     <input type="hidden" name="tags" :value="tags.join(',')">
 
                     <!-- Selected tags chips + trigger -->
-                    <div class="flex flex-wrap items-center gap-1.5 w-full min-h-[42px] px-3 py-2 rounded-xl border border-stone-200 bg-white transition-all duration-150 cursor-pointer"
-                         :class="tagDropdownOpen && 'border-orange-500 ring-2 ring-orange-100'"
-                         @click="tagDropdownOpen = !tagDropdownOpen; if(tagDropdownOpen) $nextTick(() => { $refs.tagSearchInput.focus(); $refs.tagSearchInput.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); })">
+                    <div class="flex flex-wrap items-center gap-1.5 w-full min-h-[42px] px-3 py-2 rounded-xl border border-stone-200 bg-white transition-all duration-150"
+                         :class="tagDropdownOpen && 'border-orange-500 ring-2 ring-orange-100'">
                         <template x-for="(tag, idx) in tags" :key="tag">
                             <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-stone-100 text-stone-700">
                                 <span x-text="tag"></span>
-                                <button type="button" @click.stop="removeTag(idx)" class="w-3.5 h-3.5 rounded-full flex items-center justify-center text-stone-400 hover:text-red-500 hover:bg-red-50 transition-colors">
+                                {% if not post_is_readonly %}<button type="button" @click.stop="removeTag(idx)" :aria-label="gettext('Remove') + ': ' + tag" class="w-3.5 h-3.5 rounded-full flex items-center justify-center text-stone-400 hover:text-red-500 hover:bg-red-50 transition-colors">
                                     <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                                </button>
+                                </button>{% endif %}
                             </span>
                         </template>
-                        <span x-show="!tags.length" class="text-sm text-stone-400">{% trans "Select tags..." %}</span>
-                        <svg class="w-4 h-4 ml-auto text-stone-400 shrink-0 transition-transform duration-150" :class="tagDropdownOpen && 'rotate-180'" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                        <button type="button" x-ref="tagTrigger" :aria-expanded="tagDropdownOpen" aria-label="{% trans 'Select tags' %}" {% if post_is_readonly %}disabled{% endif %}
+                                class="inline-flex flex-1 items-center justify-between cursor-pointer"
+                                @click="tagDropdownOpen = !tagDropdownOpen; if (tagDropdownOpen) $nextTick(() => $refs.tagSearchInput.focus())">
+                            <span x-show="!tags.length" class="text-sm text-stone-400">{% trans "Select tags..." %}</span>
+                            <svg class="w-4 h-4 ml-auto text-stone-400 shrink-0 transition-transform duration-150" :class="tagDropdownOpen && 'rotate-180'" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                        </button>
                     </div>
 
+                    {% if not post_is_readonly %}
                     <!-- Dropdown -->
                     <div x-show="tagDropdownOpen" x-cloak x-transition
                          class="mt-1 bg-white rounded-xl shadow-lg ring-1 ring-stone-200 py-1 max-h-[220px] overflow-y-auto"
@@ -1317,17 +1335,19 @@
                                    placeholder="{% trans 'Search or create tag...' %}">
                         </div>
                         <!-- Tag list -->
+                        {% include "components/_picker_controls.html" with group="post-tags" choices="filteredTags" selected="tags" limit=tag_limit limit_label="Tag limit" only %}
                         <template x-for="tag in filteredTags" :key="tag">
                             <label class="flex items-center gap-2 px-3 py-1.5 text-sm text-stone-700 hover:bg-stone-50 cursor-pointer rounded-md mx-1">
                                 <input type="checkbox" class="rounded accent-orange-500"
                                        :checked="tags.includes(tag)"
+                                       :disabled="!tags.includes(tag) && tags.length >= {{ tag_limit }}"
                                        @change="toggleTag(tag)">
                                 <span x-text="tag"></span>
                             </label>
                         </template>
                         <!-- No results / Create -->
                         <template x-if="tagSearch.trim() && !filteredTags.length">
-                            <button type="button" @click="createTag()"
+                            <button type="button" @click="createTag()" :disabled="tags.length >= {{ tag_limit }}"
                                     class="flex items-center gap-2 w-full px-3 py-1.5 text-sm text-stone-600 hover:bg-stone-50 rounded-md mx-1">
                                 <svg class="w-3.5 h-3.5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                                 Create "<span x-text="tagSearch.trim()" class="font-semibold"></span>"
@@ -1335,7 +1355,7 @@
                         </template>
                         <template x-if="tagSearch.trim() && filteredTags.length && !filteredTags.includes(tagSearch.trim())">
                             <div class="border-t border-stone-100 mt-1 pt-1">
-                                <button type="button" @click="createTag()"
+                                <button type="button" @click="createTag()" :disabled="tags.length >= {{ tag_limit }}"
                                         class="flex items-center gap-2 w-full px-3 py-1.5 text-sm text-stone-600 hover:bg-stone-50 rounded-md mx-1">
                                     <svg class="w-3.5 h-3.5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                                     Create "<span x-text="tagSearch.trim()" class="font-semibold"></span>"
@@ -1348,6 +1368,7 @@
                         <!-- Create new tag -->
                         <div class="border-t border-stone-100 px-1 py-1">
                             <button type="button" @click="tagDropdownOpen = false; showCreateTagModal = true; newTagName = tagSearch; tagSearch = ''; $nextTick(() => $refs.newTagNameInput.focus())"
+                                    :disabled="tags.length >= {{ tag_limit }}"
                                     class="flex items-center gap-2 w-full px-2.5 py-1.5 text-sm text-stone-600 hover:bg-stone-50 rounded-md cursor-pointer transition-colors">
                                 <svg class="w-3.5 h-3.5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                                 {% trans "Create new tag" %}
@@ -1381,6 +1402,7 @@
                             </div>
                         </div>
                     </template>
+                    {% endif %}
                 </div>
 
                 <!-- Internal Notes (hidden from client/viewer roles) -->
@@ -1841,20 +1863,25 @@
                 <div x-show="!unsplashLoading && !unsplashError && !unsplashResults.length" class="py-12 text-center text-sm text-stone-400">
                     {% trans "No results. Try another search." %}
                 </div>
+                {% include "components/_picker_controls.html" with group="stock-photos" choices="unsplashEligibleIds" selected="unsplashSelected" apply="setUnsplashPicks" limit=unsplash_max_import only %}
+                <p class="mb-2 text-xs text-stone-500">{% trans "Photos per import" %}: {{ unsplash_max_import }}</p>
+                <p x-show="hasVideoAttached" class="mb-2 text-xs text-amber-700">{% trans "You cannot mix images and video in one post." %}</p>
                 <div x-show="!unsplashLoading && !unsplashError" class="columns-2 sm:columns-3 gap-3">
                     <template x-for="photo in unsplashResults" :key="photo.id">
-                        <div class="mb-3 break-inside-avoid relative rounded-lg overflow-hidden cursor-pointer group"
-                             :class="unsplashSelected[photo.id] ? 'ring-2 ring-inset ring-orange-500' : ''"
+                        <button type="button" class="block w-full mb-3 break-inside-avoid relative rounded-lg overflow-hidden cursor-pointer group"
+                             :aria-pressed="unsplashSelected.includes(photo.id)" :aria-label="photo.alt || photo.photographer || photo.id"
+                             :disabled="hasVideoAttached || unsplashImporting || (!unsplashSelected.includes(photo.id) && unsplashSelectedCount >= unsplashMax)"
+                             :class="unsplashSelected.includes(photo.id) ? 'ring-2 ring-inset ring-orange-500' : ''"
                              @click="toggleUnsplashSelect(photo)">
                             <img :src="photo.thumb" :alt="photo.alt" loading="lazy"
                                  class="w-full block" :style="photo.color ? `background:${photo.color}` : ''">
                             <span class="absolute top-2 right-2 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all"
-                                  :class="unsplashSelected[photo.id] ? 'bg-orange-500 border-orange-500' : 'bg-black/25 border-white/90'">
-                                <svg x-show="unsplashSelected[photo.id]" class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
+                                  :class="unsplashSelected.includes(photo.id) ? 'bg-orange-500 border-orange-500' : 'bg-black/25 border-white/90'">
+                                <svg x-show="unsplashSelected.includes(photo.id)" class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
                             </span>
                             <span class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent px-2 pt-4 pb-1.5 text-[10px] text-white truncate opacity-0 group-hover:opacity-100 transition-opacity"
                                   x-text="photo.photographer + ' / Unsplash'"></span>
-                        </div>
+                        </button>
                     </template>
                 </div>
             </div>
@@ -2064,6 +2091,7 @@ function composerApp() {
         title: '{{ form.title.value|default:""|escapejs }}',
         caption: '{{ form.caption.value|default:""|escapejs }}',
         selectedAccounts: JSON.parse(document.getElementById('composer-selected-accounts').textContent),
+
         charLimits: JSON.parse(document.getElementById('composer-char-limits').textContent),
         overrides: {},
         advancedOpen: {},
@@ -2086,11 +2114,16 @@ function composerApp() {
         unsplashQuery: '',
         unsplashActiveChip: '',
         unsplashResults: [],
-        unsplashSelected: {},
+        unsplashPicks: [],
+        unsplashMax: {{ unsplash_max_import|default:0 }},
         unsplashLoading: false,
         unsplashError: '',
         unsplashImporting: false,
-        get unsplashSelectedCount() { return Object.keys(this.unsplashSelected).length; },
+        get unsplashSelected() { return this.unsplashPicks.map(photo => photo.id); },
+        get unsplashSelectedCount() { return this.unsplashPicks.length; },
+        get unsplashEligibleIds() {
+            return this.hasVideoAttached || this.unsplashLoading || this.unsplashImporting || this.unsplashError ? [] : this.unsplashResults.map(photo => photo.id);
+        },
 
         // Frame picker (YouTube thumbnail upload / TikTok cover timestamp)
         hasMediaAttached: false,
@@ -2275,17 +2308,24 @@ function composerApp() {
         },
 
         toggleAccount(id) {
-            const idx = this.selectedAccounts.indexOf(id);
-            if (idx > -1) {
-                this.selectedAccounts.splice(idx, 1);
+            const next = this.selectedAccounts.includes(id) ? this.selectedAccounts.filter(a => a !== id) : [...this.selectedAccounts, id];
+            this.setAccounts(next);
+        },
+
+        setAccounts(next) {
+            const before = new Set(this.selectedAccounts), after = new Set(next);
+            for (const id of before) {
+                if (after.has(id)) continue;
                 delete this.overrides[id];
                 delete this.advancedOpen[id];
-            } else {
-                this.selectedAccounts.push(id);
+            }
+            for (const id of after) {
+                if (before.has(id)) continue;
                 this.overrides[id] = false;
                 this.advancedOpen[id] = false;
                 if (!this.platformExtras[id]) this.platformExtras[id] = {};
             }
+            this.selectedAccounts = next;
             // Wait for Alpine to flush :value bindings before triggering HTMX
             this.$nextTick(() => {
                 this.triggerPreviewUpdate();
@@ -2394,7 +2434,7 @@ function composerApp() {
 
         closeUnsplashModal() {
             this.showUnsplashModal = false;
-            this.unsplashSelected = {};
+            this.unsplashPicks = [];
             this.unsplashError = '';
             this.unsplashImporting = false;
         },
@@ -2410,7 +2450,6 @@ function composerApp() {
             if (!query) return;
             this.unsplashLoading = true;
             this.unsplashError = '';
-            this.unsplashSelected = {};
             fetch('{% url "composer:unsplash_search" workspace_id=workspace.id %}?q=' + encodeURIComponent(query))
                 .then(r => r.json().then(data => ({ ok: r.ok, data })))
                 .then(({ ok, data }) => {
@@ -2428,12 +2467,16 @@ function composerApp() {
                 .finally(() => { this.unsplashLoading = false; });
         },
 
+        setUnsplashPicks(ids) {
+            // Keep the actual records, including picks no longer in this search.
+            const known = new Map([...this.unsplashPicks, ...this.unsplashResults].map(photo => [photo.id, photo]));
+            this.unsplashPicks = ids.slice(0, this.unsplashMax).map(id => known.get(id)).filter(Boolean);
+        },
+
         toggleUnsplashSelect(photo) {
-            if (this.unsplashSelected[photo.id]) {
-                delete this.unsplashSelected[photo.id];
-            } else {
-                this.unsplashSelected[photo.id] = photo;
-            }
+            if (!this.unsplashEligibleIds.includes(photo.id)) return;
+            if (this.unsplashSelected.includes(photo.id)) this.setUnsplashPicks(this.unsplashSelected.filter(id => id !== photo.id));
+            else if (this.unsplashSelectedCount < this.unsplashMax) this.setUnsplashPicks([...this.unsplashSelected, photo.id]);
         },
 
         importUnsplashPhotos() {
@@ -2452,7 +2495,7 @@ function composerApp() {
             fetch(url, {
                 method: 'POST',
                 headers: { 'X-CSRFToken': csrf, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ photos: Object.values(this.unsplashSelected) }),
+                body: JSON.stringify({ photos: this.unsplashPicks }),
             })
                 .then(r => r.json().then(data => ({ ok: r.ok, data })))
                 .then(({ ok, data }) => {

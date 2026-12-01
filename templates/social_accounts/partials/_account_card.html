@@ -29,9 +29,7 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
             {% endif %}
             <div class="flex items-center gap-3 mt-2">
                 {% include "social_accounts/partials/_status_badge.html" with status=account.connection_status error=account.last_error %}
-                {% if account.follower_count %}
-                <span class="text-xs text-stone-400">{{ account.follower_count|format_number }} {% if account.platform == "youtube" %}subscribers{% else %}followers{% endif %}</span>
-                {% endif %}
+                <a href="{% url 'social_accounts:detail' workspace_id=workspace_id account_id=account.id %}" class="text-xs font-medium text-stone-700 underline underline-offset-2">{% trans "View account profile" %}</a>
             </div>
         </div>
 

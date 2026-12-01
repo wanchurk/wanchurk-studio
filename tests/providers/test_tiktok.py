@@ -1,4 +1,4 @@
-"""Tests for TikTokProvider analytics methods (video.list)."""
+"""TikTok provider tests, including the optional native account totals."""
 
 import hashlib
 from datetime import UTC, datetime
@@ -36,6 +36,34 @@ class TestGetAuthUrl:
         query = parse_qs(urlsplit(url).query)
         assert query["scope"] == ["user.info.basic,video.publish,video.upload,video.list"]
 
+    def test_stats_consent_is_opt_in_and_only_when_analytics_enabled(self):
+        provider = TikTokProvider({"client_key": "k", "client_secret": "s", "account_stats_enabled": True})
+
+        def requested_scopes():
+            url = provider.get_auth_url("https://app.example/cb", "state")
+            return parse_qs(urlsplit(url).query)["scope"][0].split(",")
+
+        assert requested_scopes() == [
+            "user.info.basic",
+            "video.publish",
+            "video.upload",
+            "video.list",
+            "user.info.stats",
+        ]
+        provider.include_analytics_scopes = False
+        assert requested_scopes() == ["user.info.basic", "video.publish", "video.upload"]
+
+    @pytest.mark.parametrize(
+        "credentials",
+        [
+            {"client_key": "k", "client_secret": "s", "account_stats_enabled": "false"},
+            {"client_key": "k", "client_secret": "", "account_stats_enabled": True},
+            {"client_key": "", "client_secret": "s", "account_stats_enabled": True},
+        ],
+    )
+    def test_unconfigured_app_or_non_boolean_opt_in_does_not_request_stats(self, credentials):
+        assert "user.info.stats" not in TikTokProvider(credentials).required_scopes
+
     def test_includes_pkce_challenge_when_verifier_given(self):
         provider = TikTokProvider({"client_key": "k", "client_secret": "s"})
         url = provider.get_auth_url("https://app.example/cb", "state-123", code_verifier="verifier-xyz")
@@ -55,6 +83,7 @@ class TestGetAuthUrl:
         assert "code_challenge_method" not in url
 
 
+@pytest.mark.django_db
 class TestExchangeCode:
     @patch.object(TikTokProvider, "_request")
     def test_sends_code_verifier_when_given(self, mock_request):
@@ -310,8 +339,7 @@ class TestGetPostMetrics:
 class TestGetAccountMetrics:
     @patch.object(TikTokProvider, "_request")
     def test_returns_empty_without_user_info_request(self, mock_request):
-        # TikTok analytics is video-only. Account follower totals require
-        # user.info.stats, which OAuth no longer requests.
+        # An ordinary app neither requests the optional scope nor probes for it.
         provider = TikTokProvider({"client_key": "k", "client_secret": "s"})
         metrics = provider.get_account_metrics("token-xyz", _date_range())
 
@@ -319,17 +347,15 @@ class TestGetAccountMetrics:
         assert metrics.extra == {}
         mock_request.assert_not_called()
 
-    def test_does_not_supports_date_range(self):
-        # This remains false because account metrics are not date-ranged and
-        # currently not fetched at all.
+    def test_does_not_support_date_range(self):
         provider = TikTokProvider({"client_key": "k", "client_secret": "s"})
         assert provider.account_metrics_supports_date_range is False
 
 
 class TestAccountMetricsPersistence:
-    """Integration checks for TikTok's video-only analytics catalog."""
+    """Native profile totals are distinct from video/period analytics."""
 
-    def test_tiktok_followers_are_not_persisted(self):
+    def test_tiktok_does_not_persist_a_generic_unconfirmed_follower_field(self):
         from apps.analytics.tasks import _account_metrics_to_dict
         from providers.types import AccountMetrics
 
@@ -354,6 +380,16 @@ class TestAccountMetricsPersistence:
 
         assert PLATFORM_METRICS["tiktok"] == ["views", "likes", "comments", "shares", "engagement"]
         assert post_metrics_for("tiktok") == ["views", "likes", "comments", "shares", "engagement"]
+
+    def test_account_totals_have_canonical_keys_but_never_a_post_or_period_fallback(self):
+        from apps.analytics.metrics import ACCOUNT_ONLY, METRICS, PLATFORM_METRICS
+        from apps.analytics.services import _supports_post_fallback
+
+        keys = {"followers", "following", "likes_received_total", "public_video_count"}
+        assert keys <= ACCOUNT_ONLY
+        assert all(METRICS[key]["kind"] == "count" for key in keys)
+        assert keys.isdisjoint(PLATFORM_METRICS["tiktok"])
+        assert not any(_supports_post_fallback(key) for key in keys)
 
 
 CREATOR_INFO_URL = "https://open.tiktokapis.com/v2/post/publish/creator_info/query/"

@@ -613,6 +613,7 @@ PLATFORM_CREDENTIALS_FROM_ENV = {
     "tiktok": {
         "client_key": env("PLATFORM_TIKTOK_CLIENT_KEY", default=""),
         "client_secret": env("PLATFORM_TIKTOK_CLIENT_SECRET", default=""),
+        "account_stats_enabled": env.bool("PLATFORM_TIKTOK_ACCOUNT_STATS_ENABLED", default=False),
     },
     # Google platforms - YouTube and Google Business Profile share the same OAuth client
     "youtube": _GOOGLE_CREDENTIALS,

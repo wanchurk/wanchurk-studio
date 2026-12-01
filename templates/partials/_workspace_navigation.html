@@ -33,20 +33,12 @@
 
 {% url 'commerce:inbox' workspace_id=request.workspace.id as shop_inbox_url %}
 {% if sidebar_can_use_inbox and shop_inbox_url %}
-<details class="sidebar-workspace-section" name="workspace-tools" data-workspace-section="commerce"{% if route.app_name == 'commerce' %} open{% endif %}>
-    <summary class="sidebar-nav-item sidebar-workspace-summary{% if route.app_name == 'commerce' %} is-current{% endif %}"
-             @click="if (sidebarIsRail) { $event.preventDefault(); $el.parentElement.open = true; sidebarCollapsed = false }"
-             title="{% trans 'Shop Support' %}" aria-label="{% trans 'Shop Support' %}">
-        {% include 'partials/_workspace_nav_icon.html' with icon='commerce' only %}
-        <span class="sidebar-nav-label flex-1">{% trans "Shop Support" %}</span>
-        {% include 'partials/_workspace_nav_chevron.html' %}
-    </summary>
-    <div class="sidebar-workspace-children">
-        <a class="sidebar-workspace-leaf" href="{{ shop_inbox_url }}"{% if route.app_name == 'commerce' %} aria-current="page"{% endif %}>
-            <span>{% trans "Shop Inbox" %}</span>
-        </a>
-    </div>
-</details>
+<a href="{{ shop_inbox_url }}" data-workspace-section="commerce"
+   class="sidebar-nav-item sidebar-workspace-root{% if route.app_name == 'commerce' %} active{% endif %}"
+   title="{% trans 'Commerce Messages' %}" aria-label="{% trans 'Commerce Messages' %}"{% if route.app_name == 'commerce' %} aria-current="page"{% endif %}>
+    {% include 'partials/_workspace_nav_icon.html' with icon='commerce' only %}
+    <span class="sidebar-nav-label">{% trans "Commerce Messages" %}</span>
+</a>
 {% endif %}
 
 {% if sidebar_can_create_posts %}

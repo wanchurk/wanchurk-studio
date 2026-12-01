@@ -2,8 +2,10 @@
 {% comment %}Asset grid for shared org library. No workspace-scoped URLs. Expects: page, query{% endcomment %}
 
 {% if page.object_list %}
+<div x-data="{ selectedAssets: [] }">
+{% include "components/_picker_controls.html" with group="shared-media" selected="selectedAssets" only %}
 <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3"
-     hx-get="{% url 'media_library_org:shared_index' %}?page=1&q={{ query|urlencode }}"
+     hx-get="{% url 'media_library_org:shared_index' %}{% querystring page=1 %}"
      hx-trigger="uploadsComplete from:body"
      hx-target="#shared-grid"
      hx-swap="innerHTML">
@@ -12,13 +14,14 @@
   {% endfor %}
 </div>
 
+</div>
 {% if page.has_other_pages %}
 <div class="flex items-center justify-center gap-2 mt-6 pb-4">
   {% if page.has_previous %}
-  <a href="?page={{ page.previous_page_number }}&q={{ query|urlencode }}"
+  <a href="{% querystring page=page.previous_page_number %}"
      class="px-3 py-1.5 text-xs font-semibold rounded-full border transition-colors"
      style="border-color: var(--border, #E7E5E4); color: var(--text-secondary, #57534E);"
-     hx-get="{% url 'media_library_org:shared_index' %}?page={{ page.previous_page_number }}&q={{ query|urlencode }}"
+     hx-get="{% url 'media_library_org:shared_index' %}{% querystring page=page.previous_page_number %}"
      hx-target="#shared-grid"
      hx-swap="innerHTML">
     {% trans "Previous" %}
@@ -28,10 +31,10 @@
     Page {{ page_number }} of {{ page_paginator_num_pages }}
   {% endblocktrans %}</span>
   {% if page.has_next %}
-  <a href="?page={{ page.next_page_number }}&q={{ query|urlencode }}"
+  <a href="{% querystring page=page.next_page_number %}"
      class="px-3 py-1.5 text-xs font-semibold rounded-full border transition-colors"
      style="border-color: var(--border, #E7E5E4); color: var(--text-secondary, #57534E);"
-     hx-get="{% url 'media_library_org:shared_index' %}?page={{ page.next_page_number }}&q={{ query|urlencode }}"
+     hx-get="{% url 'media_library_org:shared_index' %}{% querystring page=page.next_page_number %}"
      hx-target="#shared-grid"
      hx-swap="innerHTML">
     {% trans "Next" %}

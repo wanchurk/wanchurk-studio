@@ -1,0 +1,7 @@
+{% load i18n %}
+{% comment %}Both metadata endpoints may refresh an OAuth token. Fetch only on an explicit setup request.{% endcomment %}
+<button type="button" data-load-account-settings x-show="!{{ loading }} && !{{ loaded }}" x-cloak
+        @click="$dispatch('load-account-settings')" class="text-xs font-semibold text-orange-700 underline">
+    {% trans "Load account settings" %}
+</button>
+<span role="status" x-show="settingsError" x-cloak class="text-xs text-red-700">{% trans "Could not load account settings. Try again." %}</span>

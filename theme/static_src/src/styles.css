@@ -225,7 +225,7 @@ img.sidebar-logo-mark {
 }
 
 /* Sidebar collapsed state - desktop only */
-@media (min-width: 1024px) {
+@media (min-width: 64rem) {
   .sidebar-collapsed .sidebar-nav-item {
     justify-content: center;
     padding: 8px;
@@ -241,7 +241,7 @@ img.sidebar-logo-mark {
 }
 
 /* Mobile: larger touch targets for sidebar nav */
-@media (max-width: 1023px) {
+@media (width < 64rem) {
   .sidebar-nav-item {
     min-height: 44px;
     padding: 10px 12px;

@@ -2,6 +2,7 @@
 
 from django import forms
 
+from .conversations import MESSAGES_PER_PAGE
 from .models import InboxMessage, InboxSLAConfig, SavedReply
 
 
@@ -42,7 +43,7 @@ class SentimentForm(forms.Form):
 
 
 class BulkActionForm(forms.Form):
-    message_ids = forms.CharField()
+    message_ids = forms.CharField(max_length=MESSAGES_PER_PAGE * 40)
     action = forms.ChoiceField(
         choices=[
             ("mark_read", "Mark as Read"),
@@ -53,9 +54,25 @@ class BulkActionForm(forms.Form):
     )
     value = forms.CharField(required=False)
 
+    def clean_value(self):
+        value = self.cleaned_data["value"]
+        if self.cleaned_data.get("action") == "assign":
+            if hasattr(self.data, "getlist") and len(self.data.getlist(self.add_prefix("value"))) > 1:
+                raise forms.ValidationError("Select one team member.")
+            field = forms.UUIDField()
+            target = field.clean(value)
+            # UUIDField also accepts misplaced hyphens; never repair a malformed target.
+            if str(self.data.get(self.add_prefix("value"))).lower() not in (str(target), target.hex):
+                raise forms.ValidationError(field.error_messages["invalid"], code="invalid")
+            return target
+        return value
+
     def clean_message_ids(self):
-        raw = self.cleaned_data["message_ids"]
-        return [mid.strip() for mid in raw.split(",") if mid.strip()]
+        ids = self.cleaned_data["message_ids"].split(",")
+        if len(ids) > MESSAGES_PER_PAGE:
+            raise forms.ValidationError("Select at most one page of messages.")
+        field = forms.UUIDField()
+        return list(dict.fromkeys(field.clean(value.strip()) for value in ids))
 
 
 class SavedReplyForm(forms.ModelForm):

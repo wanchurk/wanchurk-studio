@@ -24,6 +24,9 @@ METRICS: dict[str, dict[str, str]] = {
     "outbound": {"label": "Outbound clicks", "kind": "count"},
     "follows": {"label": "New follows", "kind": "count"},
     "followers": {"label": "Followers", "kind": "count"},
+    "following": {"label": "Following", "kind": "count"},
+    "likes_received_total": {"label": "Total likes received", "kind": "count"},
+    "public_video_count": {"label": "Public videos", "kind": "count"},
     "subscribers": {"label": "Subscribers", "kind": "count"},
     "watch_time": {"label": "Watch time", "kind": "minutes"},
     "avg_view_pct": {"label": "Avg view %", "kind": "percent"},
@@ -32,8 +35,15 @@ METRICS: dict[str, dict[str, str]] = {
 
 # Metrics that exist for the account/channel but never per individual post
 # (you can't attribute new followers to one post via the platform APIs).
-# These appear in account summaries but not in the per-post table.
-ACCOUNT_ONLY: set[str] = {"follows", "followers", "subscribers"}
+# These are account-only counts; never aggregate them from tracked posts.
+ACCOUNT_ONLY: set[str] = {
+    "follows",
+    "followers",
+    "following",
+    "likes_received_total",
+    "public_video_count",
+    "subscribers",
+}
 
 # Which metrics each platform's API reports (after the scope upgrades in the
 # plan are in place). Verified against each platform's published insights API.
@@ -54,7 +64,8 @@ PLATFORM_METRICS: dict[str, list[str]] = {
     # YouTube Analytics: views, watch_time, avg_view_pct, likes, comments, shares, subscribers gained.
     "youtube": ["views", "watch_time", "avg_view_pct", "likes", "comments", "shares", "subscribers"],
     # TikTok video metrics: view/like/comment/share counts from /v2/video/query/.
-    # Account-level followers require ``user.info.stats``, which we don't request.
+    # Optional User Info account totals are point-in-time profile snapshots,
+    # never these period metrics (in particular not period likes or follows).
     # watch_time is intentionally absent: TikTok has no public per-video
     # Analytics-style endpoint for it yet.
     "tiktok": ["views", "likes", "comments", "shares", "engagement"],

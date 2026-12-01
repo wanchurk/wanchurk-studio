@@ -6,6 +6,7 @@ Covers the unified action contract (204 + HX-Trigger toast/refresh), the no-op
 """
 
 import json
+from html.parser import HTMLParser
 
 from django.test import TestCase
 from django.urls import reverse
@@ -19,6 +20,22 @@ from apps.members.models import OrgMembership, WorkspaceMembership
 from apps.organizations.models import Organization
 from apps.social_accounts.models import SocialAccount
 from apps.workspaces.models import Workspace
+
+
+def _controls(html):
+    """Every start tag in the rendered page as ``(tag, attributes)``."""
+
+    class Collector(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.elements = []
+
+        def handle_starttag(self, tag, attrs):
+            self.elements.append((tag, dict(attrs)))
+
+    collector = Collector()
+    collector.feed(html)
+    return collector.elements
 
 
 def _make_user(email):
@@ -109,12 +126,37 @@ class ActionViewContractTests(ApprovalWorkflowBase):
     def test_bulk_approve(self):
         p1, p2 = self._post("pending_review"), self._post("pending_review")
         self.client.force_login(self.reviewer)
+        # Real flow: the Publishing Approvals tab renders the proof each row carries.
+        page = reverse("calendar:calendar", kwargs={"workspace_id": self.ws.id})
+        rendered = self.client.get(
+            page,
+            {"mode": "list", "tab": "approvals", "channel": str(self.account.pk), "approval_status": "pending_review"},
+        )
+        self.assertEqual(rendered.status_code, 200)
+        proofs = [
+            a["value"]
+            for _, a in _controls(rendered.content.decode())
+            if a.get("name") == "reviewed_bundle" and a.get("value", "").partition(":")[0] in {str(p1.id), str(p2.id)}
+        ]
+        self.assertEqual(len(proofs), 2)
+
         url = reverse("approvals:bulk_action", kwargs={"workspace_id": self.ws.id})
-        resp = self.client.post(url, data={"action": "approve", "post_ids": [str(p1.id), str(p2.id)]})
+        resp = self.client.post(
+            url, data={"action": "approve", "post_ids": [str(p1.id), str(p2.id)], "reviewed_bundle": proofs}
+        )
         self.assertEqual(resp.status_code, 204)
         self.assertIn("bulkActionComplete", self._triggers(resp))
         self.assertEqual(p1.platform_posts.get().status, "approved")
         self.assertEqual(p2.platform_posts.get().status, "approved")
+
+    def test_bulk_approve_without_the_reviewed_bundle_is_refused(self):
+        post = self._post("pending_review")
+        self.client.force_login(self.reviewer)
+        url = reverse("approvals:bulk_action", kwargs={"workspace_id": self.ws.id})
+        resp = self.client.post(url, data={"action": "approve", "post_ids": [str(post.id)]})
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(post.platform_posts.get().status, "pending_review")
+        self.assertFalse(ApprovalAction.objects.filter(post=post).exists())
 
 
 class HoldTests(ApprovalWorkflowBase):

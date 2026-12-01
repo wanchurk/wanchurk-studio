@@ -84,25 +84,26 @@
                     {% endif %}
                 </div>
 
-                <div>
+                <div x-data="{ gapTypes: [] }" x-init="gapTypes = Array.from($el.querySelectorAll('input[name=gap_type]:checked'), el => el.value)">
                     <span class="intel-label">{% trans "Gap types" %}</span>
+                    {% include "components/_picker_controls.html" with group="research-gap-types" selected="gapTypes" only %}
                     <div class="mt-1 flex flex-wrap gap-2">
                         <label class="cursor-pointer">
-                            <input type="checkbox" name="gap_type" value="underserved" checked class="peer sr-only">
+                            <input type="checkbox" name="gap_type" value="underserved" checked data-picker-item x-model="gapTypes" class="peer sr-only">
                             <span class="cg-gap-pill inline-flex items-center gap-1.5 rounded-full border bg-white px-3 py-1.5 text-xs font-medium shadow-sm transition">
                                 <svg class="cg-gap-pill-check h-3 w-3 opacity-0 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>
                                 underserved
                             </span>
                         </label>
                         <label class="cursor-pointer">
-                            <input type="checkbox" name="gap_type" value="stale" checked class="peer sr-only">
+                            <input type="checkbox" name="gap_type" value="stale" checked data-picker-item x-model="gapTypes" class="peer sr-only">
                             <span class="cg-gap-pill inline-flex items-center gap-1.5 rounded-full border bg-white px-3 py-1.5 text-xs font-medium shadow-sm transition">
                                 <svg class="cg-gap-pill-check h-3 w-3 opacity-0 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>
                                 stale
                             </span>
                         </label>
                         <label class="cursor-pointer">
-                            <input type="checkbox" name="gap_type" value="competitive" class="peer sr-only">
+                            <input type="checkbox" name="gap_type" value="competitive" data-picker-item x-model="gapTypes" class="peer sr-only">
                             <span class="cg-gap-pill inline-flex items-center gap-1.5 rounded-full border bg-white px-3 py-1.5 text-xs font-medium shadow-sm transition">
                                 <svg class="cg-gap-pill-check h-3 w-3 opacity-0 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>
                                 competitive

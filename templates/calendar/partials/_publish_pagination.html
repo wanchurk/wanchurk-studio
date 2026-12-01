@@ -1,0 +1,8 @@
+{% load i18n %}
+{% if publish_page.has_other_pages %}
+<nav aria-label="{% trans 'Post pages' %}" class="publish-pages flex items-center justify-center gap-4 py-4 text-sm">
+    {% if prev_page_url %}<a rel="prev" href="{{ prev_page_url }}" class="font-semibold underline">{% trans "Previous" %}</a>{% endif %}
+    <span>{{ publish_page.number }} / {{ publish_page.paginator.num_pages }}</span>
+    {% if next_page_url %}<a rel="next" href="{{ next_page_url }}" class="font-semibold underline">{% trans "Next" %}</a>{% endif %}
+</nav>
+{% endif %}

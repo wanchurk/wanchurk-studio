@@ -5,6 +5,7 @@
 
 {% block extra_head %}
 <style>
+    {% include "inbox/partials/_desktop_checklist.css" %}
     /* Inbox-specific layout: remove parent padding, fill height */
     .inbox-shell { margin: -0.75rem; display: flex; flex-direction: column; height: calc(100% + 1.5rem); }
     .inbox-shell { overflow: hidden; }
@@ -43,6 +44,9 @@
         position: relative;
     }
     .inbox-row:hover { background: var(--surface-1); }
+    .inbox-row-sender::after { content: ''; position: absolute; inset: 0; }
+    .inbox-row-sender:focus-visible::after { outline: 2px solid var(--primary); outline-offset: -2px; }
+    .inbox-row input, .inbox-row .youtube-attribution a { position: relative; z-index: 1; }
     .inbox-row.is-active { background: var(--primary-soft); border-left: 3px solid var(--primary); padding-left: 13px; }
     .inbox-row.is-unread .inbox-row-sender { font-weight: 700; color: var(--text-primary); }
     .inbox-row.is-unread .inbox-row-preview { color: var(--text-primary); }
@@ -94,19 +98,17 @@
 
     /* Bulk action bar */
     .bulk-bar {
-        background: var(--neutral-900); color: white; padding: 8px 16px;
-        display: flex; align-items: center; gap: 12px;
-        font-size: 13px; font-weight: 500;
-        animation: slideUp 200ms var(--ease-out);
+        background: var(--surface-0); color: var(--text-secondary); padding: 8px 16px;
+        display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+        border-bottom: 1px solid var(--border); font-size: 12px;
     }
+    .bulk-bar label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer; }
     .bulk-bar button {
-        font-size: 12px; font-weight: 600; padding: 4px 12px;
-        border-radius: var(--radius-full); border: 1px solid rgba(255,255,255,0.2);
-        background: transparent; color: white; cursor: pointer;
-        transition: all var(--dur-fast) ease;
+        font-weight: 600; padding: 3px 9px; border-radius: var(--radius-full);
+        border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); cursor: pointer;
     }
-    .bulk-bar button:hover { background: rgba(255,255,255,0.1); }
-    @keyframes slideUp { from { transform: translateY(100%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    .bulk-bar button:hover:not(:disabled) { background: var(--surface-2); }
+    .bulk-bar button:disabled { opacity: .55; cursor: not-allowed; }
 
     /* SLA countdown */
     .sla-countdown { font-family: var(--font-mono); font-size: 11px; font-weight: 600; }
@@ -123,32 +125,15 @@
 {% endblock %}
 
 {% block content %}
-<div class="inbox-shell" x-data="inboxController()">
+<div class="inbox-shell" x-data="inboxController()"
+     @htmx:before-request="if ($event.detail.requestConfig.headers['X-Inbox-Controls']) pauseSelection($event.detail.xhr)"
+     @htmx:before-swap="guardListSwap($event)" @htmx:after-swap="afterInboxSwap($event)">
 
     <!-- Header -->
     <div class="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-3 border-b border-stone-200 flex-shrink-0">
         <div class="flex items-center gap-3 sm:gap-4">
             <h1 class="text-base font-semibold text-stone-900" style="letter-spacing: -0.01em;">{% trans "Inbox" %}</h1>
-            <div class="flex items-center gap-1 bg-stone-50 rounded-full p-0.5">
-                <a href="{% url 'inbox:feed' workspace_id=workspace.id %}"
-                   class="inbox-tab {% if current_view == 'all' %}active{% endif %}"
-                   hx-get="{% url 'inbox:feed' workspace_id=workspace.id %}?view=all"
-                   hx-target="#inbox-message-list"
-                   hx-swap="innerHTML"
-                   hx-push-url="true">{% trans "All" %}</a>
-                <a href="{% url 'inbox:feed' workspace_id=workspace.id %}?view=mine"
-                   class="inbox-tab {% if current_view == 'mine' %}active{% endif %}"
-                   hx-get="{% url 'inbox:feed' workspace_id=workspace.id %}?view=mine"
-                   hx-target="#inbox-message-list"
-                   hx-swap="innerHTML"
-                   hx-push-url="true">{% trans "My Queue" %}</a>
-                <a href="{% url 'inbox:feed' workspace_id=workspace.id %}?view=unassigned"
-                   class="inbox-tab {% if current_view == 'unassigned' %}active{% endif %}"
-                   hx-get="{% url 'inbox:feed' workspace_id=workspace.id %}?view=unassigned"
-                   hx-target="#inbox-message-list"
-                   hx-swap="innerHTML"
-                   hx-push-url="true">{% trans "Unassigned" %}</a>
-            </div>
+            {% include "inbox/partials/_view_tabs.html" %}
         </div>
         <div class="flex items-center gap-2">
             <a href="{% url 'inbox:saved_replies' workspace_id=workspace.id %}"
@@ -177,25 +162,35 @@
             <!-- Filters -->
             {% include "inbox/partials/_filter_bar.html" %}
 
-            <!-- Message list (HTMX target) -->
-            <div class="flex-1 overflow-y-auto" id="inbox-message-list">
-                {% include "inbox/partials/_message_list.html" %}
+            {% if can_bulk_action %}
+            {% url 'inbox:bulk_action' workspace_id=workspace.id as bulk_url %}
+            <div class="bulk-bar" hx-target="#inbox-message-list" hx-swap="innerHTML settle:0ms"
+                 @htmx:config-request="prepareBulk($event)" @htmx:after-request="finishBulk($event.detail)">
+                <label for="inbox-select-visible">
+                    <input type="checkbox" id="inbox-select-visible" aria-controls="inbox-message-list" disabled
+                           :disabled="visibleCount === 0" :checked="visibleCount > 0 && selectedCount === visibleCount"
+                           x-effect="$el.indeterminate = selectedCount > 0 && selectedCount < visibleCount"
+                           @change="selectVisible($el.checked)">
+                    {% trans "Select all visible" %}
+                </label>
+                <span role="status" aria-live="polite" aria-atomic="true"><span x-text="selectedCount">0</span> {% if ui_is_zh %}项已选{% else %}selected{% endif %}</span>
+                <button type="button" disabled :disabled="!selectedCount" @click="selectVisible(false)">{% trans "Clear selection" %}</button>
+                <button type="button" disabled :disabled="!hasUnreadSelection" hx-post="{{ bulk_url }}" name="action" value="mark_read">{% trans "Mark as read" %}</button>
+                <button type="button" disabled :disabled="!selectedCount" hx-post="{{ bulk_url }}" name="action" value="resolve">{% trans "Resolve" %}</button>
+                <button type="button" disabled :disabled="!selectedCount" hx-post="{{ bulk_url }}" name="action" value="archive">{% trans "Archive" %}</button>
+                {% include "inbox/partials/_bulk_assignment.html" %}
             </div>
+            {% endif %}
 
-            <!-- Bulk action bar -->
-            <div x-show="selectedCount > 0" x-cloak class="bulk-bar">
-                <span x-text="selectedCount + '{% if ui_is_zh %} 项已选{% else %} selected{% endif %}'"></span>
-                <button @click="bulkAction('mark_read')">{% trans "Mark Read" %}</button>
-                <button @click="bulkAction('resolve')">{% trans "Resolve" %}</button>
-                <button @click="bulkAction('archive')">{% trans "Archive" %}</button>
-                <button @click="closeBulk()" class="ml-auto" style="border: none;">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                </button>
-            </div>
+            <!-- An empty hx-get refreshes the current URL, including all active filters. -->
+            <fieldset class="flex-1 overflow-y-auto" id="inbox-message-list" x-ref="rows" hx-get="" hx-trigger="refresh-inbox-rows"
+                 hx-target="this" hx-swap="innerHTML settle:0ms" hx-sync="this:replace" x-init="watchRows($el)">
+                {% include "inbox/partials/_message_list.html" %}
+            </fieldset>
         </div>
 
         <!-- Right: Detail Panel -->
-        <div class="inbox-detail-pane" id="inbox-detail-panel"
+        <div class="inbox-detail-pane" id="inbox-detail-panel" x-data="inboxPanel()"
              :data-mobile-visible="activePanel === 'detail' ? '' : undefined">
             <!-- Mobile back button -->
             <div class="flex md:hidden items-center gap-2 px-3 py-2.5 border-b border-stone-200 flex-shrink-0">
@@ -217,68 +212,124 @@
 {% endblock %}
 
 {% block extra_js %}
+{% include "inbox/partials/_panel_script.html" %}
 <script nonce="{{ request.csp_nonce }}">
 function inboxController() {
+    let rowObserver;
     return {
         activePanel: 'list',
-        selected: new Set(),
-        get selectedCount() { return this.selected.size; },
+        activeConversation: null,
+        selectionScope: null,
+        selectedKeys: [],
+        visibleCount: 0,
+        hasUnreadSelection: false,
+        get selectedCount() { return this.selectedKeys.length; },
 
-        toggleSelect(id) {
-            if (this.selected.has(id)) {
-                this.selected.delete(id);
-            } else {
-                this.selected.add(id);
+        choices() {
+            return [...this.$refs.rows.querySelectorAll('input[data-conversation-key]')].filter(box => {
+                const eligible = box.matches(':enabled') && !box.closest('[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"]') &&
+                    box.checkVisibility({visibilityProperty: true, opacityProperty: true});
+                if (!eligible) box.checked = false;
+                return eligible;
+            });
+        },
+
+        watchRows(list) {
+            this.syncRows(list);
+            rowObserver = new MutationObserver(() => this.countSelection());
+            rowObserver.observe(list, {subtree: true, attributes: true,
+                attributeFilter: ['hidden', 'inert', 'aria-hidden', 'aria-disabled', 'disabled', 'class', 'style']});
+        },
+        destroy() { rowObserver?.disconnect(); },
+
+        pauseSelection(xhr) {
+            const list = this.$refs.rows;
+            if (!list.disabled) {
+                list.disabled = true; // Native fieldset locking preserves each checkbox's own disabled state.
+                this.countSelection();
             }
-            /* Force Alpine reactivity */
-            this.selected = new Set(this.selected);
-        },
-
-        isSelected(id) {
-            return this.selected.has(id);
-        },
-
-        closeBulk() {
-            this.selected = new Set();
-        },
-
-        bulkAction(action) {
-            const ids = Array.from(this.selected).join(',');
-
-            /* Build a hidden form and submit via HTMX */
-            const container = document.createElement('div');
-            container.innerHTML = `<form>
-                <input type="hidden" name="message_ids" value="${ids}">
-                <input type="hidden" name="action" value="${action}">
-            </form>`;
-            const form = container.querySelector('form');
-            document.body.appendChild(form);
-
-            htmx.ajax('POST',
-                '{% url "inbox:bulk_action" workspace_id=workspace.id %}',
-                {
-                    source: form,
-                    target: '#inbox-message-list',
-                    swap: 'innerHTML',
+            if (!xhr) return; // The search debounce hasn't issued a GET yet.
+            const recover = () => {
+                if (!list.disabled) return; // A successful filter swap already unlocked its new rows.
+                for (const field of this.$root.querySelectorAll('#inbox-filters [name]')) {
+                    field.value = field.defaultValue ?? [...field.options].findLast(o => o.defaultSelected)?.value ?? '';
                 }
-            );
-            setTimeout(() => form.remove(), 100);
-            this.selected = new Set();
+                list.disabled = false;
+                this.syncRows(list);
+            };
+            // An aborted request was superseded: only the newer filter may unlock selection.
+            for (const type of ['load', 'error', 'timeout']) xhr.addEventListener(type, recover, {once: true});
         },
 
-        selectMessage(id, url) {
-            /* Load detail panel via HTMX */
-            htmx.ajax('GET', url, { target: '#inbox-detail-panel', swap: 'innerHTML' });
-            /* Highlight active row */
-            document.querySelectorAll('.inbox-row').forEach(el => el.classList.remove('is-active'));
-            const row = document.getElementById('msg-' + id);
-            if (row) {
-                row.classList.add('is-active');
-                row.classList.remove('is-unread');
+        syncRows(list) {
+            const scope = list.querySelector('[data-selection-scope]')?.dataset.selectionScope;
+            const keep = new Set(scope && scope === this.selectionScope ? this.selectedKeys : []);
+            for (const box of this.choices()) box.checked = keep.has(box.dataset.conversationKey);
+            this.selectionScope = scope;
+            this.countSelection();
+        },
+
+        countSelection() {
+            const choices = this.choices();
+            const checked = choices.filter(box => box.checked);
+            this.visibleCount = choices.length;
+            this.selectedKeys = checked.map(box => box.dataset.conversationKey);
+            this.hasUnreadSelection = checked.some(box => box.hasAttribute('data-unread'));
+        },
+
+        selectVisible(checked) {
+            for (const box of this.choices()) box.checked = checked;
+            this.countSelection();
+        },
+
+        prepareBulk(event) {
+            const request = event.detail;
+            const checked = this.choices().filter(box => box.checked);
+            const eligible = checked.filter(box => request.elt.value !== 'mark_read' || box.hasAttribute('data-unread'));
+            if (!eligible.length || !this.selectionScope) { event.preventDefault(); return; }
+            request.path += new URL(this.selectionScope, location.href).search;
+            request.parameters.message_ids = eligible.map(box => box.value).join(',');
+            request.bulkKeys = checked.map(box => box.dataset.conversationKey);
+            request.bulkScope = this.selectionScope;
+        },
+
+        finishBulk(detail) {
+            if (!detail.successful || detail.requestConfig.bulkScope !== this.selectionScope) return;
+            const actedOn = new Set(detail.requestConfig.bulkKeys);
+            for (const box of this.choices()) if (actedOn.has(box.dataset.conversationKey)) box.checked = false;
+            this.countSelection();
+        },
+
+        refreshRows() {
+            // Refresh only the rows, not the search field, filter controls or composer.
+            htmx.trigger('#inbox-message-list', 'refresh-inbox-rows');
+        },
+
+        guardListSwap({ target, detail }) {
+            if (target.id !== 'inbox-message-list' || !detail.shouldSwap) return;
+            const request = detail.requestConfig;
+            // Filter navigation owns the URL. A background refresh or bulk POST must not undo it.
+            const bulk = request.verb === 'post';
+            if (!bulk && request.elt !== target) return;
+            if (bulk) htmx.trigger(target, 'htmx:abort');
+            if (new URL(request.path, location.href).searchParams.toString() !== new URLSearchParams(location.search).toString()) {
+                detail.shouldSwap = false;
+                if (bulk) this.refreshRows();
             }
-            /* Switch to detail panel on mobile */
-            if (window.innerWidth < 768) {
-                this.activePanel = 'detail';
+        },
+
+        afterInboxSwap({ target, detail }) {
+            if (target.id === 'inbox-message-list') {
+                if (detail.requestConfig.headers['X-Inbox-Controls']) target.disabled = false;
+                this.syncRows(target);
+            } else if (target.id === 'inbox-detail-panel') {
+                const panel = target.querySelector('[data-panel-message]');
+                if (!panel) return;
+                this.activeConversation = panel.dataset.conversationKey;
+                if (window.innerWidth < 768) this.activePanel = 'detail';
+                if (!detail.requestConfig.elt.hasAttribute('data-draft-only') && !detail.xhr.getResponseHeader('HX-Reply-Failed')) this.refreshRows();
+            } else if (target.id === 'inbox-thread' && target.lastElementChild?.hasAttribute('data-dm-outgoing')) {
+                this.refreshRows();
             }
         },
 

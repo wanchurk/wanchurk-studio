@@ -1,5 +1,5 @@
 {% load humanize i18n %}
-<div class="flex flex-col h-full">
+<div class="flex flex-col h-full min-h-0" data-panel-message="{{ message.id }}" data-conversation-key="{{ conversation_key }}" x-init="syncInboxUnread('{{ sidebar_unread_inbox_count }}')">
     <!-- Message header -->
     <div class="px-5 py-4 border-b border-stone-100 flex-shrink-0">
         <div class="flex {% if message.social_account.platform == 'youtube' %}flex-col sm:flex-row{% endif %} items-start justify-between gap-4">
@@ -18,14 +18,20 @@
                         <span class="text-[12px] text-stone-400">@{{ message.sender_handle }}</span>
                         {% endif %}
                     </div>
-                    <div class="flex {% if message.social_account.platform == 'youtube' %}flex-wrap{% endif %} items-center gap-2 mt-0.5">
+                    <div class="flex {% if is_dm_conversation or message.social_account.platform == 'youtube' %}flex-wrap{% endif %} items-center gap-2 mt-0.5">
                         <div class="flex items-center gap-1">
                             {% if message.social_account.platform == "youtube" %}
                             <a href="{% if message.extra.video_id %}https://www.youtube.com/watch?v={{ message.extra.video_id|urlencode }}{% else %}https://www.youtube.com/channel/{{ message.social_account.account_platform_id|urlencode }}{% endif %}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-semibold text-stone-500 underline underline-offset-2">YouTube</a>
                             {% else %}{% include "partials/_platform_icon.html" with platform=message.social_account.platform size="sm" %}{% endif %}
                             <span class="text-[11px] text-stone-500">{{ message.social_account.account_name|default:message.social_account.account_handle }}</span>
                         </div>
+                        {% if is_dm_conversation %}
+                        <span class="text-[11px] text-stone-500" data-dm-panel-count>{{ conversation_count }} {% if ui_is_zh %}条消息{% else %}message{{ conversation_count|pluralize }}{% endif %}</span>
+                        {% include "inbox/partials/_sentiment_badge.html" %}
+                        {% if sla_config and sla_config.is_active and message.status != 'resolved' and message.status != 'archived' %}{% include "inbox/partials/_sla_badge.html" %}{% endif %}
+                        {% else %}
                         <span class="text-[11px] text-stone-400">{{ message.received_at|date:"N j, Y g:i A" }}</span>
+                        {% endif %}
                     </div>
                 </div>
             </div>
@@ -60,7 +66,10 @@
     </div>
 
     <!-- Message body + thread -->
-    <div class="flex-1 {% if message.social_account.platform == 'youtube' %}min-h-0{% endif %} overflow-y-auto px-5 py-4">
+    <div class="flex-1 {% if is_dm_conversation or message.social_account.platform == 'youtube' %}min-h-0{% endif %} overflow-y-auto px-5 py-4"
+         {% if is_dm_conversation %}data-dm-scroll x-init="$nextTick(() => { $el.scrollTop = $el.scrollHeight })"
+         @htmx:after-settle="$el.scrollTop = $el.scrollHeight"{% endif %}>
+        {% if not is_dm_conversation %}
         <!-- Original message -->
         <div class="bg-stone-50 rounded-xl p-4 mb-4 border border-stone-100">
             <div class="flex items-center gap-2 mb-2">
@@ -70,34 +79,16 @@
                 {% include "inbox/partials/_sla_badge.html" %}
                 {% endif %}
             </div>
-            <p class="text-[14px] text-stone-800 leading-relaxed whitespace-pre-wrap">{{ message.body }}</p>
-            {% if message.extra.is_deleted %}
-            <p class="text-sm text-stone-500">{% trans "This message was deleted by its sender." %}</p>
-            {% elif message.extra.is_unsupported %}
-            <p class="text-sm text-stone-500">{% trans "This message contains media Instagram cannot provide." %}</p>
-            {% endif %}
-            {% for attachment in attachments %}
-            <div class="mt-3">
-                {% if not attachment.url %}
-                <p class="text-sm text-stone-500">{{ attachment.type|title }} attachment unavailable.</p>
-                {% elif attachment.type == 'image' %}
-                <a href="{{ attachment.url }}" target="_blank" rel="noopener noreferrer"><img src="{{ attachment.url }}" loading="lazy" referrerpolicy="no-referrer" alt="{% trans 'Incoming image attachment' %}" class="max-h-64 rounded-lg"></a>
-                {% elif attachment.type == 'video' %}
-                <video controls preload="none" class="max-h-64 rounded-lg" src="{{ attachment.url }}">{% trans "Video attachment unavailable." %}</video>
-                {% elif attachment.type == 'audio' %}
-                <audio controls preload="none" src="{{ attachment.url }}">{% trans "Audio attachment unavailable." %}</audio>
-                {% else %}
-                <a href="{{ attachment.url }}" target="_blank" rel="noopener noreferrer" class="text-sm underline">{% blocktrans trimmed with attachment_type=attachment.type %}Open {{ attachment_type }} attachment{% endblocktrans %}</a>
-                {% endif %}
-                {% if attachment.url %}<p class="text-xs text-stone-500 mt-1">{% trans "If the attachment is unavailable, open the conversation in Instagram." %}</p>{% endif %}
-            </div>
-            {% endfor %}
+            {% include "inbox/partials/_incoming_content.html" %}
         </div>
+        {% endif %}
 
-        <!-- Thread: replies + notes merged chronologically -->
+        <!-- Chronological thread (DMs include each inbound message here). -->
         <div id="inbox-thread" class="space-y-3">
             {% for item_type, item, timestamp in thread %}
-            {% if item_type == "reply" %}
+            {% if item_type == "incoming" %}
+            {% include "inbox/partials/_dm_bubble.html" with outgoing=False %}
+            {% elif item_type == "reply" %}
             {% include "inbox/partials/_reply_item.html" with reply=item %}
             {% elif item_type == "note" %}
             {% include "inbox/partials/_note_item.html" with note=item %}
@@ -106,7 +97,7 @@
         </div>
 
         <!-- Child messages (thread replies from platform) -->
-        {% for child in child_messages %}
+        {% if not is_dm_conversation %}{% for child in child_messages %}
         <div class="mt-3 pl-4 border-l-2 border-stone-200">
             <div class="flex items-center gap-2 mb-1">
                 <span class="text-[12px] font-semibold text-stone-700">{{ child.sender_name }}</span>
@@ -114,7 +105,7 @@
             </div>
             <p class="text-[13px] text-stone-600 leading-relaxed">{{ child.body }}</p>
         </div>
-        {% endfor %}
+        {% endfor %}{% endif %}
     </div>
 
     <!-- Reply composer (pinned to bottom) -->

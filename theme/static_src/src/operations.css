@@ -71,10 +71,10 @@
   color: var(--text-secondary);
 }
 .sidebar-connect-trigger > span[aria-hidden] { font-size: 1rem; line-height: 1; color: var(--text-tertiary); }
-@media (min-width: 1024px) {
+@media (min-width: 64rem) {
   .sidebar-collapsed .sidebar-workspace-children { display: none; }
 }
-@media (max-width: 1023px) {
+@media (width < 64rem) {
   .sidebar-workspace-leaf { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {

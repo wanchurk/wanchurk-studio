@@ -1,0 +1,53 @@
+<script nonce="{{ request.csp_nonce }}">
+// The panel host survives HTMX swaps on both the split inbox and a bookmarked detail page.
+function inboxPanel() {
+    return {
+        composers: {},
+        composerFor(id) {
+            return this.composers[id] ??= { mode: 'reply', replyText: '', noteText: '' };
+        },
+        init() {
+            const host = this.$el;
+            host.addEventListener('htmx:beforeSwap', ({ detail }) => {
+                // A slow action from a panel that has since been replaced must not reopen it.
+                if (detail.requestConfig.verb !== 'get' && !detail.requestConfig.elt.isConnected) detail.shouldSwap = false;
+            });
+            host.addEventListener('htmx:beforeRequest', ({ detail: { requestConfig, xhr } }) => {
+                const form = requestConfig.elt.closest('form[data-compose-field]');
+                if (!form) return;
+                const draft = this.composerFor(form.dataset.composeFor);
+                const field = form.dataset.composeField;
+                // The form may have been replaced, or the operator may already be typing more.
+                xhr.addEventListener('loadend', () => {
+                    if (xhr.status >= 200 && xhr.status < 300 && !xhr.getResponseHeader('HX-Reply-Failed') && draft[field] === requestConfig.parameters.body) draft[field] = '';
+                }, { once: true });
+            });
+            host.addEventListener('htmx:afterSwap', ({ target }) => {
+                if (target.id !== 'inbox-thread' || !target.lastElementChild?.hasAttribute('data-dm-outgoing')) return;
+                const count = host.querySelector('[data-dm-panel-count]');
+                if (!count) return;
+                const n = target.querySelectorAll('[data-dm-incoming], [data-dm-outgoing]').length;
+                count.textContent = {% if ui_is_zh %}n + ' 条消息'{% else %}n + (n === 1 ? ' message' : ' messages'){% endif %};
+            });
+        },
+    };
+}
+
+function syncInboxUnread(count) {
+    // The workspace navigation has two copies of this same server-computed badge.
+    if (!/^\d+$/.test(count)) return;
+    const group = document.querySelector('[data-workspace-section="social"]');
+    const inbox = group?.querySelector('a[href="{% url "inbox:feed" workspace_id=workspace.id %}"]');
+    if (!inbox) return;
+    for (const parent of [inbox, group.querySelector('summary')]) {
+        let badge = parent.querySelector('.sidebar-badge');
+        if (count === '0') { badge?.remove(); continue; }
+        if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'sidebar-badge tabular-nums' + (parent === inbox ? '' : ' workspace-section-unread');
+            parent.querySelector('span.sidebar-nav-label, span').after(badge);
+        }
+        badge.textContent = count;
+    }
+}
+</script>

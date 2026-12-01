@@ -32,6 +32,16 @@ logger = logging.getLogger(__name__)
 AUTH_URL = "https://www.tiktok.com/v2/auth/authorize/"
 TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/"
 API_BASE = "https://open.tiktokapis.com/v2"
+ACCOUNT_STATS_SCOPE = "user.info.stats"
+# TikTok Display API, Get User Info v2: these are current account-level
+# counts, not engagement over the caller's date range.
+ACCOUNT_STATS_FIELDS = {
+    "follower_count": "followers",
+    "following_count": "following",
+    "likes_count": "likes_received_total",
+    "video_count": "public_video_count",
+}
+_STATS_REFUSALS = {"scope_not_authorized", "scope_permission_missed", "access_token_invalid"}
 
 DEFAULT_PRIVACY_LEVEL = "PUBLIC_TO_EVERYONE"
 VALID_PRIVACY_LEVELS = frozenset(
@@ -102,6 +112,19 @@ INBOX_HINT = (
 )
 
 
+def stats_app_enabled(credentials: dict) -> bool:
+    return credentials.get("account_stats_enabled") is True and all(
+        str(credentials.get(key) or "").strip() for key in ("client_key", "client_secret")
+    )
+
+
+def _error_code(body) -> str | None:
+    # v2 may return the Error Struct nested under "error" or as the root.
+    error = body.get("error", body) if isinstance(body, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    return code if isinstance(code, str) else None
+
+
 def _pkce_code_challenge(code_verifier: str) -> str:
     """Derive TikTok's PKCE ``code_challenge`` from a ``code_verifier``.
 
@@ -169,9 +192,14 @@ class TikTokProvider(SocialProvider):
 
     @property
     def analytics_only_scopes(self) -> list[str]:
-        # ``video.list`` lets us read per-video stats. Keep TikTok analytics
-        # video-only so sandbox apps don't need the profile/stat scopes.
+        # A sandbox or publishing-only app need not be approved for account stats.
+        if self.account_stats_enabled:
+            return ["video.list", ACCOUNT_STATS_SCOPE]
         return ["video.list"]
+
+    @property
+    def account_stats_enabled(self) -> bool:
+        return stats_app_enabled(self.credentials)
 
     @property
     def rate_limits(self) -> RateLimitConfig:
@@ -216,13 +244,7 @@ class TikTokProvider(SocialProvider):
                 platform=self.platform_name,
                 raw_response=body,
             )
-        return OAuthTokens(
-            access_token=body["access_token"],
-            refresh_token=body.get("refresh_token"),
-            expires_in=body.get("expires_in"),
-            scope=body.get("scope"),
-            raw_response=body,
-        )
+        return self._tokens_from_response(body)
 
     def refresh_token(self, refresh_token: str) -> OAuthTokens:
         resp = self._request(
@@ -242,13 +264,20 @@ class TikTokProvider(SocialProvider):
                 platform=self.platform_name,
                 raw_response=body,
             )
-        return OAuthTokens(
+        return self._tokens_from_response(body)
+
+    def _tokens_from_response(self, body: dict) -> OAuthTokens:
+        from apps.analytics.tiktok_access import record_token_scopes
+
+        tokens = OAuthTokens(
             access_token=body["access_token"],
             refresh_token=body.get("refresh_token"),
             expires_in=body.get("expires_in"),
             scope=body.get("scope"),
             raw_response=body,
         )
+        record_token_scopes(self.credentials["client_key"], tokens, enabled=self.account_stats_enabled)
+        return tokens
 
     # ------------------------------------------------------------------
     # Profile
@@ -658,20 +687,47 @@ class TikTokProvider(SocialProvider):
         )
 
     def get_account_metrics(self, access_token: str, date_range: tuple[datetime, datetime]) -> AccountMetrics:
-        """TikTok account-level analytics are intentionally disabled.
+        """Snapshot native account totals; TikTok cannot date-range these counters."""
+        if not self.include_analytics_scopes or not self.account_stats_enabled:
+            return AccountMetrics(followers=None)
 
-        The implemented TikTok analytics surface is video-only and relies on
-        ``video.list``. Follower totals require ``user.info.stats``, which we
-        do not request, so this returns an empty metrics object.
-        """
-        del access_token, date_range
-        return AccountMetrics(followers=None)
+        from apps.analytics.tiktok_access import forget_stats_grant, has_stats_grant
+
+        client_key = self.credentials["client_key"]
+        if not access_token or not has_stats_grant(client_key, access_token):
+            return AccountMetrics(followers=None)
+        try:
+            response = self._request(
+                "GET",
+                f"{API_BASE}/user/info/",
+                access_token=access_token,
+                params={"fields": ",".join(ACCOUNT_STATS_FIELDS)},
+            )
+            body = response.json()
+            if _error_code(body) != "ok":
+                raise APIError("TikTok User Info did not report success", raw_response=body)
+        except APIError as exc:
+            if exc.status_code not in (401, 403) and _error_code(exc.raw_response) not in _STATS_REFUSALS:
+                raise
+            # A refusal invalidates just this optional read. Video analytics,
+            # publishing and the account's connection status have separate gates.
+            forget_stats_grant(client_key, access_token)
+            return AccountMetrics(followers=None)
+        user = body["data"]["user"]
+        totals = {
+            key: value
+            for field, key in ACCOUNT_STATS_FIELDS.items()
+            if type(value := user.get(field)) is int and 0 <= value < 2**63
+        }
+        return AccountMetrics(followers=totals.get("followers"), extra={"account_totals": totals})
 
     # ------------------------------------------------------------------
     # Token management
     # ------------------------------------------------------------------
 
     def revoke_token(self, access_token: str) -> bool:
+        from apps.analytics.tiktok_access import forget_stats_grant
+
         try:
             self._request(
                 "POST",
@@ -681,6 +737,7 @@ class TikTokProvider(SocialProvider):
                     "token": access_token,
                 },
             )
+            forget_stats_grant(self.credentials["client_key"], access_token)
             return True
         except Exception:
             logger.exception("Failed to revoke TikTok token")

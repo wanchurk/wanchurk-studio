@@ -1,0 +1,10 @@
+/* Keep onboarding usable without covering the inbox composer or bulk actions. */
+@media (min-width: 64rem) {
+    #onboarding-checklist {
+        position: static;
+        align-self: flex-end;
+        max-height: min(18dvh, 10rem);
+        margin: 0 0.625rem 0.625rem;
+        overflow-y: auto;
+    }
+}

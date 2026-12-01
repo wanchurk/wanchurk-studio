@@ -1,0 +1,17 @@
+{% load i18n %}
+<div x-data="{ assignee: '' }" data-inline-error="#inbox-bulk-assignment-error"
+     @htmx:before-request="$refs.assignError.textContent = ''">
+    <div class="inline-flex items-center gap-2">
+        <label for="inbox-bulk-assignee">{% trans "Member" %}</label>
+        <select id="inbox-bulk-assignee" name="value" class="filter-select" style="max-width: 12rem;" x-model="assignee"
+                aria-describedby="inbox-bulk-assignment-error" @change="$refs.assignError.textContent = ''">
+            <option value="">{% trans "Select" %}</option>
+            {% for member in team_members %}
+            <option value="{{ member.user_id }}">{% if member.user.name %}{{ member.user.name }} · {% endif %}{{ member.user.email }}</option>
+            {% endfor %}
+        </select>
+        <button type="button" name="action" value="assign" disabled :disabled="!selectedCount || !assignee"
+                hx-post="{{ bulk_url }}" hx-include="#inbox-bulk-assignee">{% trans "Assign" %}</button>
+    </div>
+    <p id="inbox-bulk-assignment-error" x-ref="assignError" role="alert" class="text-xs text-red-600 empty:hidden"></p>
+</div>

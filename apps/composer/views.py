@@ -910,7 +910,8 @@ def compose(request, workspace_id, post_id=None):
         "account_scope": account_filter if (post_id and account_filter) else "",
         "failed_platform_posts": failed_platform_posts,
         "failed_first_comments": failed_first_comments,
-        "unsplash_enabled": bool(settings.UNSPLASH_ACCESS_KEY),
+        "unsplash_enabled": bool(settings.UNSPLASH_ACCESS_KEY and not post_is_readonly and perms.get("upload_media")),
+        "unsplash_max_import": UNSPLASH_MAX_IMPORT,
         # The file picker offers what upload_media will accept (it validates by
         # the bytes, through the media library), not every image/* and video/*.
         "media_input_accept": get_accepted_file_types("image", "video"),
@@ -1540,42 +1541,55 @@ def autosave(request, workspace_id, post_id=None):
             post = Post(workspace=workspace, author=request.user)
             is_new = True
 
-    post.title = request.POST.get("title", "")
-    post.caption = request.POST.get("caption", "")
-    post.first_comment = request.POST.get("first_comment", "")
-    post.internal_notes = request.POST.get("internal_notes", "")
+    # Snapshot before applying the form so an unchanged tick writes nothing.
+    orig_snapshot = (
+        (post.title, post.caption, post.first_comment, post.internal_notes, tuple(post.tags or []))
+        if not is_new
+        else None
+    )
 
-    post.tags = parse_and_truncate_tag_string(request.POST.get("tags", ""))
+    for field in ("title", "caption", "first_comment", "internal_notes"):
+        if field in request.POST:
+            setattr(post, field, request.POST.get(field, ""))
+    if "tags" in request.POST:
+        post.tags = parse_and_truncate_tag_string(request.POST.get("tags", ""))
+
+    # A picker change is a staged choice, not a save command. Autosave must never
+    # create or delete delivery rows: only the explicit save endpoints commit
+    # ``selected_accounts`` (see save_post_edit). Otherwise opening an editable
+    # post, clearing the picker and waiting for the 30-second tick would silently
+    # drop committed deliveries while the user touched nothing.
+    session_key = f"pending_media_{workspace.id}"
+    pending_ids = request.session.get(session_key, []) if is_new else []
+
+    same = (post.title, post.caption, post.first_comment, post.internal_notes, tuple(post.tags or []))
+    if is_new and not any(same) and not pending_ids:
+        # Nothing typed yet: do not leave an empty draft behind on every visit.
+        return HttpResponse('<span class="text-xs text-gray-400">Nothing to save yet</span>')
+    if not is_new and same == orig_snapshot:
+        # Content untouched (a picker-only tick): no write, so updated_at stays put.
+        return HttpResponse(
+            f'<span class="text-xs text-gray-400">Saved {timezone.now().strftime("%H:%M")}</span>',
+            headers={"HX-Trigger": json.dumps({"autosaved": {"postId": str(post.id), "isNew": False}})},
+        )
 
     post.save()
 
     # Attach pending session media when creating a new post
-    if is_new:
+    if is_new and pending_ids:
         from apps.media_library.models import MediaAsset
 
-        session_key = f"pending_media_{workspace.id}"
-        pending_ids = request.session.get(session_key, [])
-        if pending_ids:
-            for idx, asset_id in enumerate(pending_ids):
-                try:
-                    asset = MediaAsset.objects.get(id=asset_id, workspace=workspace)
-                    PostMedia.objects.get_or_create(
-                        post=post,
-                        media_asset=asset,
-                        defaults={"position": idx},
-                    )
-                except MediaAsset.DoesNotExist:
-                    continue
-            del request.session[session_key]
-
-    # Sync platform selections
-    selected_ids = _parse_selected_account_ids(request.POST.get("selected_accounts", ""))
-    _remove_deselected_platform_posts(request, post, selected_ids)
-    for acc_id in selected_ids:
-        PlatformPost.objects.get_or_create(
-            post=post,
-            social_account_id=acc_id,
-        )
+        for idx, asset_id in enumerate(pending_ids):
+            try:
+                asset = MediaAsset.objects.get(id=asset_id, workspace=workspace)
+                PostMedia.objects.get_or_create(
+                    post=post,
+                    media_asset=asset,
+                    defaults={"position": idx},
+                )
+            except MediaAsset.DoesNotExist:
+                continue
+        del request.session[session_key]
 
     # Option A: an autosave that changed an approved post's content reverts it to
     # pending_review so edited content can't publish without a fresh review.
@@ -2132,7 +2146,6 @@ def unsplash_import(request, workspace_id, post_id=None):
 
     auth_headers = {"Authorization": f"Client-ID {settings.UNSPLASH_ACCESS_KEY}"}
     new_assets = []
-    attachments = []
     failed = 0
     quota_exceeded = False
 
@@ -2218,9 +2231,6 @@ def unsplash_import(request, workspace_id, post_id=None):
                 alt_text=_as_str(photo.get("alt")),
             )
             new_assets.append(asset)
-            attachment = _attach_asset_for_composer(request, workspace, asset, post)
-            if attachment is not None:
-                attachments.append(attachment)
 
     if not new_assets:
         if quota_exceeded:
@@ -2230,6 +2240,9 @@ def unsplash_import(request, workspace_id, post_id=None):
             )
         return JsonResponse({"error": "Could not import the selected photos."}, status=502)
 
+    # Download outside the post lock; publish the successful attachment set
+    # together so a reviewer cannot confirm a half-imported carousel.
+    attachments = _attach_assets_for_composer(request, workspace, new_assets, post)
     if post is not None:
         html = render_to_string(
             "composer/partials/media_list.html",
@@ -2346,43 +2359,58 @@ def tiktok_creator_info(request, workspace_id, account_id):
     )
 
 
+@contextlib.contextmanager
+def _media_edit(request, workspace, post_id):
+    """Serialize saved-post attachment changes with the calendar's locked review."""
+    with transaction.atomic():
+        post = get_object_or_404(Post.objects.select_for_update(), pk=post_id, workspace=workspace)
+        require_post_edit(request, post)
+        yield post
+
+
+def _record_media_change(post):
+    # The shared attachment set is part of every account's reviewed content.
+    # Advance the existing parent edit clock, not one clock per checkbox.
+    post.save(update_fields=["updated_at"])
+    _revert_approved_to_review(post)
+
+
+def _append_post_media(post, assets):
+    """Append missing assets in order. The caller holds the parent lock."""
+    existing = {pm.media_asset_id: pm for pm in post.media_attachments.filter(media_asset__in=assets)}
+    last = post.media_attachments.aggregate(last=models.Max("position"))["last"] or 0
+    new = []
+    for asset in assets:
+        if asset.pk not in existing:
+            pm = PostMedia(post=post, media_asset=asset, position=last + len(new) + 1)
+            existing[asset.pk] = pm
+            new.append(pm)
+    if new:
+        PostMedia.objects.bulk_create(new)
+        _record_media_change(post)
+    return [existing[asset.pk] for asset in assets]
+
+
 @login_required
 @require_permission("create_posts")
 @require_POST
 def attach_media(request, workspace_id, post_id):
     """Attach a media asset to a post."""
     workspace = _get_workspace(request, workspace_id)
-    post = get_object_or_404(Post, id=post_id, workspace=workspace)
-    require_post_edit(request, post)
-    media_asset_id = request.POST.get("media_asset_id")
-
-    if not media_asset_id:
-        return JsonResponse({"error": "media_asset_id required"}, status=400)
-
-    from apps.media_library.models import MediaAsset
-
-    asset = get_object_or_404(
-        MediaAsset.objects.for_workspace_with_shared(workspace.id, workspace.organization_id),
-        id=media_asset_id,
-    )
-
-    max_pos = post.media_attachments.aggregate(models.Max("position"))["position__max"]
-    position = (max_pos or 0) + 1
-
-    attachment, _ = PostMedia.objects.get_or_create(
-        post=post,
-        media_asset=asset,
-        defaults={"position": position},
-    )
-
-    # Option A: changing media on an approved post sends it back for re-approval.
-    _revert_approved_to_review(post)
+    with _media_edit(request, workspace, post_id) as post:
+        media_asset_id = request.POST.get("media_asset_id")
+        if not media_asset_id:
+            return JsonResponse({"error": "media_asset_id required"}, status=400)
+        asset = get_object_or_404(
+            MediaAsset.objects.for_workspace_with_shared(workspace.id, workspace.organization_id), id=media_asset_id
+        )
+        attachments = _append_post_media(post, [asset])
 
     response = render(
         request,
         "composer/partials/media_list.html",
         {
-            "media_attachments": [attachment],
+            "media_attachments": attachments,
             "post": post,
             "workspace": workspace,
         },
@@ -2428,44 +2456,24 @@ def attach_pending_media(request, workspace_id):
     return response
 
 
-def _attach_asset_for_composer(request, workspace, asset, post=None):
-    """Attach an asset to a post, or queue it in the pending-media session.
-
-    Post path: migrates any session-pending media first (can happen when the
-    media picker still uses attach_pending_media after autosave created the
-    post and updated the upload URL), then appends the asset at the next
-    position. Returns the PostMedia attachment, or None on the pending path.
-    """
-    from apps.media_library.models import MediaAsset
-
+def _attach_assets_for_composer(request, workspace, assets, post=None):
+    """Append uploads/imports after session picks, or leave them pending until first save."""
     session_key = f"pending_media_{workspace.id}"
+    pending_ids = request.session.get(session_key, [])
+    if post is None:
+        request.session[session_key] = [*pending_ids, *(str(asset.pk) for asset in assets)]
+        return []
 
-    if post is not None:
-        pending_ids = request.session.get(session_key, [])
+    with _media_edit(request, workspace, post.pk) as locked_post:
+        # Autosave can create the post while its picker still targets the session.
+        pending = []
         if pending_ids:
-            existing_pos = post.media_attachments.aggregate(models.Max("position"))["position__max"] or 0
-            for idx, pid in enumerate(pending_ids):
-                try:
-                    pending_asset = MediaAsset.objects.get(id=pid, workspace=workspace)
-                    PostMedia.objects.get_or_create(
-                        post=post,
-                        media_asset=pending_asset,
-                        defaults={"position": existing_pos + idx + 1},
-                    )
-                except MediaAsset.DoesNotExist:
-                    continue
+            by_id = {str(a.pk): a for a in MediaAsset.objects.filter(pk__in=pending_ids, workspace=workspace)}
+            pending = [by_id[pid] for pid in pending_ids if pid in by_id]
+        attachments = _append_post_media(locked_post, [*pending, *assets])
+        if pending_ids:
             del request.session[session_key]
-
-        max_pos = post.media_attachments.aggregate(models.Max("position"))["position__max"]
-        position = (max_pos or 0) + 1
-        return PostMedia.objects.create(post=post, media_asset=asset, position=position)
-
-    # No post yet - store pending media IDs in session so they can be
-    # attached when the post is eventually saved.
-    pending = request.session.get(session_key, [])
-    pending.append(str(asset.id))
-    request.session[session_key] = pending
-    return None
+        return attachments[len(pending) :]
 
 
 class _UploadRejectedError(Exception):
@@ -2539,21 +2547,18 @@ def upload_media(request, workspace_id, post_id=None):
     except _UploadRejectedError as exc:
         return JsonResponse({"error": str(exc)}, status=exc.status)
 
+    attachments = _attach_assets_for_composer(request, workspace, [asset], post)
     if post is not None:
-        attachment = _attach_asset_for_composer(request, workspace, asset, post)
-        # Option A: changing media on an approved post sends it back for re-approval.
-        _revert_approved_to_review(post)
         response = render(
             request,
             "composer/partials/media_list.html",
             {
-                "media_attachments": [attachment],
+                "media_attachments": attachments,
                 "post": post,
                 "workspace": workspace,
             },
         )
     else:
-        _attach_asset_for_composer(request, workspace, asset)
         response = render(
             request,
             "composer/partials/media_list_pending.html",
@@ -2574,21 +2579,15 @@ def upload_media(request, workspace_id, post_id=None):
 def remove_media(request, workspace_id, post_id, media_id):
     """Remove a media attachment from a post."""
     workspace = _get_workspace(request, workspace_id)
-    post = get_object_or_404(Post, id=post_id, workspace=workspace)
-    require_post_edit(request, post)
-    attachment = PostMedia.objects.filter(id=media_id, post=post).first()
-    if attachment is not None:
-        # Taking the last video off a post already scheduled to TikTok, or the
-        # last image off a pin, would leave it queued to fail. Plain text,
-        # because the global htmx error toast shows the body as-is and a 4xx
-        # doesn't swap.
-        reason = media_change_blocker(post, media_types_after=post_media_types(post, excluding=attachment))
-        if reason:
-            return HttpResponse(reason, status=400, content_type="text/plain")
-    PostMedia.objects.filter(id=media_id, post=post).delete()
-
-    # Option A: changing media on an approved post sends it back for re-approval.
-    _revert_approved_to_review(post)
+    with _media_edit(request, workspace, post_id) as post:
+        attachment = PostMedia.objects.filter(id=media_id, post=post).first()
+        if attachment is not None:
+            # A scheduled video-only channel or pin must keep its required media.
+            reason = media_change_blocker(post, media_types_after=post_media_types(post, excluding=attachment))
+            if reason:
+                return HttpResponse(reason, status=400, content_type="text/plain")
+            attachment.delete()
+            _record_media_change(post)
 
     response = render(
         request,
@@ -2659,38 +2658,10 @@ def remove_pending_media(request, workspace_id, asset_id):
 @login_required
 @require_GET
 def drafts_list(request, workspace_id):
-    """List all drafts for this workspace."""
-    workspace = _get_workspace(request, workspace_id)
-    # A post is a "draft" when at least one of its PlatformPost children is in
-    # the draft state and none have moved into a more advanced workflow stage.
-    # Easiest correct query: any post whose only child statuses are "draft".
-    drafts = (
-        Post.objects.for_workspace(workspace.id)
-        .filter(platform_posts__status="draft")
-        .exclude(
-            platform_posts__status__in=[
-                "pending_review",
-                "pending_client",
-                "approved",
-                "scheduled",
-                "publishing",
-                "published",
-            ]
-        )
-        .distinct()
-        .select_related("author")
-        .prefetch_related("platform_posts__social_account")
-        .order_by("-updated_at")
-    )
+    """Use the per-account Publish drafts list, including mixed-status posts."""
+    from apps.calendar.views import calendar_view
 
-    return render(
-        request,
-        "composer/drafts_list.html",
-        {
-            "workspace": workspace,
-            "drafts": drafts,
-        },
-    )
+    return calendar_view(request, workspace_id, mode="list", tab="drafts")
 
 
 @login_required

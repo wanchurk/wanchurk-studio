@@ -1,4 +1,6 @@
 {% load humanize %}
+<span hidden data-selection-scope="{% url 'inbox:feed' workspace_id=workspace.id %}{% querystring %}"></span>
+{% if request.method == 'POST' %}<span hidden x-init="syncInboxUnread('{{ sidebar_unread_inbox_count }}')"></span>{% endif %}
 {% if inbox_messages %}
 {% for msg in inbox_messages %}
 {% include "inbox/partials/_message_row.html" with message=msg %}

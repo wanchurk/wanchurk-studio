@@ -286,6 +286,12 @@ def _account_metrics_to_dict(metrics, platform: str) -> dict[str, float]:
     """
     from .metrics import PLATFORM_METRICS
 
+    if platform == "tiktok":
+        # Only the confirmed fields from User Info are native account totals.
+        # Legacy AccountMetrics defaults and per-video metrics are not evidence.
+        # Snapshot.value is a FloatField. Skip an int64 we can't store exactly
+        # rather than showing an invented rounded count or discarding its peers.
+        return {key: n for key, n in metrics.extra.get("account_totals", {}).items() if float(n) == n}
     out: dict[str, float] = {}
     for src, key in (
         ("impressions", "impressions"),
@@ -640,6 +646,11 @@ def _sync_account_metrics(
 
     if provider is None or access_token is None:
         provider, access_token = _analytics_provider_and_token(account)
+    if account.platform == "tiktok":
+        from .tiktok_access import sync_account_totals
+
+        sync_account_totals(account, provider, access_token, force=force_today)
+        return
     if account.platform == "youtube":
         from .youtube_reports import sync_channel_reports
 
@@ -653,7 +664,7 @@ def _sync_account_metrics(
         _sync_youtube_post_analytics(account, provider, access_token, on_date, deadline=deadline)
         return
     tz = timezone.get_current_timezone()
-    # Providers whose stats endpoint returns only lifetime totals (TikTok)
+    # Providers whose stats endpoint returns only lifetime totals
     # must NOT have those totals written into past dates as if they were
     # historical observations — that fabricates fake history. Run only the
     # current day for them; backfill of true historical values is impossible
@@ -1391,7 +1402,12 @@ def _sync_one_account(account, on_date, now, *, cache, force_today=False, deadli
 
     try:
         if not blocked(account_scope):
-            has_today_rows = AccountInsightsSnapshot.objects.filter(social_account=account, date=on_date).exists()
+            today_rows = AccountInsightsSnapshot.objects.filter(social_account=account, date=on_date)
+            if account.platform == "tiktok":
+                from .tiktok_access import SOURCE
+
+                today_rows = today_rows.filter(raw=SOURCE)
+            has_today_rows = today_rows.exists()
             if account.platform == "youtube":
                 from .models import YouTubePeriodReport
                 from .youtube_reports import reporting_window

@@ -9,13 +9,16 @@ from django.shortcuts import get_object_or_404, render
 from django.views.decorators.http import require_GET, require_POST
 
 from apps.common.htmx import toast_response
-from apps.composer.models import Post, PostVersion
+from apps.composer.models import PlatformPost, Post, PostVersion
 from apps.members.decorators import require_permission, require_workspace_role
+from apps.ui_zh.language import is_chinese
+from apps.ui_zh.middleware import lookup
 from apps.workspaces.models import Workspace
 
 from . import comments as comment_service
 from . import services
 from .models import PostComment
+from .review import HELD, PENDING, ReviewChangedError, locked_bundles
 
 
 def _get_workspace(request, workspace_id):
@@ -46,24 +49,50 @@ def _toast_response(*, tone, title, body="", refresh=None):
 # ---------------------------------------------------------------------------
 
 
+def _review_changed(request):
+    message = "The selected posts changed. Refresh and review them again."
+    return HttpResponse(
+        lookup(message) if is_chinese(request) else message,
+        status=409,
+        content_type="text/plain; charset=utf-8",
+        headers={"HX-Trigger": "approvalAction"},
+    )
+
+
+def _single_decision(request, workspace, post_id, decide, *args):
+    # The scoped controls embed a reviewed-bundle proof, which is validated under
+    # locks so a child that became eligible after the page was rendered cannot ride
+    # along. Controls that carry no proof are the post-level composer buttons
+    # (approve / request changes / resume on the post itself): those deliberately
+    # act on the whole post, so they keep their shipped behaviour.
+    proofs = request.POST.getlist("reviewed_bundle")
+    if not proofs:
+        post = get_object_or_404(Post, pk=post_id, workspace=workspace)
+        return decide(post, request.user, workspace, *args)
+    states = HELD if decide is services.resume_hold else PENDING
+    with locked_bundles(workspace, request.user.pk, [str(post_id)], proofs, states=states) as bundles:
+        return decide(bundles[0], request.user, workspace, *args)
+
+
 @login_required
 @require_permission("approve_posts")
 @require_POST
 def approve(request, workspace_id, post_id):
     """Approve a post (or advance it to client review in two-stage mode)."""
     workspace = _get_workspace(request, workspace_id)
-    post = get_object_or_404(Post, id=post_id, workspace=workspace)
     comment_text = request.POST.get("comment", "")
 
     try:
-        moved = services.approve_post(post, request.user, workspace, comment_text)
+        moved = _single_decision(request, workspace, post_id, services.approve_post, comment_text)
+    except ReviewChangedError:
+        return _review_changed(request)
     except ValueError as e:
         return _toast_response(tone="error", title="Couldn't approve", body=str(e))
 
     if not moved:
         return _toast_response(tone="warn", title="Nothing to update", body="This post was already actioned.")
 
-    if post.platform_posts.filter(status="pending_client").exists():
+    if PlatformPost.objects.filter(post_id=post_id, status="pending_client").exists():
         return _toast_response(
             tone="success", title="Approved internally", body="Sent for client sign-off", refresh="approvalAction"
         )
@@ -76,11 +105,12 @@ def approve(request, workspace_id, post_id):
 def request_changes_view(request, workspace_id, post_id):
     """Request changes on a post."""
     workspace = _get_workspace(request, workspace_id)
-    post = get_object_or_404(Post, id=post_id, workspace=workspace)
     comment_text = request.POST.get("comment", "")
 
     try:
-        moved = services.request_changes(post, request.user, workspace, comment_text)
+        moved = _single_decision(request, workspace, post_id, services.request_changes, comment_text)
+    except ReviewChangedError:
+        return _review_changed(request)
     except ValueError as e:
         return _toast_response(tone="error", title="Couldn't send back", body=str(e))
 
@@ -98,11 +128,12 @@ def request_changes_view(request, workspace_id, post_id):
 def reject(request, workspace_id, post_id):
     """Reject a post."""
     workspace = _get_workspace(request, workspace_id)
-    post = get_object_or_404(Post, id=post_id, workspace=workspace)
     comment_text = request.POST.get("comment", "")
 
     try:
-        moved = services.reject_post(post, request.user, workspace, comment_text)
+        moved = _single_decision(request, workspace, post_id, services.reject_post, comment_text)
+    except ReviewChangedError:
+        return _review_changed(request)
     except ValueError as e:
         return _toast_response(tone="error", title="Couldn't reject", body=str(e))
 
@@ -120,9 +151,10 @@ def reject(request, workspace_id, post_id):
 def resume(request, workspace_id, post_id):
     """Lift a client-requested hold (on_hold → approved)."""
     workspace = _get_workspace(request, workspace_id)
-    post = get_object_or_404(Post, id=post_id, workspace=workspace)
-
-    moved = services.resume_hold(post, request.user, workspace)
+    try:
+        moved = _single_decision(request, workspace, post_id, services.resume_hold)
+    except ReviewChangedError:
+        return _review_changed(request)
     if not moved:
         return _toast_response(tone="warn", title="Nothing to update", body="This post is not on hold.")
 
@@ -141,24 +173,21 @@ def bulk_action(request, workspace_id):
     if not post_ids:
         return _toast_response(tone="warn", title="No posts selected")
 
-    if action == "approve":
-        results = services.bulk_approve(post_ids, request.user, workspace)
-    elif action == "reject":
-        comment_text = request.POST.get("comment", "")
-        try:
-            results = services.bulk_reject(post_ids, request.user, workspace, comment_text)
-        except ValueError as e:
-            return _toast_response(tone="error", title="Couldn't reject", body=str(e))
-    else:
+    if action not in ("approve", "reject"):
         return _toast_response(tone="error", title="Invalid action")
-
-    n = sum(1 for _, success, _ in results if success)
+    comment = request.POST.get("comment", "")
+    if action == "reject" and not comment.strip():
+        return _toast_response(tone="error", title="Couldn't reject", body="A comment is required for bulk rejection.")
+    decide = services.approve_post if action == "approve" else services.reject_post
+    try:
+        with locked_bundles(workspace, request.user.pk, post_ids, request.POST.getlist("reviewed_bundle")) as bundles:
+            for bundle in bundles:
+                decide(bundle, request.user, workspace, comment if action == "reject" else "")
+            n = len(bundles)
+    except ReviewChangedError:
+        return _review_changed(request)
     plural = "s" if n != 1 else ""
 
-    if n == 0:
-        return _toast_response(
-            tone="warn", title="Nothing to update", body="None were still pending.", refresh="bulkActionComplete"
-        )
     if action == "approve":
         return _toast_response(
             tone="success",
