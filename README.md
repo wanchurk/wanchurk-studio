@@ -128,6 +128,14 @@ After deploying, set these environment variables in your platform's dashboard:
 
 For social media API keys, see [Platform Credentials](#platform-credentials). Full variable reference: `.env.example`.
 
+### Optional: Commerce Messages
+
+The manual shop inbox is off by default. To enable it, set `COMMERCE_INBOX_ENABLED=true` in the web service's runtime environment (the deployment `.env` for Docker Compose). Keep `DJANGO_SETTINGS_MODULE=config.settings.production` and redeploy or recreate the web service with the updated code and environment. Do not use the local preview settings on a server.
+
+After signing in, open a workspace and choose **Commerce Messages** (电商消息) in the sidebar, or visit `/commerce/` to return to the current workspace's inbox. Members need `use_inbox` to see conversations and `reply_from_inbox` as well to record or edit them. This inbox stores manually entered conversations, drafts and status changes; it does not sync messages from shops or send replies to buyers.
+
+To turn it off, set `COMMERCE_INBOX_ENABLED=false` and recreate the web service. The sidebar entry disappears and its URLs return 404. Existing records and the social inbox are unchanged.
+
 ## Quick Start (Docker)
 
 ```bash

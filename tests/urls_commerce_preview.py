@@ -1,3 +1,3 @@
-"""Exercise the same optional routes as the local preview, not the public site."""
+"""Exercise the optional inbox routes without enabling them for unrelated tests."""
 
-from config.local_commerce import urlpatterns as urlpatterns
+from config.urls_commerce import urlpatterns as urlpatterns

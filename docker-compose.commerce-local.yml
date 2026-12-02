@@ -1,4 +1,4 @@
-# Local desktop only; base, development and production settings do not mount the buyer inbox.
+# Loopback-only development preview. For production use COMMERCE_INBOX_ENABLED instead.
 # With the existing dev database running, opt in without starting migrations or the publisher:
 # docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.commerce-local.yml up -d --no-deps --no-build --pull never app
 # Open http://localhost:8000/commerce/ in the browser on this computer.

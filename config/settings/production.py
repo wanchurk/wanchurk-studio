@@ -1,6 +1,12 @@
 from .base import *  # noqa: F401, F403
+from .base import env
 
 DEBUG = False
+
+# This enables manual conversations only, not a shop connection or a worker.
+COMMERCE_INBOX_ENABLED = env.bool("COMMERCE_INBOX_ENABLED", default=False)
+if COMMERCE_INBOX_ENABLED:
+    ROOT_URLCONF = "config.urls_commerce"
 
 # Security
 SECURE_SSL_REDIRECT = True
