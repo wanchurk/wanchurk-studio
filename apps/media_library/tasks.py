@@ -1,6 +1,7 @@
 """Background tasks for media processing."""
 
 import logging
+import math
 import tempfile
 
 from background_task import background
@@ -182,14 +183,19 @@ def process_video_trim(version_id, start_seconds, end_seconds):
         try:
             trim_video(input_path, output_path, start_seconds, end_seconds)
 
+            # Persist a different file only with its own measured duration, never the requested span.
+            metadata = extract_video_metadata(output_path)
+            duration = metadata.get("duration_seconds")
+            if duration is None or not math.isfinite(duration) or duration <= 0:
+                logger.warning("No usable output duration for trim %s; leaving the version file unchanged", version_id)
+                return
+
             # Wrapped, not read: ContentFile(f.read()) held the whole trimmed
             # video in memory on its way back to storage, which the upload
             # streams from disk perfectly well without.
             with open(output_path, "rb") as f:
                 version.file.save(f"trimmed_{version.id}.mp4", File(f, name=f"trimmed_{version.id}.mp4"), save=False)
-            version.duration = end_seconds - start_seconds
-
-            metadata = extract_video_metadata(output_path)
+            version.duration = duration
             version.width = metadata.get("width", asset.width)
             version.height = metadata.get("height", asset.height)
 
@@ -203,9 +209,7 @@ def process_video_trim(version_id, start_seconds, end_seconds):
                 version.thumbnail.save(f"thumb_v{version.id}.jpg", thumbnail, save=False)
                 version.save(update_fields=["thumbnail"])
 
-            asset.duration = version.duration
-            asset.thumbnail = version.thumbnail
-            asset.save(update_fields=["duration", "thumbnail", "updated_at"])
+            # The active asset still points to its original file; restore_version switches its metadata.
 
         finally:
             import os
