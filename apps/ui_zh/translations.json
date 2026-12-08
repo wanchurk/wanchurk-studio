@@ -1405,5 +1405,11 @@
   "Your Facebook access for Instagram analytics has expired or is no longer valid. Reconnect to refresh it.": "用于 Instagram 分析的 Facebook 授权已过期或失效，请重新连接。",
   "Your Instagram connection needs to be refreshed for analytics. Reconnect to restore insights.": "Instagram 的分析授权需要更新。请重新连接以恢复数据分析。",
   "Your workspace role cannot view analytics.": "你的工作区角色无权查看分析数据。",
+  "Posting accounts": "发布账号",
+  "Matches": "匹配账号数",
+  "Total selected": "已选账号总数",
+  "Find accounts": "搜索账号",
+  "Name, @handle, or platform": "账号名称、@账号或平台",
+  "No accounts match these filters.": "没有符合当前筛选条件的账号。",
   "selected": "项已选"
 }

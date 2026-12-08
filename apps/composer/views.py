@@ -40,6 +40,7 @@ from apps.workspaces.models import Workspace
 from providers import is_video_only, requires_media
 from providers.tiktok import VALID_PRIVACY_LEVELS as TIKTOK_PRIVACY_LEVELS
 
+from .account_picker import picker_context, picker_identities
 from .forms import ContentCategoryForm, PostForm
 from .idea_groups import ensure_idea_groups
 from .models import (
@@ -711,6 +712,7 @@ def compose(request, workspace_id, post_id=None):
 
     # Platform character limits for JS
     char_limits = {}
+    identities = picker_identities(social_accounts, request, scoped=bool(account_filter))
     for acc in social_accounts:
         cfg = dict(acc.field_config)
         cfg["supports_first_comment"] = acc.supports_first_comment()
@@ -721,6 +723,7 @@ def compose(request, workspace_id, post_id=None):
                 cfg[label_key] = lookup(str(cfg[label_key]))
         char_limits[str(acc.id)] = {
             "platform": acc.platform,
+            **identities[str(acc.pk)],
             "limit": acc.char_limit,
             # Each of these costs two characters once the provider escapes it,
             # so the live counter can charge for them as the user types.
@@ -879,6 +882,8 @@ def compose(request, workspace_id, post_id=None):
         "post": post,
         "form": form,
         "social_accounts": social_accounts,
+        "account_picker_rows": [(acc, identities[str(acc.pk)]) for acc in social_accounts],
+        "account_picker": picker_context(social_accounts, identities),
         "selected_account_ids": [str(aid) for aid in selected_account_ids],
         "platform_extras": platform_extras,
         "media_attachments": media_attachments,
