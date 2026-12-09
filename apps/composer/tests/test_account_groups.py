@@ -44,8 +44,14 @@ class AccountGroupTests(TestCase):
     def create(self, name, ids):
         return self.client.post(self.url, {"action": "create", "name": name, "account_ids": [str(i) for i in ids]})
 
+    def test_a_disconnected_account_refuses_the_whole_group(self):
+        # Silently dropping it would save a group the author did not choose.
+        response = self.create("Launch", [self.a.id, self.disconnected.id])
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertFalse(ComposerAccountGroup.objects.filter(membership=self.membership).exists())
+
     def test_create_selects_only_connected_accounts_of_this_workspace(self):
-        response = self.create("Launch", [self.a.id, self.b.id, self.disconnected.id])
+        response = self.create("Launch", [self.a.id, self.b.id])
         self.assertEqual(response.status_code, 201, response.content)
         group = ComposerAccountGroup.objects.get(membership=self.membership, name="Launch")
         self.assertEqual({str(pk) for pk in group.accounts.values_list("pk", flat=True)}, {str(self.a.pk), str(self.b.pk)})
