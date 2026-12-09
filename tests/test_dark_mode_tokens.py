@@ -16,11 +16,24 @@ REPO = Path(__file__).resolve().parents[1]
 STYLES = (REPO / "theme/static_src/src/styles.css").read_text(encoding="utf-8")
 
 
-def block(selector: str) -> str:
-    """The declarations of one rule, whatever spacing the author aligned."""
-    match = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", STYLES)
-    assert match, f"{selector} is missing"
-    return match.group(1)
+def blocks(selector: str) -> list[str]:
+    """Every declaration block that names this selector, in order.
+
+    A selector can appear twice: once in a shared layout group (``.s-btn-hold,
+    .s-btn-reject { padding: … }``) and once alone with its own colours. The
+    colour rule is the one that matters here, so all of them are returned.
+    """
+    found = []
+    for match in re.finditer(r"([^{}]*)\{([^}]*)\}", STYLES):
+        names = [part.strip() for part in match.group(1).split(",")]
+        if selector in names:
+            found.append(match.group(2))
+    assert found, f"{selector} is missing"
+    return found
+
+
+def uses_tokens(selector: str) -> bool:
+    return any("var(--" in body for body in blocks(selector))
 
 
 def _hex_styles(path: str) -> list[str]:
@@ -50,21 +63,23 @@ def test_no_bare_hex_colours_left_in_these_views(template):
     [".sel-row", ".sel-chip", ".sel-new", ".sel-btn", ".sel-seg", ".sel-label", ".sel-hint", ".sel-error"],
 )
 def test_selection_classes_read_semantic_tokens(selector):
-    assert "var(--" in block(selector)
+    assert uses_tokens(selector)
 
 
 def test_selection_rows_inherit_the_page_font():
     # A bare <button>/<input> with an inline font-size falls back to the UA font.
     for selector in (".sel-row", ".sel-label", ".sel-chip-main", ".sel-btn", ".sel-new-input"):
-        declarations = block(selector)
-        assert "font: inherit" in declarations or "var(--font-body)" in declarations
+        assert any("font: inherit" in body or "var(--font-body)" in body for body in blocks(selector))
 
 
 def test_status_controls_use_status_tokens_not_pastels():
     for selector in (".s-btn-changes", ".s-btn-reject", ".s-btn-hold", ".s-diff-add", ".s-diff-remove"):
-        declarations = block(selector)
-        assert "var(--" in declarations
-        assert not re.search(r"#[0-9a-fA-F]{6}", declarations)
+        assert uses_tokens(selector)
+        # The colour-carrying rule must not fall back to a literal hex.
+        coloured = [body for body in blocks(selector) if "background" in body or "color" in body]
+        assert coloured, f"{selector} never sets a colour"
+        for body in coloured:
+            assert not re.search(r"#[0-9a-fA-F]{6}", body)
 
 
 def test_dark_theme_re_points_the_hold_tokens():
