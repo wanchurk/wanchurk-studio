@@ -29,9 +29,7 @@ class MonthDayExpandTests(TestCase):
         when = datetime(2027, 3, 9, 9, 0, tzinfo=UTC)
         for index in range(5):
             post = Post.objects.create(workspace=self.ws, author=self.user, caption=f"Busy day {index}")
-            PlatformPost.objects.create(
-                post=post, social_account=self.account, status="scheduled", scheduled_at=when
-            )
+            PlatformPost.objects.create(post=post, social_account=self.account, status="scheduled", scheduled_at=when)
         self.client.force_login(self.user)
 
     def body(self):

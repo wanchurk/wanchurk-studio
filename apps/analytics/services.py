@@ -462,7 +462,6 @@ def calculated_metrics_note(
     return f"Underlying data comes from {platform}. The {listed} are calculated by {resolve_brand_name()}, not reported by {platform}."
 
 
-
 def combined_totals(accounts, days: int) -> dict:
     """One page's worth of numbers for several accounts added together.
 
@@ -496,8 +495,15 @@ def combined_totals(accounts, days: int) -> dict:
             derived = card["derived"]
             entry = cards.setdefault(
                 card["metric"],
-                {"metric": card["metric"], "label": card["label"], "value": 0.0, "available": False,
-                 "estimated": False, "kind": derived.kind, "series": []},
+                {
+                    "metric": card["metric"],
+                    "label": card["label"],
+                    "value": 0.0,
+                    "available": False,
+                    "estimated": False,
+                    "kind": derived.kind,
+                    "series": [],
+                },
             )
             if derived.available:
                 entry["value"] += derived.value
@@ -506,7 +512,7 @@ def combined_totals(accounts, days: int) -> dict:
                 if len(entry["series"]) == len(derived.series):
                     entry["series"] = [
                         None if a is None and b is None else (a or 0) + (b or 0)
-                        for a, b in zip(entry["series"], derived.series)
+                        for a, b in zip(entry["series"], derived.series, strict=False)
                     ]
                 elif not entry["series"]:
                     entry["series"] = list(derived.series)
@@ -520,6 +526,7 @@ def combined_totals(accounts, days: int) -> dict:
         },
         "days": days,
     }
+
 
 def hero_chart_metrics(account: SocialAccount) -> list[str]:
     """Metric chips for the hero chart selector — counts only, no rates."""

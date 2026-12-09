@@ -7,7 +7,11 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.analytics.models import AccountInsightsSnapshot
-from apps.analytics.tests.test_views import _account, owner_client, workspace  # noqa: F401
+from apps.analytics.tests import test_views as analytics_fixtures
+
+_account = analytics_fixtures._account
+owner_client = analytics_fixtures.owner_client
+workspace = analytics_fixtures.workspace
 
 pytestmark = pytest.mark.django_db
 
@@ -37,8 +41,10 @@ def _snapshots(account, metric, values):
 
 
 def _combined_url(workspace, accounts):
-    return reverse("analytics:combined", kwargs={"workspace_id": workspace.id}) + "?" + "&".join(
-        f"accounts={account.id}" for account in accounts
+    return (
+        reverse("analytics:combined", kwargs={"workspace_id": workspace.id})
+        + "?"
+        + "&".join(f"accounts={account.id}" for account in accounts)
     )
 
 
