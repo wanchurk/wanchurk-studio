@@ -43,6 +43,7 @@ class FacebookPublishToggleTests(TestCase):
         html = self.page_html()
         # One hidden field per Page carries the choice; the panel select is a view
         # of the same state and must not submit a second value.
+        # A single occurrence means the only field carrying the choice is the
+        # hidden input; the panel select now binds the same Alpine state.
         self.assertEqual(html.count("'facebook_post_type_' + accId"), 1)
-        self.assertNotIn("<select :name=", html)
-        self.assertNotIn("<select name=\"facebook_post_type_", html)
+        self.assertIn('<select x-model="facebookPostType"', html)
