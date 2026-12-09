@@ -886,6 +886,7 @@ def _month_view_data(request, workspace, target_date, context):
                     "is_today": day == today,
                     "is_past": day < today,
                     "posts": day_posts[:3],
+                    "posts_rest": day_posts[3:],
                     "total_posts": len(day_posts),
                     "overflow": max(0, len(day_posts) - 3),
                     "holidays": day_holidays,
