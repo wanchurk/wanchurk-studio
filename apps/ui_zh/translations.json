@@ -1405,5 +1405,15 @@
   "Your Facebook access for Instagram analytics has expired or is no longer valid. Reconnect to refresh it.": "用于 Instagram 分析的 Facebook 授权已过期或失效，请重新连接。",
   "Your Instagram connection needs to be refreshed for analytics. Reconnect to restore insights.": "Instagram 的分析授权需要更新。请重新连接以恢复数据分析。",
   "Your workspace role cannot view analytics.": "你的工作区角色无权查看分析数据。",
-  "selected": "项已选"
+  "selected": "项已选",
+  "Delete group": "删除分组",
+  "Name this group": "给这组起名",
+  "Could not save this group.": "这个分组没能保存。",
+  "Open the full composer to manage account groups.": "请打开完整编辑器来管理账号分组。",
+  "You cannot manage account groups in this workspace.": "你在这个工作区不能管理账号分组。",
+  "Unknown account group action.": "未知的分组操作。",
+  "Account group not found.": "找不到该账号分组。",
+  "Enter a group name of 1 to 80 characters.": "分组名需为 1 到 80 个字符。",
+  "You already have a group with that name.": "你已有一个同名分组。",
+  "Select connected accounts from this workspace only.": "只能选择本工作区已连接的账号。"
 }

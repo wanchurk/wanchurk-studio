@@ -40,6 +40,7 @@ from apps.workspaces.models import Workspace
 from providers import is_video_only, requires_media
 from providers.tiktok import VALID_PRIVACY_LEVELS as TIKTOK_PRIVACY_LEVELS
 
+from .account_groups import groups_for
 from .forms import ContentCategoryForm, PostForm
 from .idea_groups import ensure_idea_groups
 from .models import (
@@ -874,11 +875,15 @@ def compose(request, workspace_id, post_id=None):
         if cid and cid in asset_url_map:
             extra["cover_image_url"] = asset_url_map[cid]
 
+    groups_ctx = groups_for(request, social_accounts, scoped=bool(account_filter), readonly=post_is_readonly)
     context = {
         "workspace": workspace,
         "post": post,
         "form": form,
         "social_accounts": social_accounts,
+        "account_groups": groups_ctx["groups"],
+        "can_manage_account_groups": groups_ctx["can_manage"],
+        "account_groups_url": reverse("composer:account_groups", kwargs={"workspace_id": workspace.id}),
         "selected_account_ids": [str(aid) for aid in selected_account_ids],
         "platform_extras": platform_extras,
         "media_attachments": media_attachments,
