@@ -31,6 +31,12 @@ document.addEventListener('alpine:init', () => {
             this.cancel();
             this.ids = [...new Set(this.rows().map(el => el.dataset.bulkRow))];
         },
+        invert() {
+            if (this.busy) return;
+            this.cancel();
+            const shown = this.rows().map(el => el.dataset.bulkRow);
+            this.ids = shown.filter(id => !this.has(id));
+        },
         clear() { this.cancel(); this.ids = []; },
         cancel() {
             this.pending = null;

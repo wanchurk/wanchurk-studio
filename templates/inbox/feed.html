@@ -174,6 +174,7 @@
                     {% trans "Select all visible" %}
                 </label>
                 <span role="status" aria-live="polite" aria-atomic="true"><span x-text="selectedCount">0</span> {% if ui_is_zh %}项已选{% else %}selected{% endif %}</span>
+                <button type="button" disabled :disabled="visibleCount === 0" @click="invertVisible()">{% trans "Invert visible" %}</button>
                 <button type="button" disabled :disabled="!selectedCount" @click="selectVisible(false)">{% trans "Clear selection" %}</button>
                 <button type="button" disabled :disabled="!hasUnreadSelection" hx-post="{{ bulk_url }}" name="action" value="mark_read">{% trans "Mark as read" %}</button>
                 <button type="button" disabled :disabled="!selectedCount" hx-post="{{ bulk_url }}" name="action" value="resolve">{% trans "Resolve" %}</button>
@@ -275,6 +276,11 @@ function inboxController() {
             this.visibleCount = choices.length;
             this.selectedKeys = checked.map(box => box.dataset.conversationKey);
             this.hasUnreadSelection = checked.some(box => box.hasAttribute('data-unread'));
+        },
+
+        invertVisible() {
+            for (const box of this.choices()) box.checked = !box.checked;
+            this.countSelection();
         },
 
         selectVisible(checked) {

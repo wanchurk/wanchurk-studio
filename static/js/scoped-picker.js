@@ -42,6 +42,15 @@ function studioPicker(choices, selected, apply, limit = Infinity) {
                 button.closest('[data-picker]')?.querySelector(other)?.focus({preventScroll: true});
             });
         },
+        invert() {
+            if (scan) scan();
+            const before = selected(), shown = this.shown;
+            const kept = before.filter(id => !shown.has(id));
+            const turnedOn = [...shown].filter(id => !before.includes(id));
+            const next = [...kept, ...turnedOn].slice(0, Math.max(before.length, limit));
+            const same = next.length === before.length && next.every((id, i) => id === before[i]);
+            if (!same) apply(next);
+        },
         setShown(check) {
             if (scan) scan(); // use the actual eligible DOM at click time
             const before = selected(), shown = this.shown;

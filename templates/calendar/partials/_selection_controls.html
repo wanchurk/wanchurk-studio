@@ -1,5 +1,6 @@
 {% load i18n %}
 <div class="bulk-pick-controls" role="group" aria-label="{% trans 'Post selection' %}">
     <button type="button" @click="$store.sel.selectVisible()" :disabled="!$store.sel.available || $store.sel.busy">{% trans "Select all visible posts" %}</button>
+    <button type="button" @click="$store.sel.invert()" :disabled="!$store.sel.available || $store.sel.busy">{% trans "Invert visible posts" %}</button>
     <button type="button" @click="$store.sel.clear()" :disabled="!$store.sel.count || $store.sel.busy">{% trans "Clear selection" %}</button>
 </div>

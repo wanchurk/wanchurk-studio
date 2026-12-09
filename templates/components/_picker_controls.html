@@ -7,6 +7,8 @@
                :disabled="unavailable" @change="activate($event.target.checked, $event.currentTarget)" class="rounded accent-orange-500">
         <span>{% if select_label %}{% trans select_label %}{% else %}{% trans "Select all shown" %}{% endif %}</span>
     </label>
+    <button type="button" data-picker-invert @click="invert()" :disabled="!total" style="width:auto"
+            class="font-semibold text-stone-600 underline disabled:opacity-50">{% trans "Invert shown" %}</button>
     <button type="button" data-picker-clear @click="activate(false, $event.currentTarget)" :disabled="!count" style="width:auto"
             class="font-semibold text-stone-600 underline disabled:opacity-50">{% trans "Clear shown" %}</button>
     <span role="status" class="whitespace-nowrap tabular-nums"><span x-text="count"></span>/<span x-text="total"></span> {% trans "selected" %}</span>
