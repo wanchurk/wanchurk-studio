@@ -16,15 +16,11 @@ from apps.workspaces.models import Workspace
 
 class AccountGroupTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(
-            email="groups@example.invalid", tos_accepted_at=timezone.now()
-        )
+        self.user = User.objects.create_user(email="groups@example.invalid", tos_accepted_at=timezone.now())
         self.org = Organization.objects.create(name="Groups org")
         self.ws = Workspace.objects.create(organization=self.org, name="Groups ws")
         OrgMembership.objects.create(user=self.user, organization=self.org, org_role="owner")
-        self.membership = WorkspaceMembership.objects.create(
-            user=self.user, workspace=self.ws, workspace_role="owner"
-        )
+        self.membership = WorkspaceMembership.objects.create(user=self.user, workspace=self.ws, workspace_role="owner")
         self.a = SocialAccount.objects.create(
             workspace=self.ws, platform="facebook", account_name="Page A", account_platform_id="pa"
         )
@@ -54,7 +50,9 @@ class AccountGroupTests(TestCase):
         response = self.create("Launch", [self.a.id, self.b.id])
         self.assertEqual(response.status_code, 201, response.content)
         group = ComposerAccountGroup.objects.get(membership=self.membership, name="Launch")
-        self.assertEqual({str(pk) for pk in group.accounts.values_list("pk", flat=True)}, {str(self.a.pk), str(self.b.pk)})
+        self.assertEqual(
+            {str(pk) for pk in group.accounts.values_list("pk", flat=True)}, {str(self.a.pk), str(self.b.pk)}
+        )
         self.assertEqual(response.json()["group"]["account_ids"], sorted([str(self.a.pk), str(self.b.pk)]))
 
     def test_duplicate_name_is_refused(self):
@@ -74,9 +72,7 @@ class AccountGroupTests(TestCase):
 
     def test_another_members_group_is_not_reachable(self):
         other = User.objects.create_user(email="other@example.invalid", tos_accepted_at=timezone.now())
-        other_membership = WorkspaceMembership.objects.create(
-            user=other, workspace=self.ws, workspace_role="owner"
-        )
+        other_membership = WorkspaceMembership.objects.create(user=other, workspace=self.ws, workspace_role="owner")
         foreign = ComposerAccountGroup.objects.create(membership=other_membership, name="Theirs")
         foreign.accounts.set([self.a])
         response = self.client.post(self.url, {"action": "remove", "group_id": foreign.pk})
