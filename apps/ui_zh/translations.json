@@ -1427,5 +1427,8 @@
   "Included": "已包含",
   "Per account": "各账号",
   "new followers": "新增关注",
-  "Totals add every selected account together. Days without data stay gaps, they are not zero.": "总数是所选账号相加。没有数据的日期留空，不按 0 计算。"
+  "Totals add every selected account together. Days without data stay gaps, they are not zero.": "总数是所选账号相加。没有数据的日期留空，不按 0 计算。",
+  "Groups": "分组",
+  "Name this group from the selected accounts": "用已选账号新建分组",
+  "Save group": "保存分组"
 }

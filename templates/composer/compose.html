@@ -354,25 +354,28 @@
                     {% include "components/_picker_controls.html" with group="composer-accounts" selected="selectedAccounts" apply="setAccounts" only %}
                     {% endif %}
                     {% if can_manage_account_groups %}
-                    <div class="flex w-full flex-wrap items-center gap-1.5" data-account-groups>
+                    <div data-account-groups style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;margin-top:6px;">
+                        <span style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#a8a29e;">{% trans "Groups" %}</span>
                         <template x-for="group in accountGroups" :key="group.id">
-                            <span class="inline-flex items-center rounded-full border border-stone-200 bg-stone-50 text-xs">
-                                <button type="button" class="pl-2.5 pr-1 py-1 font-medium text-stone-600 hover:text-orange-600"
-                                        :class="{ 'text-orange-600': group.account_ids.length && group.account_ids.every(id => selectedAccounts.includes(id)) }"
+                            <span style="display:inline-flex;align-items:center;font-size:12px;border:1px solid #e7e5e4;border-radius:9999px;background:#fafaf9;">
+                                <button type="button" style="padding:3px 4px 3px 10px;font-weight:600;color:#57534e;background:none;border:0;cursor:pointer;"
+                                        :style="group.account_ids.length && group.account_ids.every(id => selectedAccounts.includes(id)) ? 'color:#ea580c' : ''"
                                         x-text="group.name" @click="toggleAccountGroup(group.account_ids)"></button>
-                                <button type="button" class="px-1.5 py-1 text-stone-400 hover:text-red-500" :title="gettext('Delete group')"
+                                <button type="button" style="padding:3px 8px 3px 2px;color:#a8a29e;background:none;border:0;cursor:pointer;" :title="gettext('Delete group')"
                                         @click="removeAccountGroup(group.id)">×</button>
                             </span>
                         </template>
-                        <span class="inline-flex items-center gap-1 rounded-full border border-dashed border-stone-300 pl-2 pr-1 py-0.5">
-                            <input type="text" x-model="groupName" maxlength="80" :placeholder="gettext('Name this group')"
-                                   class="w-28 bg-transparent text-xs outline-none placeholder:text-stone-400"
+                        <span style="display:inline-flex;align-items:center;gap:4px;border:1px dashed #d6d3d1;border-radius:9999px;padding:2px 4px 2px 8px;background:#fff;">
+                            <span style="font-size:12px;color:#ea580c;font-weight:700;" aria-hidden="true">+</span>
+                            <input type="text" x-model="groupName" maxlength="80" :placeholder="gettext('Name this group from the selected accounts')"
+                                   style="width:15rem;border:0;outline:none;background:transparent;font-size:12px;color:#44403c;"
                                    @keydown.enter.prevent="createAccountGroup()">
-                            <button type="button" class="rounded-full px-1.5 py-0.5 text-xs font-semibold text-orange-600 hover:text-orange-700 disabled:opacity-40"
+                            <button type="button" style="border:0;border-radius:9999px;padding:3px 10px;font-size:12px;font-weight:700;color:#fff;background:#ea580c;cursor:pointer;"
+                                    :style="(!groupName.trim() || !selectedAccounts.length || groupBusy) ? 'opacity:.4;cursor:not-allowed;' : ''"
                                     :disabled="!groupName.trim() || !selectedAccounts.length || groupBusy"
-                                    @click="createAccountGroup()" x-text="gettext('Save')"></button>
+                                    @click="createAccountGroup()" x-text="gettext('Save group')"></button>
                         </span>
-                        <span x-show="groupError" x-cloak class="text-xs text-red-500" x-text="groupError"></span>
+                        <span x-show="groupError" x-cloak style="font-size:12px;color:#dc2626;" x-text="groupError"></span>
                     </div>
                     {% endif %}
                     {% for account in social_accounts %}
