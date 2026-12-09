@@ -10,6 +10,7 @@ import re
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 pytestmark = pytest.mark.django_db
 
@@ -19,8 +20,12 @@ def member_client(client, django_user_model, organization):
     """A plain org member with no manage_api_keys grant."""
     from apps.members.models import OrgMembership
 
+    # The TOS gate sits in front of every authenticated page.
     user = django_user_model.objects.create_user(
-        email="docs-reader@example.com", password="testpass123", name="Docs Reader"
+        email="docs-reader@example.com",
+        password="testpass123",
+        name="Docs Reader",
+        tos_accepted_at=timezone.now(),
     )
     OrgMembership.objects.create(user=user, organization=organization, org_role=OrgMembership.OrgRole.MEMBER)
     client.force_login(user)
