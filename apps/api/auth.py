@@ -36,7 +36,7 @@ from ninja.security import HttpBearer
 
 from apps.api.limits import is_failed_auth_ip_blocked, record_failed_auth
 from apps.api_keys.models import ApiKey
-from apps.api_keys.services import TOKEN_PREFIX, touch_last_used, verify_token
+from apps.api_keys.services import is_api_key_token, touch_last_used, verify_token
 
 LOG = logging.getLogger(__name__)
 
@@ -139,6 +139,23 @@ class ApiKeyAuth(HttpBearer):
             return True
 
         return False
+
+    # Bubble's API Connector (and any tool that can only build a URL) cannot
+    # always set an Authorization header, so the same key is also accepted as
+    # ``?api_key=``. The HTTPS guard below still applies, so the key never
+    # travels in clear text — but it does land in access logs and in Bubble's
+    # own request history, which is why the header stays the documented path.
+    QUERY_PARAM = "api_key"
+
+    def __call__(self, request: HttpRequest):
+        actor = super().__call__(request)
+        if actor is not None:
+            return actor
+        token = request.GET.get(self.QUERY_PARAM)
+        if not token:
+            return None
+        LOG.info("Bearer auth accepted a key from the %s query parameter.", self.QUERY_PARAM)
+        return self.authenticate(request, token.strip())
 
     def authenticate(self, request: HttpRequest, token: str) -> ApiKey | None:
         if self._pre_auth_reject(request):
@@ -332,7 +349,7 @@ def _resolve_oauth_actor(token: str) -> OAuthMcpActor | None:
 class McpAuth(ApiKeyAuth):
     """Bearer auth for the MCP router: bb_studio_ keys OR OAuth 2.1 tokens.
 
-    A ``bb_studio_`` token reuses the parent ``ApiKeyAuth`` path verbatim —
+    An API key (``sk_live_``, or a legacy ``bb_studio_``) reuses the parent ``ApiKeyAuth`` path verbatim —
     same IP throttle, HTTPS guard, permission intersection, and audit. Any
     other bearer is resolved as an OAuth access token issued by the wanchurk-studio
     Studio Authorization Server (apps.oauth_server) and mapped to the user's
@@ -340,7 +357,7 @@ class McpAuth(ApiKeyAuth):
     """
 
     def authenticate(self, request: HttpRequest, token: str):  # type: ignore[override]
-        if token.startswith(TOKEN_PREFIX):
+        if is_api_key_token(token):
             return super().authenticate(request, token)
 
         # OAuth path — reuse the key path's pre-auth defenses (IP throttle +

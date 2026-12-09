@@ -148,7 +148,7 @@ class TestTokenFormat:
             name="round-trip",
             permissions=["create_posts"],
         )
-        assert issued.plaintext_token.startswith("bb_studio_")
+        assert issued.plaintext_token.startswith("sk_live_")
         parsed = services.parse_token(issued.plaintext_token)
         assert parsed is not None
         assert parsed.lookup_prefix == issued.api_key.lookup_prefix
