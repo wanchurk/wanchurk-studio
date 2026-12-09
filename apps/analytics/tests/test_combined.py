@@ -45,8 +45,10 @@ def _combined_url(workspace, accounts):
 def test_two_accounts_are_added_together(owner_client, workspace):
     first = _account(workspace, "instagram_login", "First")
     second = _account_with_id(workspace, "Second", "instagram_login-2")
-    _snapshots(first, "follows", [1, 2, 3])
-    _snapshots(second, "follows", [10, 20, 30])
+    # instagram_login reports a cumulative follower total; growth is the
+    # difference across the window, so each account adds 20.
+    _snapshots(first, "followers", [10, 20, 30])
+    _snapshots(second, "followers", [100, 150, 200])
 
     response = owner_client.get(_combined_url(workspace, [first, second]))
 
@@ -54,7 +56,7 @@ def test_two_accounts_are_added_together(owner_client, workspace):
     totals = response.context["totals"]
     assert {row["name"] for row in totals["accounts"]} == {"First", "Second"}
     assert totals["followers"]["available"] is True
-    assert totals["followers"]["value"] == pytest.approx(66)
+    assert totals["followers"]["value"] == pytest.approx(20)  # (30-10) + (200-100)
 
 
 def test_a_single_account_is_sent_to_its_own_page(owner_client, workspace):
