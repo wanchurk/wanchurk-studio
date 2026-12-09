@@ -50,10 +50,9 @@ wanchurk-studio.kjpuzi.com {
 |---|---|
 | `wanchurk-studio.kjpuzi.com` | 已解析到 Cloudflare（104.21.74.23 / 172.67.153.109），走橙云代理 |
 | `kjpuzi.com` | 同上，Cloudflare |
-| `app.cncarbridge.com` | `43.161.236.127`，nginx/1.18.0（Ubuntu），已有 Studio 在跑 |
 | 到 `43.161.236.127:22` 的 SSH | 端口可达，但本机**没有可用的私钥/ssh-agent 身份**，进不去 |
 
-因为 `kjpuzi.com` 在 Cloudflare 后面，源站 IP 对外不可见——要么复用 `43.161.236.127`，要么换一台新机器。
+这台机器独立运营，与任何其他部署互不影响：`kjpuzi.com` 在 Cloudflare 后面，源站 IP 对外不可见，所以部署落点就是本机 `43.132.130.239`。
 
 ---
 
