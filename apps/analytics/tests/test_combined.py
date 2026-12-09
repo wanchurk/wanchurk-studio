@@ -56,7 +56,7 @@ def test_two_accounts_are_added_together(owner_client, workspace):
     totals = response.context["totals"]
     assert {row["name"] for row in totals["accounts"]} == {"First", "Second"}
     assert totals["followers"]["available"] is True
-    assert totals["followers"]["value"] == pytest.approx(20)  # (30-10) + (200-100)
+    assert totals["followers"]["value"] == pytest.approx(120)  # (30-10) + (200-100)
 
 
 def test_a_single_account_is_sent_to_its_own_page(owner_client, workspace):
