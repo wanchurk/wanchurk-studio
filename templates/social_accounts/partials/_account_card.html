@@ -44,9 +44,13 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
             </form>
             {% endif %}
 
-            <!-- Disconnect -->
-            <button @click="confirmDisconnect = true" class="inline-flex items-center p-1.5 text-stone-400 hover:text-red-500 rounded-lg hover:bg-red-50 transition-colors cursor-pointer" title="{% trans 'Disconnect' %}">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            <!-- Disconnect. A bare ✕ was the only way in and read as "dismiss this
+                 card", so the control now says what it does in words. -->
+            <button @click="confirmDisconnect = true" type="button"
+                    class="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-stone-600 bg-stone-100 rounded-full hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                    data-disconnect-trigger="{{ account.id }}">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 5.636a9 9 0 11-12.728 0m12.728 0L12 12m6.364-6.364L12 12"/></svg>
+                {% trans "Disconnect" %}
             </button>
 
             <!-- Disconnect confirmation -->

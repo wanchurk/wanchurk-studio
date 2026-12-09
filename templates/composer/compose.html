@@ -376,8 +376,19 @@
                         <span x-show="groupError" x-cloak class="sel-error" x-text="groupError"></span>
                     </div>
                     {% endif %}
-                    {% for account in social_accounts %}
+                    {% if social_accounts|length > 3 and not post_is_readonly %}
+                    <label class="sel-row" style="gap:6px;">
+                        <span class="sel-label">{% trans "Filter accounts" %}</span>
+                        <input type="search" x-model.debounce.80ms="accountQuery" class="sel-new-input"
+                               placeholder="{% trans 'Search by name or handle' %}" autocomplete="off"
+                               aria-label="{% trans 'Search by name or handle' %}">
+                        <button type="button" x-show="accountQuery" x-cloak class="sel-hint underline"
+                                @click="accountQuery = ''">{% trans "Clear filter" %}</button>
+                    </label>
+                    {% endif %}
+                    <span class="text-xs text-stone-400">{% trans "No accounts connected" %}</span>                    {% for account in social_accounts %}
                     <button type="button" class="acct-pill" data-picker-item value="{{ account.id }}" {% if post_is_readonly %}disabled{% endif %}
+                           x-show="matchesAccountQuery('{{ account.account_name|default:account.account_handle|escapejs }} {{ account.account_handle|default:''|escapejs }} {{ account.get_platform_display|escapejs }}')"
                            :aria-pressed="selectedAccounts.includes('{{ account.id }}')"
                            :class="{ 'selected': selectedAccounts.includes('{{ account.id }}') }"
                            @click="toggleAccount('{{ account.id }}')">
@@ -2135,6 +2146,15 @@ function composerApp() {
         title: '{{ form.title.value|default:""|escapejs }}',
         caption: '{{ form.caption.value|default:""|escapejs }}',
         selectedAccounts: JSON.parse(document.getElementById('composer-selected-accounts').textContent),
+        // Filter for the account row only. Twenty-odd Pages with near-identical
+        // names made picking one a scan; the query narrows what is shown and
+        // the picker's own scan() then treats hidden pills as not selectable,
+        // so "select all shown" keeps meaning what it says.
+        accountQuery: '',
+        matchesAccountQuery(haystack) {
+            const query = this.accountQuery.trim().toLowerCase();
+            return !query || haystack.toLowerCase().includes(query);
+        },
         accountGroups: JSON.parse(document.getElementById('composer-account-groups').textContent),
         groupName: '',
         groupBusy: false,

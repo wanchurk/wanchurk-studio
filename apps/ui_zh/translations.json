@@ -1446,5 +1446,9 @@
   "List tools": "列出工具",
   "All MCP tools": "全部 MCP 工具",
   "Rate limits": "限流",
-  "Copy base URL": "复制根地址"
+  "Copy base URL": "复制根地址",
+  "Filter accounts": "筛选账号",
+  "Search by name or handle": "按名称或账号搜索",
+  "Clear filter": "清除筛选",
+  "Disconnect this account": "取消关联此账号"
 }

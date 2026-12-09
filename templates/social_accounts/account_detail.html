@@ -27,6 +27,45 @@
         </div>
     </section>
 
+    {% comment %}The card list is not the only place an account is looked at, and
+    the detail page had no way out at all — so an account that needed to go sent
+    people hunting through settings. Same endpoint, same confirmation wording.{% endcomment %}
+    <section class="mt-4 rounded-xl border border-stone-200 bg-white p-5" x-data="{ confirmDisconnect: false }">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h2 class="text-sm font-semibold text-stone-900">{% trans "Disconnect this account" %}</h2>
+                <p class="text-xs text-stone-500 mt-1 max-w-xl">
+                    {% if account.revokes_platform_grant_on_disconnect %}
+                    {% blocktrans trimmed with product=brand_name %}This revokes {{ product }}'s access to the account.{% endblocktrans %}
+                    {% elif account.keeps_platform_grant_on_disconnect %}
+                    This removes the account from {{ brand_name }} only. To revoke our access entirely,
+                    remove {{ brand_name }} in Facebook &rsaquo; Settings &rsaquo; Apps and Websites.
+                    {% else %}
+                    This removes the account from {{ brand_name }} only. To revoke our access entirely,
+                    remove {{ brand_name }} in your {{ account.get_platform_display }} settings.
+                    {% endif %}
+                </p>
+            </div>
+            <button type="button" @click="confirmDisconnect = true" data-disconnect-trigger="{{ account.id }}"
+                    class="inline-flex flex-shrink-0 items-center px-3 py-1.5 text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-full hover:bg-red-100 transition-colors cursor-pointer">
+                {% trans "Disconnect" %}
+            </button>
+        </div>
+        <div x-show="confirmDisconnect" x-cloak class="mt-3 rounded-lg border border-red-200 bg-red-50 p-4">
+            <p class="text-sm text-stone-700 mb-3">
+                {% blocktrans trimmed with name=account.account_name|default:account.account_handle %}Disconnect {{ name }}? This cannot be undone.{% endblocktrans %}
+            </p>
+            <div class="flex gap-2 justify-end">
+                <button type="button" @click="confirmDisconnect = false"
+                        class="px-3 py-1.5 text-xs font-semibold text-stone-600 bg-white border border-stone-200 rounded-full hover:bg-stone-50 cursor-pointer">{% trans "Cancel" %}</button>
+                <form method="post" action="{% url 'social_accounts:disconnect' workspace_id=workspace_id account_id=account.id %}">
+                    {% csrf_token %}
+                    <button type="submit" class="px-3 py-1.5 text-xs font-semibold text-white bg-red-500 rounded-full hover:bg-red-600 cursor-pointer">{% trans "Disconnect" %}</button>
+                </form>
+            </div>
+        </div>
+    </section>
+
     <section class="mt-7" aria-labelledby="profile-totals">
         <h2 id="profile-totals" class="text-base font-semibold text-stone-900">{% trans "Profile totals" %}</h2>
         {% if metrics_notice %}
