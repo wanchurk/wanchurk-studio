@@ -13,7 +13,10 @@ import pytest
 pytestmark = pytest.mark.django_db
 
 REPO = Path(__file__).resolve().parents[1]
-STYLES = (REPO / "theme/static_src/src/styles.css").read_text(encoding="utf-8")
+RAW_STYLES = (REPO / "theme/static_src/src/styles.css").read_text(encoding="utf-8")
+# Comments carry prose and ASCII rules, not declarations; strip them before
+# splitting rules so a selector is never glued to the note above it.
+STYLES = re.sub(r"/\*.*?\*/", "", RAW_STYLES, flags=re.S)
 
 
 def blocks(selector: str) -> list[str]:
@@ -83,7 +86,7 @@ def test_status_controls_use_status_tokens_not_pastels():
 
 
 def test_dark_theme_re_points_the_hold_tokens():
-    dark = STYLES.split("html.dark {", 1)[1]
+    dark = RAW_STYLES.split("html.dark {", 1)[1]
     assert "--hold-soft:" in dark
     assert "--hold-700:" in dark
 
@@ -100,9 +103,9 @@ def test_dark_theme_covers_the_mid_step_status_colours_the_templates_use():
         ".text-emerald-600",
         ".text-indigo-600",
     ):
-        assert f"html.dark {utility}" in STYLES
+        assert f"html.dark {utility}" in RAW_STYLES
 
 
 def test_dark_theme_dims_the_focus_rings():
-    assert r"html.dark .focus\:ring-orange-100:focus" in STYLES
-    assert r"html.dark .focus\:ring-orange-200:focus" in STYLES
+    assert r"html.dark .focus\:ring-orange-100:focus" in RAW_STYLES
+    assert r"html.dark .focus\:ring-orange-200:focus" in RAW_STYLES
