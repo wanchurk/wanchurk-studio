@@ -1,0 +1,17 @@
+{% load i18n %}
+{% for item in publish_choices %}
+<button type="button" data-publish-choice="{{ item.value }}" {% if requires_review %}hidden disabled{% else %}data-mode="{{ item.value }}"{% endif %}
+        :data-mode="reviewBlocked ? null : $el.dataset.publishChoice" :hidden="reviewBlocked" :disabled="reviewBlocked" data-label="{{ item.label }}" data-action-label="{{ item.action }}"
+        aria-pressed="{% if item.value == primary_publish.value %}true{% else %}false{% endif %}"
+        {% if item.value == 'schedule' %}id="publish-schedule-btn"{% endif %}
+        class="publish-mode-option w-full flex items-start gap-3 px-3 py-2.5 rounded-lg hover:bg-stone-50 transition-colors text-left cursor-pointer">
+    <span class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5 {% if item.icon == 'play' %}bg-emerald-50 text-emerald-500{% elif item.icon == 'clock' %}bg-blue-50 text-blue-500{% elif item.icon == 'priority' %}bg-amber-50 text-amber-500{% else %}bg-violet-50 text-violet-500{% endif %}">
+        <svg data-mode-icon class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">{% include 'composer/partials/publish_mode_icon.html' with mode=item.icon only %}</svg>
+    </span>
+    <span>
+        <span class="block text-sm font-semibold text-stone-800">{% trans item.title %}</span>
+        <span class="block text-xs text-stone-500 mt-0.5">{% trans item.hint %}</span>
+    </span>
+    <span aria-hidden="true" class="mode-check ml-auto self-center text-orange-600">✓</span>
+</button>
+{% endfor %}

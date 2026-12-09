@@ -8,6 +8,7 @@ import re
 import uuid
 from datetime import UTC, datetime
 from urllib.parse import urljoin
+from zoneinfo import ZoneInfo
 
 import httpx
 from dateutil import parser as date_parser
@@ -19,8 +20,9 @@ from django.db import models, transaction
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
+from django.urls import reverse
 from django.utils import timezone
-from django.utils.html import strip_tags
+from django.utils.html import format_html, strip_tags
 from django.utils.text import get_text_list
 from django.views.decorators.http import require_GET, require_POST
 
@@ -35,12 +37,23 @@ from apps.media_library.validators import ALLOWED_MIME_TYPES, get_accepted_file_
 from apps.members.decorators import membership_permissions, require_permission, require_post_edit
 from apps.members.models import WorkspaceMembership
 from apps.social_accounts.models import SocialAccount
+from apps.ui_zh.language import is_chinese
 from apps.ui_zh.middleware import lookup
 from apps.workspaces.models import Workspace
 from providers import is_video_only, requires_media
 from providers.tiktok import VALID_PRIVACY_LEVELS as TIKTOK_PRIVACY_LEVELS
 
-from .account_picker import picker_context, picker_identities
+from .account_groups import picker_context
+from .account_overrides import (
+    changed_approved_copies,
+    draft_text_edits,
+    draft_text_is_stored,
+    reviewable_shared,
+    saved_text,
+    stored_draft_text,
+    submitted_text,
+)
+from .account_picker import picker_identities
 from .forms import ContentCategoryForm, PostForm
 from .idea_groups import ensure_idea_groups
 from .models import (
@@ -56,6 +69,8 @@ from .models import (
     PostVersion,
     Tag,
 )
+from .pending_media import PendingMedia, handle_pending_conflict
+from .publish_modes import DIRECT_ACTIONS, allowed_direct_modes, delivery_edit_requires_review, publish_controls
 from .services import (
     _require_approval_gate_passes,
     media_blocker,
@@ -140,41 +155,14 @@ def _remove_deselected_platform_posts(request, post, selected_ids):
 
 
 def _scoped_platform_post_ids(request, post):
-    """PlatformPost IDs inside the composer's ``account_scope``, or ``None`` when unscoped."""
-    scope = _get_account_scope(request)
-    if not scope:
-        return None
-    return list(post.platform_posts.filter(social_account_id=scope).values_list("id", flat=True))
-
-
-def _match_scope(children, scope):
-    """The PlatformPosts in ``children`` belonging to ``scope``, an account UUID.
-
-    Returns every child when ``scope`` is empty, and none when it is set but
-    unparseable. Compares UUID *objects*, never their strings: ``uuid.UUID``
-    accepts any case, but ``str()`` of one is always lowercase, so a
-    differently-cased ``?account=`` would silently match nothing.
-    """
-    if not scope:
-        return list(children)
-    try:
-        wanted = uuid.UUID(str(scope))
-    except (ValueError, TypeError):
-        return []
-    return [pp for pp in children if pp.social_account_id == wanted]
-
-
-def _gated_children(children, scope):
-    """The children a read-only decision should weigh, given ``scope``.
-
-    Like ``_match_scope``, except an unmatched scope falls back to the whole
-    list. That fallback is load-bearing: without it ``?account=<id of an
-    account with no row on this post>`` would leave the caller looking at an
-    empty list, which reads as "nothing published here" and reopens a live post
-    for editing. An unmatched scope must never be *more* permissive than no
-    scope at all.
-    """
-    return _match_scope(children, scope) or list(children)
+    """Only selected, still-editable children may receive a direct action."""
+    selected = _parse_selected_account_ids(request.POST.get("selected_accounts", ""))
+    rows = post.platform_posts.filter(social_account_id__in=selected).exclude(
+        status__in=PlatformPost.PROTECTED_STATUSES
+    )
+    if scope := _get_account_scope(request):
+        rows = rows.filter(social_account_id=scope)
+    return list(rows.values_list("pk", flat=True))
 
 
 def _children_are_locked(children):
@@ -217,8 +205,14 @@ def _is_readonly_write(request, post):
     with no children yet (a brand-new draft) is never read-only.
     """
     # Only three columns are needed; skip hydrating captions and platform_extra.
-    children = list(post.platform_posts.only("id", "status", "social_account_id"))
-    return _children_are_locked(_gated_children(children, _get_account_scope(request)))
+    rows = post.platform_posts.only("id", "status", "social_account_id")
+    if scope := _get_account_scope(request):
+        children = list(rows.filter(social_account_id=scope))
+        # Preserve the existing fail-closed guard for a post whose rows are all live.
+        if not children:
+            return rows.exists() and not rows.exclude(status__in=PlatformPost.PROTECTED_STATUSES).exists()
+        return _children_are_locked(children)
+    return _children_are_locked(rows)
 
 
 def _readonly_rejection(request, post):
@@ -240,6 +234,15 @@ def _readonly_rejection(request, post):
     )
 
 
+def _merge_panel_values(previous, values, display_defaults, *, created):
+    """A rendered but untouched settings panel is not an edit to a sibling row."""
+    old = previous or {}
+    if not created and all(old.get(key, display_defaults.get(key)) == value for key, value in values.items()):
+        return old
+    # Apply the submitted panel, not a replacement for settings owned by other features.
+    return {**old, **values}
+
+
 def _sync_platform_posts(request, post, workspace, initial_status=None):
     """Sync platform post selections from form data.
 
@@ -248,6 +251,8 @@ def _sync_platform_posts(request, post, workspace, initial_status=None):
     ``"pending_review"``). Existing rows are not touched here — call
     ``_transition_post_children`` separately if you want to move them.
     """
+    if "selected_accounts" not in request.POST and request.POST.get("action", "save_draft") == "save_draft":
+        return  # a shared-text-only draft save isn't an explicit deselection
     selected_ids = _parse_selected_account_ids(request.POST.get("selected_accounts", ""))
     _remove_deselected_platform_posts(request, post, selected_ids)
     for acc_id in selected_ids:
@@ -263,12 +268,14 @@ def _sync_platform_posts(request, post, workspace, initial_status=None):
             social_account=account,
             defaults=defaults,
         )
-        override_title = request.POST.get(f"override_title_{acc_id}", "").strip()
-        override_caption = request.POST.get(f"override_caption_{acc_id}", "").strip()
-        override_comment = request.POST.get(f"override_comment_{acc_id}", "").strip()
-        pp.platform_specific_title = override_title if override_title else None
-        pp.platform_specific_caption = override_caption if override_caption else None
-        pp.platform_specific_first_comment = override_comment if override_comment else None
+        if pp.status in PlatformPost.PROTECTED_STATUSES:
+            continue
+        updates = {
+            f"platform_specific_{field}": value
+            for field, value in submitted_text(request.POST, account).items()
+            if getattr(pp, f"platform_specific_{field}") != value
+        }
+        original_extra = pp.platform_extra
 
         # Per-platform extras
         if account.platform == "facebook" and f"facebook_panel_{acc_id}" in request.POST:
@@ -298,32 +305,58 @@ def _sync_platform_posts(request, post, workspace, initial_status=None):
                 extra.pop("post_type", None)
             pp.platform_extra = extra
 
-        elif account.platform == "youtube":
-            tags_list = parse_and_truncate_youtube_tag_string(request.POST.get(f"yt_tags_{acc_id}", ""))
+        elif account.platform == "youtube" and any(
+            f"{key}_{acc_id}" in request.POST
+            for key in ("yt_privacy_status", "yt_tags", "yt_made_for_kids", "yt_thumbnail_asset_id")
+        ):
+            old = original_extra or {}
+            raw_tags = request.POST.get(f"yt_tags_{acc_id}", "")
+            old_tags = old.get("tags") or []
+            # The visible comma-separated projection is lossy for an existing tag containing a comma.
+            tags_list = old_tags if raw_tags == ", ".join(old_tags) else parse_and_truncate_youtube_tag_string(raw_tags)
             privacy_status = request.POST.get(f"yt_privacy_status_{acc_id}", "public")
             if privacy_status not in ("public", "unlisted", "private"):
                 privacy_status = "public"
             thumb_id = request.POST.get(f"yt_thumbnail_asset_id_{acc_id}", "").strip() or None
+            fields = {
+                "privacy_status": (privacy_status, "public"),
+                "self_declared_made_for_kids": (request.POST.get(f"yt_made_for_kids_{acc_id}") == "true", False),
+                "tags": (tags_list, []),
+                "thumbnail_asset_id": (thumb_id, None),
+            }
+            # Untouched display defaults do not replace absent options or erase a saved video format.
             pp.platform_extra = {
-                "privacy_status": privacy_status,
-                "self_declared_made_for_kids": request.POST.get(f"yt_made_for_kids_{acc_id}") == "true",
-                "tags": tags_list,
-                "thumbnail_asset_id": thumb_id,
+                **old,
+                **{k: value for k, (value, default) in fields.items() if _created or value != old.get(k, default)},
             }
 
-        elif account.platform == "pinterest":
+        elif account.platform == "pinterest" and any(
+            f"{key}_{acc_id}" in request.POST
+            for key in (
+                "pin_board_id",
+                "pin_link_url",
+                "pin_alt_text",
+                "pin_tag_products",
+                "pin_allow_comments",
+                "pin_show_similar",
+                "pin_cover_image_asset_id",
+            )
+        ):
             board_id = request.POST.get(f"pin_board_id_{acc_id}", "").strip()
             if not board_id:
                 board_id = (pp.platform_extra or {}).get("board_id") or None
-            pp.platform_extra = {
+            pin_values = {
                 "board_id": board_id,
-                "link_url": request.POST.get(f"pin_link_url_{acc_id}", "").strip() or None,
-                "alt_text": request.POST.get(f"pin_alt_text_{acc_id}", "").strip() or None,
-                "tag_products": request.POST.get(f"pin_tag_products_{acc_id}", "").strip() or None,
                 "allow_comments": request.POST.get(f"pin_allow_comments_{acc_id}") == "true",
                 "show_similar_products": request.POST.get(f"pin_show_similar_{acc_id}") == "true",
-                "cover_image_asset_id": request.POST.get(f"pin_cover_image_asset_id_{acc_id}", "").strip() or None,
             }
+            for field in ("link_url", "alt_text", "tag_products", "cover_image_asset_id"):
+                key = f"pin_{field}_{acc_id}"
+                if key in request.POST:
+                    pin_values[field] = request.POST[key].strip() or None
+            pp.platform_extra = _merge_panel_values(
+                original_extra, pin_values, {"allow_comments": True, "show_similar_products": True}, created=_created
+            )
 
         elif account.platform == "tiktok" and f"tiktok_privacy_level_{acc_id}" in request.POST:
             # Only rebuild extras when the TikTok panel was part of the form,
@@ -359,9 +392,30 @@ def _sync_platform_posts(request, post, workspace, initial_status=None):
                     cover_ms_val = -1
                 if cover_ms_val >= 0:
                     extra["video_cover_timestamp_ms"] = cover_ms_val
-            pp.platform_extra = extra
+            pp.platform_extra = _merge_panel_values(
+                original_extra,
+                extra,
+                {
+                    "disable_comment": True,
+                    "disable_duet": True,
+                    "disable_stitch": True,
+                    "brand_organic_toggle": False,
+                    "brand_content_toggle": False,
+                    "is_aigc": False,
+                },
+                created=_created,
+            )
+            if f"tiktok_video_cover_timestamp_ms_{acc_id}" in request.POST and "video_cover_timestamp_ms" not in extra:
+                pp.platform_extra = {k: v for k, v in pp.platform_extra.items() if k != "video_cover_timestamp_ms"}
 
-        pp.save()
+        if pp.platform_extra != original_extra:
+            updates["platform_extra"] = pp.platform_extra
+        if updates:
+            # Don't save a stale status or a sibling field, even if the worker
+            # claimed this row after the form or this function read it.
+            PlatformPost.objects.filter(pk=pp.pk).exclude(status__in=PlatformPost.PROTECTED_STATUSES).update(
+                **updates, updated_at=timezone.now()
+            )
 
 
 def _validate_pinterest_board_selection(request, post, workspace):
@@ -391,7 +445,7 @@ def _validate_pinterest_board_selection(request, post, workspace):
 
 # save_post actions that hand children straight to the publisher. Submit and
 # resubmit only start a review, so they are not among them.
-_DIRECT_SCHEDULE_ACTIONS = frozenset({"schedule", "publish_now", "add_to_queue", "add_to_queue_priority"})
+_DIRECT_SCHEDULE_ACTIONS = DIRECT_ACTIONS
 # A child in one of these has been through review, or is already committed.
 _PAST_REVIEW_STATUSES = frozenset({"approved", "scheduled", "publishing", "published", "failed"})
 
@@ -419,9 +473,10 @@ def _approval_gate_rejection(request, workspace, post_id, action):
     if post_id:
         statuses = {
             str(account_id): status
-            for account_id, status in PlatformPost.objects.filter(post_id=post_id).values_list(
-                "social_account_id", "status"
-            )
+            for account_id, status in PlatformPost.objects.filter(
+                post_id=post_id,
+                social_account_id__in=_parse_selected_account_ids(request.POST.get("selected_accounts", "")),
+            ).values_list("social_account_id", "status")
         }
     # A selected account with no child yet would be created already scheduled.
     selected = [str(uuid.UUID(a)) for a in _parse_selected_account_ids(request.POST.get("selected_accounts", ""))]
@@ -444,18 +499,7 @@ _PUBLISH_COMMITTING_ACTIONS = frozenset(
 )
 
 
-def _composer_media_types(request, post, workspace) -> set[str]:
-    """Usable media types on the post plus the uploads waiting to be attached."""
-    media_types = post_media_types(post)
-    # A post that has never been saved keeps its uploads in the session until
-    # save_post attaches them, after this check has run.
-    if post._state.adding:
-        pending_ids = request.session.get(f"pending_media_{workspace.id}", [])
-        media_types |= usable_media_types(MediaAsset.objects.filter(id__in=pending_ids, workspace=workspace))
-    return media_types
-
-
-def _validate_required_media(request, post, workspace, action):
+def _validate_required_media(request, post, workspace, action, pending_assets):
     """Refuse to schedule a post without the media a selected platform needs.
 
     TikTok and YouTube publish only video; Instagram and Pinterest need an
@@ -473,7 +517,7 @@ def _validate_required_media(request, post, workspace, action):
     # Skip the media lookup when no selected platform cares about it.
     if not any(requires_media(account.platform) for account in accounts):
         return None
-    media_types = _composer_media_types(request, post, workspace)
+    media_types = post_media_types(post) | usable_media_types(pending_assets)
     blocked = [account for account in accounts if media_blocker(account, media_types=media_types)]
     if not blocked:
         return None
@@ -549,7 +593,10 @@ def _resolve_queues_for_post(queue_id, workspace, post_data):
     from apps.calendar.models import Queue
 
     if queue_id:
-        q = Queue.objects.filter(id=queue_id, workspace=workspace, is_active=True).first()
+        queues = Queue.objects.filter(id=queue_id, workspace=workspace, is_active=True)
+        if account_id := post_data.get("account_scope"):
+            queues = queues.filter(social_account_id=account_id)
+        q = queues.first()
         return [q] if q else []
 
     account_ids = _parse_selected_account_ids(post_data.get("selected_accounts", ""))
@@ -605,6 +652,55 @@ def _resolve_template_data(template_id, workspace):
     return tpl.template_data
 
 
+# Match the approval services' bundled entry states. A single-row call does not filter them itself.
+_REVIEW_ENTRY_STATES = {
+    "submit_for_approval": {"draft", "changes_requested", "rejected"},
+    "resubmit_for_approval": {"changes_requested", "rejected", "approved"},
+}
+
+
+_COMMITTED_STAGES = ("scheduled", "publishing", "published")
+
+_SAVED_AT = "Saved %(time)s"
+_ACCOUNT_DRAFT_HINT = "Account text not saved. Click Save Draft."
+_EDITOR_LABELS = {
+    "customize": "Customize %(platform)s",
+    "override": "%(label)s override",
+    "custom_title": "Custom %(label)s…",
+    "custom_caption": "Custom %(label)s for this platform…",
+    "saved": _SAVED_AT,
+    "not_saved": "Not saved yet",
+    "account_draft_hint": _ACCOUNT_DRAFT_HINT,
+    "save_failed": "Something went wrong. Please try again.",
+}
+
+
+def _proposal_is_locked(post):
+    """The proposed time belongs to the whole post, even in an account editor."""
+    return post is not None and (
+        post.scheduled_at is not None
+        or (not post._state.adding and post.platform_posts.filter(status__in=_COMMITTED_STAGES).exists())
+    )
+
+
+def _locked_proposal_rejection(request):
+    message = (
+        "稿件已进入排期或发布流程，建议时间未保存。请先复制未保存的修改，再刷新页面。"
+        if is_chinese(request)
+        else "Scheduling or publishing has begun. The proposed time was not saved. Copy any unsaved edits before refreshing."
+    )
+    return JsonResponse({"errors": {"schedule": message}}, status=409)
+
+
+def _scoped_composer_times(post, child):
+    """Date/time shown in the account editor, also used to spot edits to a shared proposal."""
+    if child is None:
+        return None, None
+    if child.status in _COMMITTED_STAGES:
+        return child.scheduled_at or post.scheduled_at, post.proposed_publish_at
+    return None, child.scheduled_at or post.proposed_publish_at
+
+
 @login_required
 @require_permission("create_posts")
 def compose(request, workspace_id, post_id=None):
@@ -615,9 +711,11 @@ def compose(request, workspace_id, post_id=None):
     # Validate it up front: a malformed value must behave as "unscoped" rather
     # than leak into UUID lookups (ValidationError → 500) or the hidden
     # account_scope input the save endpoints trust.
-    account_filter = request.GET.get("account", "").strip()
-    if account_filter and not _is_valid_uuid(account_filter):
-        account_filter = ""
+    requested_account = request.GET.get("account", "").strip()
+    account_filter = str(uuid.UUID(requested_account)) if _is_valid_uuid(requested_account) else ""
+
+    if account_filter:
+        request.composer_sidebar_account_id = account_filter
 
     # True when the Schedule Post panel is pre-filled from a draft's *proposed*
     # time rather than a committed schedule — the composer uses this to keep the
@@ -634,26 +732,23 @@ def compose(request, workspace_id, post_id=None):
         if post.author != request.user and not perms.get("edit_others_posts", False):
             raise PermissionDenied("You do not have permission to edit this post.")
         form = PostForm(instance=post)
-        # Prefer a committed schedule; fall back to a draft-stage proposal so
-        # the Schedule Post panel shows whichever time the post carries.
-        prefill_dt = post.scheduled_at or post.proposed_publish_at
+        rows = post.platform_posts.select_related("social_account")
+        if account_filter:
+            rows = rows.filter(social_account_id=account_filter)
+        scoped_platform_posts = list(rows)
+        committed, proposal = post.scheduled_at, post.proposed_publish_at
+        if requested_account:
+            child = scoped_platform_posts[0] if account_filter and scoped_platform_posts else None
+            committed, proposal = _scoped_composer_times(post, child)
+        prefill_dt = committed or proposal
         if prefill_dt:
-            import zoneinfo
-
-            tz = zoneinfo.ZoneInfo(workspace.effective_timezone or "UTC")
-            local_dt = prefill_dt.astimezone(tz)
+            local_dt = prefill_dt.astimezone(ZoneInfo(workspace.effective_timezone or "UTC"))
             form.initial["scheduled_date"] = local_dt.strftime("%Y-%m-%d")
             form.initial["scheduled_time"] = local_dt.strftime("%H:%M")
-            schedule_prefill_is_proposed = post.scheduled_at is None
-        # One fetch serves selected ids, extras, and the status checks below.
-        platform_post_list = list(post.platform_posts.select_related("social_account"))
-        # Matched strictly: the scoped form renders and selects only this account,
-        # so an unmatched ?account= must select nothing. The read-only gate below
-        # reuses the same match but falls back to every child — see _gated_children.
-        scoped_platform_posts = _match_scope(platform_post_list, account_filter)
+            schedule_prefill_is_proposed = committed is None
         selected_account_ids = [pp.social_account_id for pp in scoped_platform_posts]
         media_attachments = post.media_attachments.select_related("media_asset").all()
-        platform_extras = {str(pp.social_account_id): (pp.platform_extra or {}) for pp in platform_post_list}
+        platform_extras = {str(pp.social_account_id): (pp.platform_extra or {}) for pp in scoped_platform_posts}
         template_data = None
     else:
         post = None
@@ -680,20 +775,13 @@ def compose(request, workspace_id, post_id=None):
         if template_data and template_data.get("caption"):
             initial["caption"] = template_data["caption"]
         form = PostForm(initial=initial)
-        platform_post_list = []
         scoped_platform_posts = []
         selected_account_ids = []
         media_attachments = []
         platform_extras = {}
 
-    # Clear any stale pending media from previous compose sessions.
-    # Each compose page load starts fresh; the upload flow re-populates
-    # the session as the user adds files.
-    from apps.media_library.models import MediaAsset
-
-    session_key = f"pending_media_{workspace.id}"
-    request.session.pop(session_key, None)
-    pending_assets = MediaAsset.objects.none()
+    # An unopened/abandoned draft is never the next page's selection.
+    pending_assets = ()
 
     # Connected social accounts for this workspace
     social_accounts = (
@@ -708,22 +796,35 @@ def compose(request, workspace_id, post_id=None):
     if account_filter:
         social_accounts = social_accounts.filter(id=account_filter)
         if not post_id and social_accounts.exists():
-            selected_account_ids = [account_filter]
+            selected_account_ids = [uuid.UUID(account_filter)]
 
     # Platform character limits for JS
     char_limits = {}
+    editor_label = lookup if is_chinese(request) else str
     identities = picker_identities(social_accounts, request, scoped=bool(account_filter))
+    perms = membership_permissions(request)
+    workflow_mode = workspace.approval_workflow_mode
+    statuses = {pp.social_account_id: pp.status for pp in scoped_platform_posts}
+    current_modes = allowed_direct_modes(perms, workflow_mode, statuses.values())
+    draft_modes = allowed_direct_modes(perms, workflow_mode, ["draft"])
+    # An explicitly removed destination becomes a new draft if picked again on this page.
+    offered_modes = set(current_modes | draft_modes)
     for acc in social_accounts:
         cfg = dict(acc.field_config)
+        modes = allowed_direct_modes(perms, workflow_mode, [statuses.get(acc.pk, "draft")])
+        offered_modes.update(modes)
+        cfg["requires_review"] = not modes
+        cfg["review_stage"] = statuses.get(acc.pk, "draft")
         cfg["supports_first_comment"] = acc.supports_first_comment()
         # The label reaches Alpine as data and never becomes a text node, so the
         # render-time pass can't see it. Translate here, at the boundary.
         for label_key in ("title_label", "caption_label"):
             if label_key in cfg:
-                cfg[label_key] = lookup(str(cfg[label_key]))
+                cfg[label_key] = editor_label(str(cfg[label_key]))
         char_limits[str(acc.id)] = {
             "platform": acc.platform,
             **identities[str(acc.pk)],
+            "text_locked": statuses.get(acc.pk) in PlatformPost.PROTECTED_STATUSES,
             "limit": acc.char_limit,
             # Each of these costs two characters once the provider escapes it,
             # so the live counter can charge for them as the user types.
@@ -749,11 +850,14 @@ def compose(request, workspace_id, post_id=None):
         Queue.objects.for_workspace(workspace.id).filter(is_active=True).select_related("social_account", "category")
     )
 
+    if account_filter:
+        queues = queues.filter(social_account_id=account_filter)
+
     # Permissions for action buttons
     membership = request.workspace_membership
-    perms = membership.effective_permissions if membership else {}
     can_publish = perms.get("publish_directly", False)
-    can_approve = perms.get("approve_posts", False)
+    # Legacy inline reviewer controls act on the whole post, not one delivery.
+    can_approve = not account_filter and perms.get("approve_posts", False)
     ws_role = membership.workspace_role if membership else None
     can_view_internal_notes = ws_role not in ("client", "viewer") if ws_role else True
 
@@ -761,59 +865,55 @@ def compose(request, workspace_id, post_id=None):
     # scoped to one account (``?account=``) only that child's status counts, so
     # a failed channel on a partially-published post stays workable; unscoped,
     # the aggregate decides. Clone is the escape hatch for the published ones.
-    # _gated_children, not the strict match: an ?account= that names no row on
-    # this post falls back to every child rather than reading as "nothing here".
-    post_is_readonly = post is not None and _children_are_readonly(_gated_children(platform_post_list, account_filter))
-
-    # Scoped away from the live channels, the composer would otherwise give no
-    # sign they exist — and the caption being edited is shared with them. Name
-    # them so the edit isn't made in ignorance of an already-published channel.
-    scoped_ids = {pp.id for pp in scoped_platform_posts}
-    live_siblings = (
-        [pp for pp in platform_post_list if pp.id not in scoped_ids and pp.status in PlatformPost.PROTECTED_STATUSES]
-        if not post_is_readonly
-        else []
+    # An unrelated account must never reopen a published post. Only a scalar
+    # existence check is needed; never fetch or render another account's data.
+    post_is_readonly = post is not None and (
+        _children_are_readonly(scoped_platform_posts)
+        or (bool(account_filter) and not scoped_platform_posts and post.platform_posts.exists())
     )
+    has_siblings = bool(
+        post and account_filter and post.platform_posts.exclude(social_account_id=account_filter).exists()
+    )
+    display_status = derive_post_status(statuses.values())
 
-    # Approval workflow context
-    workflow_mode = workspace.approval_workflow_mode
     # A read-only post is done with the workflow — neither button applies.
     show_resubmit_button = not post_is_readonly and any(
-        pp.status in ("changes_requested", "rejected", "approved") for pp in platform_post_list
+        pp.status in _REVIEW_ENTRY_STATES["resubmit_for_approval"] for pp in scoped_platform_posts
     )
-    # Fresh drafts get "Submit for Approval"; posts already in the workflow
-    # (changes-requested / rejected / approved-but-edited) get "Resubmit" instead.
-    show_submit_button = workflow_mode != "none" and not show_resubmit_button and not post_is_readonly
-    # Once the post is committed to publishing, the Schedule Post panel re-times
-    # a live schedule; while still a draft it captures a *proposed* time on save.
-    # Mirror _capture_proposed_publish_at's guard exactly (scheduled_at OR a
-    # committed child) so the hint, the JS schedule-arming, and the save path
-    # never disagree.
+    # Returned copies use Resubmit on their own. A fresh draft additionally
+    # exposes Submit, whose bundled service also accepts returned copies.
+    show_submit_button = (
+        workflow_mode != "none" and not post_is_readonly and (not scoped_platform_posts or "draft" in statuses.values())
+    )
+    # An account's actual schedule and the post-wide proposal have different scopes.
     post_is_scheduled = post is not None and (
-        post.scheduled_at is not None
-        or any(pp.status in ("scheduled", "publishing", "published") for pp in platform_post_list)
+        (post.scheduled_at is not None and not account_filter)
+        or any(pp.status in _COMMITTED_STAGES for pp in scoped_platform_posts)
     )
 
     # Approval history and comments for existing posts
     approval_history = []
     post_comments = []
     latest_feedback = None
-    if post:
+    if post and (not account_filter or scoped_platform_posts):
         from apps.approvals.models import ApprovalAction
 
+        history = ApprovalAction.objects.filter(post=post)
+        if account_filter:
+            # A bundled action has no attributable delivery, even on a one-account post.
+            history = history.filter(platform_post=scoped_platform_posts[0])
         # Show recent history (bounded) — a heavily-cycled post can accumulate
         # unboundedly many actions; 50 is plenty for the timeline.
-        approval_history = list(
-            ApprovalAction.objects.filter(post=post).select_related("user").order_by("-created_at")[:50]
-        )
+        approval_history = list(history.select_related("user").order_by("-created_at")[:50])
         # Most recent reviewer feedback to surface in the edit banner.
         latest_feedback = next(
             (a for a in approval_history if a.action in ("changes_requested", "rejected") and a.comment),
             None,
         )
-        from apps.approvals.comments import get_comments_for_post
+        if not account_filter:
+            from apps.approvals.comments import get_comments_for_post
 
-        post_comments = get_comments_for_post(post, request.user)
+            post_comments = get_comments_for_post(post, request.user)
 
     # Workspace tags for the tag dropdown
     all_tags = Tag.objects.for_workspace(workspace.id)
@@ -821,14 +921,14 @@ def compose(request, workspace_id, post_id=None):
     # Failed platform posts with an error message — shown as a banner so the
     # user can see why a publish failed before retrying.
     failed_platform_posts = [
-        pp for pp in platform_post_list if pp.status == PlatformPost.Status.FAILED and pp.publish_error
+        pp for pp in scoped_platform_posts if pp.status == PlatformPost.Status.FAILED and pp.publish_error
     ]
 
     # A first comment that failed leaves the post itself published, so it never
     # shows up in the banner above — without this the post looks fully
     # successful while the comment is silently missing.
     failed_first_comments = [
-        pp for pp in platform_post_list if pp.first_comment_status == PlatformPost.FirstCommentStatus.FAILED
+        pp for pp in scoped_platform_posts if pp.first_comment_status == PlatformPost.FirstCommentStatus.FAILED
     ]
 
     # Build media_items for the initial preview render
@@ -883,12 +983,27 @@ def compose(request, workspace_id, post_id=None):
         "form": form,
         "social_accounts": social_accounts,
         "account_picker_rows": [(acc, identities[str(acc.pk)]) for acc in social_accounts],
-        "account_picker": picker_context(social_accounts, identities),
+        "account_picker": picker_context(
+            request, social_accounts, identities=identities, scoped=bool(account_filter), readonly=post_is_readonly
+        ),
+        "blank_requires_review": not draft_modes,
+        **publish_controls(
+            request,
+            current_modes=current_modes,
+            offered_modes=offered_modes,
+            fresh_blank=post is None
+            and not any(key in request.GET for key in ("template", "scheduled_date", "scheduled_time"))
+            and (not requested_account or bool(selected_account_ids)),
+            proposed=schedule_prefill_is_proposed,
+            has_calendar_time=bool(form.initial.get("scheduled_date") or form.initial.get("scheduled_time")),
+        ),
         "selected_account_ids": [str(aid) for aid in selected_account_ids],
         "platform_extras": platform_extras,
+        "account_overrides": saved_text(scoped_platform_posts),
         "media_attachments": media_attachments,
         "media_items": media_items,
         "char_limits": char_limits,
+        "editor_labels": {key: editor_label(text) for key, text in _EDITOR_LABELS.items()},
         "default_first_comment": default_first_comment,
         "default_hashtags": json.dumps(default_hashtags),
         "can_publish": can_publish,
@@ -897,22 +1012,27 @@ def compose(request, workspace_id, post_id=None):
         "is_edit": post is not None,
         "schedule_prefill_is_proposed": schedule_prefill_is_proposed,
         "post_is_scheduled": post_is_scheduled,
+        "proposal_locked": _proposal_is_locked(post),
         "post_is_readonly": post_is_readonly,
-        "live_siblings": live_siblings,
+        "has_scoped_siblings": has_siblings,
+        "display_status": display_status,
+        "display_status_label": dict(PlatformPost.Status.choices).get(display_status, display_status),
         "categories": categories,
         "queues": queues,
         "template_data_json": json.dumps(template_data) if template_data else "null",
         "workflow_mode": workflow_mode,
         "show_submit_button": show_submit_button,
         "show_resubmit_button": show_resubmit_button,
+        "review_entry_states": json.dumps({action: sorted(stages) for action, stages in _REVIEW_ENTRY_STATES.items()}),
         "approval_history": approval_history,
         "latest_feedback": latest_feedback,
         "post_comments": post_comments,
         "pending_assets": pending_assets,
+        "pending_editor": uuid.uuid4() if post is None else None,
         "all_tags": all_tags,
         # When opened scoped to one account (?account=), the form only renders
         # that account — the save endpoints use this to leave siblings alone.
-        "account_scope": account_filter if (post_id and account_filter) else "",
+        "account_scope": account_filter,
         "failed_platform_posts": failed_platform_posts,
         "failed_first_comments": failed_first_comments,
         "unsplash_enabled": bool(settings.UNSPLASH_ACCESS_KEY and not post_is_readonly and perms.get("upload_media")),
@@ -937,8 +1057,7 @@ def _transition_post_children(post, target, *, allow_via_draft=True, only=None):
     """
     children = post.platform_posts.all()
     if only is not None:
-        only_ids = {str(x) for x in only}
-        children = [pp for pp in children if str(pp.id) in only_ids]
+        children = children.filter(pk__in=only)
     moved, skipped = [], []
     for pp in children:
         if pp.status == target:
@@ -964,12 +1083,7 @@ def _transition_post_children(post, target, *, allow_via_draft=True, only=None):
     return moved, skipped
 
 
-def _base_content_snapshot(post):
-    """Reviewable base content used to detect edits to an approved post."""
-    return (post.title, post.caption, post.first_comment, tuple(post.tags or []))
-
-
-def _revert_approved_to_review(post):
+def _revert_approved_to_review(post, *, only=None):
     """Option A: editing an approved post's content sends it back for re-approval.
 
     Silently reverts any ``approved`` children to ``pending_review`` so edited
@@ -978,7 +1092,8 @@ def _revert_approved_to_review(post):
     plain saves/autosaves.) Returns the reverted children.
     """
     reverted = []
-    for pp in post.platform_posts.all():
+    children = post.platform_posts.all() if only is None else post.platform_posts.filter(pk__in=only)
+    for pp in children:
         if pp.status == "approved" and pp.can_transition_to("pending_review"):
             pp.transition_to("pending_review")
             pp.save(update_fields=[*PlatformPost.TRANSITION_FIELDS, "updated_at"])
@@ -986,9 +1101,54 @@ def _revert_approved_to_review(post):
     return reverted
 
 
-def _platform_status_map(post):
-    """Return ``{platform_post_id: status}`` for HTMX response headers."""
-    return {str(pp.id): pp.status for pp in post.platform_posts.all()}
+def _shared_edit_rejection(request):
+    message = "Open the full composer to change shared fields on a multi-account post."
+    return JsonResponse({"errors": {"scope": lookup(message) if is_chinese(request) else message}}, status=400)
+
+
+def _saved_response(request, post, action, *, text_edits=None):
+    """Report the actual operation and only delivery rows visible to this form."""
+    rows = post.platform_posts.all()
+    if scope := _get_account_scope(request):
+        rows = rows.filter(social_account_id=scope)
+    states = list(rows.values_list("pk", "social_account_id", "status"))
+    perms = membership_permissions(request)
+    workflow = post.workspace.approval_workflow_mode
+    requires_review = {str(aid): not allowed_direct_modes(perms, workflow, [stage]) for _, aid, stage in states}
+    # If new drafts require review, only these retained, eligible rows are exceptions.
+    # Otherwise the existing blocked list is complete. Autosave still reports deltas only.
+    eligible_only = (
+        None
+        if allowed_direct_modes(perms, workflow, ["draft"])
+        else [aid for aid, required in requires_review.items() if not required]
+    )
+    draft_confirmation = {}
+    if text_edits is not None:
+        # Two bounded flags, not copy or account IDs in a header. Confirm from this transaction's rows.
+        draft_confirmation["accountTextConfirmed"] = draft_text_is_stored(rows, text_edits)
+        selected = {uuid.UUID(aid) for aid in _parse_selected_account_ids(request.POST.get("selected_accounts", ""))}
+        draft_confirmation["selectionConfirmed"] = "selected_accounts" in request.POST and selected == {
+            aid for _, aid, _ in states
+        }
+    return HttpResponse(
+        status=204,
+        headers={
+            "HX-Trigger": json.dumps(
+                {
+                    "postSaved": {
+                        **draft_confirmation,
+                        "postId": str(post.pk),
+                        "status": derive_post_status(stage for _, _, stage in states),
+                        "action": action,
+                        "reviewStages": {str(aid): stage for _, aid, stage in states},
+                        "reviewRequiredFor": [aid for aid, required in requires_review.items() if required],
+                        "reviewEligibleOnly": eligible_only,
+                    }
+                }
+            ),
+            "X-Platform-Statuses": json.dumps({str(pk): stage for pk, _, stage in states}),
+        },
+    )
 
 
 def _combine_schedule_dt(workspace, sched_date, sched_time):
@@ -1006,14 +1166,14 @@ def _combine_schedule_dt(workspace, sched_date, sched_time):
     return datetime.combine(sched_date, sched_time).replace(tzinfo=tz)
 
 
-def _capture_proposed_publish_at(post, post_id, workspace, form, *, clear_when_blank=True):
+def _capture_proposed_publish_at(post, workspace, form, *, clear_when_blank=True):
     """Set ``post.proposed_publish_at`` from the composer's Schedule Post panel.
 
     Used by the draft-stage save actions (save draft, submit/resubmit for
     approval) so a proposed time entered in the panel is persisted and shown in
     the drafts/approval lists. Mutates ``post`` in place; the caller persists it.
 
-    A no-op once the post is committed to publishing — ``post.scheduled_at`` is
+    Returns False without changes once committed to publishing — ``post.scheduled_at`` is
     set or any child is scheduled/publishing/published — because then the
     date/time inputs reflect the live schedule (pre-filled from ``scheduled_at``)
     and must not be reinterpreted as a proposal.
@@ -1024,31 +1184,53 @@ def _capture_proposed_publish_at(post, post_id, workspace, form, *, clear_when_b
     approval with an untouched/absent panel can't silently wipe a proposal an
     agent set via the REST/MCP API.
     """
-    already_scheduled = post.scheduled_at is not None or (
-        bool(post_id) and post.platform_posts.filter(status__in=["scheduled", "publishing", "published"]).exists()
-    )
-    if already_scheduled:
-        return
+    if _proposal_is_locked(post):
+        return False
     proposed = _combine_schedule_dt(
         workspace,
         form.cleaned_data.get("scheduled_date"),
         form.cleaned_data.get("scheduled_time"),
     )
-    if proposed is None and not clear_when_blank:
-        return
-    post.proposed_publish_at = proposed
+    if proposed is not None or clear_when_blank:
+        post.proposed_publish_at = proposed
+    return True
 
 
 @login_required
 @require_permission("create_posts")
 @require_POST
+@handle_pending_conflict
+@transaction.atomic
 def save_post(request, workspace_id, post_id=None):
     """Save or update a post (draft, schedule, or publish action)."""
     workspace = _get_workspace(request, workspace_id)
     action = request.POST.get("action", "save_draft")
-
+    if not post_id and (bound := request.POST.get("_autosave_post_id", "").strip()):
+        if not _is_valid_uuid(bound):
+            raise SuspiciousOperation("Malformed draft identity.")
+        post_id = bound
+    pending = PendingMedia(request, workspace) if not post_id else None
+    if pending is not None:
+        pending.check_form(request.POST)
+    pending_assets = pending.assets() if pending is not None else []
+    scope = _get_account_scope(request)
+    selected = {uuid.UUID(a) for a in _parse_selected_account_ids(request.POST.get("selected_accounts", ""))}
+    if scope and selected - {uuid.UUID(scope)}:
+        raise SuspiciousOperation("Selected account outside composer scope.")
+    if (
+        scope
+        and selected
+        and not SocialAccount.objects.for_workspace(workspace.pk)
+        .filter(pk=scope, connection_status=SocialAccount.ConnectionStatus.CONNECTED)
+        .exists()
+    ):
+        return JsonResponse({"errors": {"accounts": "Select a connected account in this workspace."}}, status=400)
+    if scope and action in _PUBLISH_COMMITTING_ACTIONS and not selected:
+        return JsonResponse({"errors": {"accounts": "Select the posting account first."}}, status=400)
+    text_edits = draft_text_edits(request.POST, selected) if action == "save_draft" else None
+    has_siblings = False
     if post_id:
-        post = get_object_or_404(Post, id=post_id, workspace=workspace)
+        post = get_object_or_404(Post.objects.select_for_update(), id=post_id, workspace=workspace)
         # Enforce edit permissions: authors can edit their own, others need edit_others_posts
         membership = request.workspace_membership
         perms = membership.effective_permissions if membership else {}
@@ -1057,10 +1239,28 @@ def save_post(request, workspace_id, post_id=None):
         # Reject before the form binds, so an already-published post is never
         # mutated in memory. Catches every action, including the ``save_draft``
         # default a POST with no ``action`` falls back to.
-        readonly_error = _readonly_rejection(request, post)
-        if readonly_error is not None:
-            return readonly_error
-        _orig_content = _base_content_snapshot(post)
+        if text_edits:
+            # The parent is locked. Check and hold only edited children before any draft writes.
+            rows = post.platform_posts.select_for_update().order_by("pk")
+            if any(
+                pp.status in PlatformPost.PROTECTED_STATUSES and not matches
+                for pp, matches in stored_draft_text(rows, text_edits)
+            ):
+                message = "Draft not saved: account text is read-only. Copy your edits before refreshing."
+                return JsonResponse(
+                    {"errors": {"account_text": lookup(message) if is_chinese(request) else message}}, status=409
+                )
+        if _is_readonly_write(request, post):
+            # A confirmed proposal is refused in the author's language with the
+            # copy-before-refresh hint; the generic read-only 400 only named the
+            # post, so the author never learned the proposed time was lost.
+            if request.POST.get("time_intent") == "proposal":
+                return _locked_proposal_rejection(request)
+            return _readonly_rejection(request, post)
+        PendingMedia.check_bound_form(post, request.POST)
+        has_siblings = bool(scope and post.platform_posts.exclude(social_account_id=scope).exists())
+        _orig_content = reviewable_shared(post)
+        original_shared = (_orig_content, post.internal_notes, post.category_id)
         form = PostForm(request.POST, instance=post)
     else:
         _orig_content = None
@@ -1071,10 +1271,72 @@ def save_post(request, workspace_id, post_id=None):
     if approval_error is not None:
         return approval_error
 
+    if action in DIRECT_ACTIONS:
+        stages = (
+            dict(
+                PlatformPost.objects.select_for_update()
+                .filter(post_id=post_id, social_account_id__in=selected)
+                .values_list("social_account_id", "status")
+            )
+            if post_id
+            else {}
+        )
+        if action not in allowed_direct_modes(
+            membership_permissions(request),
+            workspace.approval_workflow_mode,
+            [stages.get(aid, "draft") for aid in selected],
+        ):
+            if action == "publish_now" and not membership_permissions(request).get("publish_directly"):
+                raise PermissionDenied("You do not have permission to publish directly.")
+            return JsonResponse(
+                {"errors": {"approval": "This selection is not available for direct publishing."}}, status=400
+            )
+
     if not form.is_valid():
         return JsonResponse({"errors": form.errors}, status=400)
 
     post = form.save(commit=False)
+    if has_siblings and original_shared != (reviewable_shared(post), post.internal_notes, post.category_id):
+        return _shared_edit_rejection(request)
+    # ModelForm has applied the cleaned shared text in memory; no content or delivery has been written.
+    # A legacy shared-only draft retains all its accounts and does not write account overrides.
+    retained = selected
+    if action == "save_draft" and "selected_accounts" not in request.POST:
+        retained = {uuid.UUID(scope)} if scope else None
+    changed_approved = (
+        changed_approved_copies(post, _orig_content, account_ids=retained, data=request.POST if selected else None)
+        if _orig_content is not None
+        else set()
+    )
+    if delivery_edit_requires_review(action, changed_approved):
+        message = "Account content changed after approval. Save the draft and submit it for review again."
+        return JsonResponse({"errors": {"approval": lookup(message) if is_chinese(request) else message}}, status=400)
+    review_from = _REVIEW_ENTRY_STATES.get(action)
+    check_shared_time = (
+        has_siblings
+        and (action == "save_draft" or review_from is not None)
+        and ("scheduled_date" in request.POST or "scheduled_time" in request.POST)
+    )
+    if post_id and scope and (review_from or check_shared_time):
+        # The parent is already locked. Check this delivery before any save, audit or reminder update.
+        child = post.platform_posts.select_for_update().filter(social_account_id=scope).first()
+        if review_from and (child.status if child else "draft") not in review_from:
+            message = (
+                "此账号当前不能再次送审。请刷新页面查看状态。"
+                if is_chinese(request)
+                else "This account cannot be submitted for review in its current state. Refresh to see its status."
+            )
+            return JsonResponse({"errors": {"approval": message}}, status=409)
+        if check_shared_time:
+            committed, proposal = _scoped_composer_times(post, child)
+            shown = committed or proposal
+            if shown:
+                shown = shown.astimezone(ZoneInfo(workspace.effective_timezone or "UTC")).replace(
+                    second=0, microsecond=0
+                )
+            expected = (shown.date(), shown.time()) if shown else (None, None)
+            if (form.cleaned_data["scheduled_date"], form.cleaned_data["scheduled_time"]) != expected:
+                return _shared_edit_rejection(request)
     post.workspace = workspace
     if not post_id:
         post.author = request.user
@@ -1083,9 +1345,24 @@ def save_post(request, workspace_id, post_id=None):
     if pinterest_board_error is not None:
         return pinterest_board_error
 
-    media_error = _validate_required_media(request, post, workspace, action)
+    media_error = _validate_required_media(request, post, workspace, action, pending_assets)
     if media_error is not None:
         return media_error
+
+    if action == "save_draft" or review_from is not None:
+        explicit_proposal = request.POST.get("time_intent") == "proposal"
+        if has_siblings:
+            if explicit_proposal:
+                return _shared_edit_rejection(request)
+        else:
+            accepted = _capture_proposed_publish_at(post, workspace, form, clear_when_blank=action == "save_draft")
+            if explicit_proposal and not accepted:
+                return _locked_proposal_rejection(request)
+
+    def persist_post():
+        post.save()
+        if pending is not None:
+            pending.bind(post, pending_assets)
 
     # Handle action — note that Post itself no longer carries an editorial
     # status: every transition below operates on the PlatformPost children,
@@ -1105,9 +1382,9 @@ def save_post(request, workspace_id, post_id=None):
                     {"errors": {"schedule": "Scheduled time must be in the future."}},
                     status=400,
                 )
-            post.scheduled_at = aware_dt
-            # A committed schedule supersedes any draft-stage proposal.
-            post.proposed_publish_at = None
+            if not has_siblings:
+                post.scheduled_at = aware_dt
+                post.proposed_publish_at = None
             # Propagate the manually chosen time to every PlatformPost so all
             # selected platforms publish at the same moment.
             post._schedule_propagate_dt = aware_dt  # handled after post.save()
@@ -1122,8 +1399,9 @@ def save_post(request, workspace_id, post_id=None):
         if not perms.get("publish_directly", False):
             raise PermissionDenied("You do not have permission to publish directly.")
         now_dt = timezone.now()
-        post.scheduled_at = now_dt
-        post.proposed_publish_at = None
+        if not has_siblings:
+            post.scheduled_at = now_dt
+            post.proposed_publish_at = None
         post._schedule_propagate_dt = now_dt  # handled after post.save()
         pending_target = "scheduled"
         initial_status = "scheduled"
@@ -1136,9 +1414,15 @@ def save_post(request, workspace_id, post_id=None):
         queues = _resolve_queues_for_post(queue_id, workspace, request.POST)
         if not queues:
             return JsonResponse({"errors": {"queue": "No active queue found for the selected channel."}}, status=400)
-        # Queueing assigns real per-platform slots below — drop any proposal.
-        post.proposed_publish_at = None
-        post.save()
+        if not has_siblings:
+            post.proposed_publish_at = None
+        elif (
+            post.platform_posts.exclude(social_account_id=scope)
+            .filter(status__in=("scheduled", "publishing"), scheduled_at=None)
+            .exists()
+        ):
+            return _shared_edit_rejection(request)
+        persist_post()
         # Ensure PlatformPost rows exist for every selected account before the
         # queue service writes per-platform scheduled_at values.
         _sync_platform_posts(request, post, workspace, initial_status="draft")
@@ -1160,13 +1444,7 @@ def save_post(request, workspace_id, post_id=None):
             return JsonResponse({"errors": {"queue": _QUEUE_FULL_MSG}}, status=400)
         _save_version(post, request.user)
         if request.htmx:
-            return HttpResponse(
-                status=204,
-                headers={
-                    "HX-Trigger": json.dumps({"postSaved": {"postId": str(post.id), "status": post.status}}),
-                    "X-Platform-Statuses": json.dumps(_platform_status_map(post)),
-                },
-            )
+            return _saved_response(request, post, action)
         return redirect("composer:compose_edit", workspace_id=workspace.id, post_id=post.id)
     elif action == "add_to_queue_priority":
         from django.db import transaction
@@ -1177,9 +1455,15 @@ def save_post(request, workspace_id, post_id=None):
         queues = _resolve_queues_for_post(queue_id, workspace, request.POST)
         if not queues:
             return JsonResponse({"errors": {"queue": "No active queue found for the selected channel."}}, status=400)
-        # Queueing assigns real per-platform slots below — drop any proposal.
-        post.proposed_publish_at = None
-        post.save()
+        if not has_siblings:
+            post.proposed_publish_at = None
+        elif (
+            post.platform_posts.exclude(social_account_id=scope)
+            .filter(status__in=("scheduled", "publishing"), scheduled_at=None)
+            .exists()
+        ):
+            return _shared_edit_rejection(request)
+        persist_post()
         _sync_platform_posts(request, post, workspace, initial_status="draft")
         try:
             # One transaction across every queue (see add_to_queue above).
@@ -1191,78 +1475,35 @@ def save_post(request, workspace_id, post_id=None):
             return JsonResponse({"errors": {"queue": _QUEUE_FULL_MSG}}, status=400)
         _save_version(post, request.user)
         if request.htmx:
-            return HttpResponse(
-                status=204,
-                headers={
-                    "HX-Trigger": json.dumps({"postSaved": {"postId": str(post.id), "status": post.status}}),
-                    "X-Platform-Statuses": json.dumps(_platform_status_map(post)),
-                },
-            )
+            return _saved_response(request, post, action)
         return redirect("composer:compose_edit", workspace_id=workspace.id, post_id=post.id)
-    elif action == "submit_for_approval":
-        # Save post first so it has a PK, then delegate to approval service
-        _capture_proposed_publish_at(post, post_id, workspace, form, clear_when_blank=False)
-        post.save()
-        # Sync platform posts before submitting
-        _sync_platform_posts(request, post, workspace, initial_status="draft")
-        _save_version(post, request.user)
-        from apps.approvals.services import submit_for_review
+    elif action in _REVIEW_ENTRY_STATES:
+        from apps.approvals.services import resubmit_post, submit_for_review
 
-        submit_for_review(post, request.user, workspace)
-        if request.htmx:
-            return HttpResponse(
-                status=204,
-                headers={
-                    "HX-Trigger": json.dumps({"postSaved": {"postId": str(post.id), "status": post.status}}),
-                    "X-Platform-Statuses": json.dumps(_platform_status_map(post)),
-                },
-            )
-        return redirect("composer:compose_edit", workspace_id=workspace.id, post_id=post.id)
-    elif action == "resubmit_for_approval":
-        # Resubmit after changes requested or rejection
-        _capture_proposed_publish_at(post, post_id, workspace, form, clear_when_blank=False)
-        post.save()
+        persist_post()
         _sync_platform_posts(request, post, workspace, initial_status="draft")
+        # Invalidate edited approvals independently of the initial submission. Only the service
+        # records the submission audit/reminder for its eligible rows. Explicit Resubmit has its own scope.
+        if action == "submit_for_approval" and changed_approved:
+            _revert_approved_to_review(post, only=changed_approved)
         _save_version(post, request.user)
-        from apps.approvals.services import resubmit_post
-
-        resubmit_post(post, request.user, workspace)
+        target = post.platform_posts.get(social_account_id=scope) if scope else post
+        submit = submit_for_review if action == "submit_for_approval" else resubmit_post
+        submit(target, request.user, workspace)
+        edit_url = reverse("composer:compose_edit", args=[workspace.pk, post.pk])
+        if scope:
+            edit_url += f"?account={scope}"
         if request.htmx:
-            return HttpResponse(
-                status=204,
-                headers={
-                    "HX-Trigger": json.dumps({"postSaved": {"postId": str(post.id), "status": post.status}}),
-                    "X-Platform-Statuses": json.dumps(_platform_status_map(post)),
-                },
-            )
-        return redirect("composer:compose_edit", workspace_id=workspace.id, post_id=post.id)
-    elif action == "save_draft":
-        # The Schedule Post panel doubles as the proposed-time picker for a
-        # draft; capture it (or clear it when blank) before the save below.
-        _capture_proposed_publish_at(post, post_id, workspace, form)
+            response = _saved_response(request, post, action)
+            # Both entry points change which review actions apply. Render the
+            # same scope again instead of leaving the pre-submission buttons active.
+            response["HX-Redirect"] = edit_url
+            return response
+        return redirect(edit_url)
     # Fall through (save_draft / unknown action): persist below; existing
     # children are left as-is, new children default to draft via initial_status.
 
-    post.save()
-
-    # Attach pending session media for new posts
-    if not post_id:
-        from apps.media_library.models import MediaAsset as _MediaAsset
-
-        session_key = f"pending_media_{workspace.id}"
-        pending_ids = request.session.get(session_key, [])
-        if pending_ids:
-            for idx, asset_id in enumerate(pending_ids):
-                try:
-                    asset = _MediaAsset.objects.get(id=asset_id, workspace=workspace)
-                    PostMedia.objects.get_or_create(
-                        post=post,
-                        media_asset=asset,
-                        defaults={"position": idx},
-                    )
-                except _MediaAsset.DoesNotExist:
-                    continue
-            del request.session[session_key]
+    persist_post()
 
     # Sync any new tags to the Tag model
     _sync_tags_to_model(workspace, post.tags)
@@ -1314,45 +1555,22 @@ def save_post(request, workspace_id, post_id=None):
             propagate_qs = propagate_qs.filter(id__in=scoped_ids)
         propagate_qs.update(scheduled_at=propagate_dt)
 
-    # Option A: editing an approved post's reviewable content sends it back for
-    # re-approval so edits can't publish un-reviewed. Run this BEFORE applying any
-    # publish target — otherwise a schedule/publish_now in the *same* save would
-    # push the just-edited (no-longer-approved) content straight to scheduled.
-    # Only ``approved`` children are reverted; anything else is a no-op.
-    content_changed = _orig_content is not None and _base_content_snapshot(post) != _orig_content
-    reverted_ids = {str(pp.id) for pp in _revert_approved_to_review(post)} if content_changed else set()
+    # An edit invalidating approval and a delivery are mutually exclusive at the pre-write gate.
+    if changed_approved:
+        _revert_approved_to_review(post, only=changed_approved)
+    elif pending_target:
+        _transition_post_children(post, pending_target, only=scoped_ids)
 
-    # Move existing children to the requested target state (no-op for save_draft —
-    # children that are already mid-workflow stay put). Children just reverted for
-    # re-review are excluded so a same-save publish action can't drag them back
-    # out of review.
-    if pending_target:
-        if reverted_ids:
-            candidates = scoped_ids if scoped_ids is not None else [pp.id for pp in post.platform_posts.all()]
-            target_only = [pid for pid in candidates if str(pid) not in reverted_ids]
-        else:
-            target_only = scoped_ids
-        _transition_post_children(post, pending_target, only=target_only)
+    if has_siblings and propagate_dt is not None:
+        _sync_parent_schedule(post)
 
     # Save version
     _save_version(post, request.user)
 
     # Return appropriate response
     if request.htmx:
-        return HttpResponse(
-            status=204,
-            headers={
-                "HX-Trigger": json.dumps(
-                    {
-                        "postSaved": {
-                            "postId": str(post.id),
-                            "status": post.status,
-                        }
-                    }
-                ),
-                "X-Platform-Statuses": json.dumps(_platform_status_map(post)),
-            },
-        )
+        response = _saved_response(request, post, action, text_edits=text_edits)
+        return _with_bound_media(response, request, post) if pending_assets else response
 
     return redirect("composer:compose_edit", workspace_id=workspace.id, post_id=post.id)
 
@@ -1504,9 +1722,25 @@ def transition_platform_post(request, workspace_id, post_id, platform_post_id):
     return JsonResponse({"ok": True, "status": pp.status, "platform_post_id": str(pp.id)})
 
 
+def _autosaved_response(request, post, receipt):
+    selected = _parse_selected_account_ids(request.POST.get("selected_accounts", ""))
+    edits = draft_text_edits(request.POST, selected)
+    if not draft_text_is_stored(post.platform_posts.all(), edits):
+        message = lookup(_ACCOUNT_DRAFT_HINT) if is_chinese(request) else _ACCOUNT_DRAFT_HINT
+    else:
+        pattern = lookup(_SAVED_AT) if is_chinese(request) else _SAVED_AT
+        message = pattern % {"time": timezone.now().strftime("%H:%M")}
+    return HttpResponse(
+        format_html('<span class="text-xs text-stone-600">{}</span>', message),
+        headers={"HX-Trigger": json.dumps({"autosaved": receipt})},
+    )
+
+
 @login_required
 @require_permission("create_posts")
 @require_POST
+@handle_pending_conflict
+@transaction.atomic
 def autosave(request, workspace_id, post_id=None):
     """Auto-save endpoint called every 30 seconds via HTMX.
 
@@ -1516,35 +1750,41 @@ def autosave(request, workspace_id, post_id=None):
     """
     workspace = _get_workspace(request, workspace_id)
 
+    scope = _get_account_scope(request)
+    if scope and any(
+        uuid.UUID(a) != uuid.UUID(scope) for a in _parse_selected_account_ids(request.POST.get("selected_accounts", ""))
+    ):
+        raise SuspiciousOperation("Selected account outside composer scope.")
+    # Reuse the ordinary owner/read-only checks on a bound auto-created draft.
+    if not post_id and (bound := request.POST.get("_autosave_post_id", "").strip()):
+        if not _is_valid_uuid(bound):
+            raise SuspiciousOperation("Malformed draft identity.")
+        post_id = bound
     is_new = False
     orig_content = None
     if post_id:
-        post = get_object_or_404(Post, id=post_id, workspace=workspace)
+        # A confirmed proposal travels with the timer as well as with Save Draft. Check the same
+        # locked parent as an explicit save before changing any shared text.
+        proposal = request.POST.get("time_intent") == "proposal"
+        post = get_object_or_404(Post.objects.select_for_update(), id=post_id, workspace=workspace)
         # Enforce edit permissions on existing posts
         membership = request.workspace_membership
         perms = membership.effective_permissions if membership else {}
         if post.author != request.user and not perms.get("edit_others_posts", False):
             raise PermissionDenied("You do not have permission to edit this post.")
+        if proposal and _proposal_is_locked(post):
+            return _locked_proposal_rejection(request)
         # A published post is read-only: silently stop saving rather than
         # overwriting live content every 30 seconds. This returns 200 with the
         # indicator markup on purpose — the response swaps into #autosave-status,
         # so a 4xx here would fire the global error toast on every tick.
         if _is_readonly_write(request, post):
             return HttpResponse('<span class="text-xs text-gray-400">Read-only — not saved</span>')
-        orig_content = _base_content_snapshot(post)
+        PendingMedia.check_bound_form(post, request.POST)
+        orig_content = reviewable_shared(post)
     else:
-        # Check if a previous autosave already created a draft for this session
-        # by looking for the post_id passed from the client
-        client_post_id = request.POST.get("_autosave_post_id", "").strip()
-        if client_post_id:
-            try:
-                post = Post.objects.get(id=client_post_id, workspace=workspace)
-            except Post.DoesNotExist:
-                post = Post(workspace=workspace, author=request.user)
-                is_new = True
-        else:
-            post = Post(workspace=workspace, author=request.user)
-            is_new = True
+        post = Post(workspace=workspace, author=request.user)
+        is_new = True
 
     # Snapshot before applying the form so an unchanged tick writes nothing.
     orig_snapshot = (
@@ -1564,52 +1804,51 @@ def autosave(request, workspace_id, post_id=None):
     # ``selected_accounts`` (see save_post_edit). Otherwise opening an editable
     # post, clearing the picker and waiting for the 30-second tick would silently
     # drop committed deliveries while the user touched nothing.
-    session_key = f"pending_media_{workspace.id}"
-    pending_ids = request.session.get(session_key, []) if is_new else []
+    pending = PendingMedia(request, workspace) if is_new else None
+    if pending is not None:
+        pending.check_form(request.POST)
+    pending_assets = pending.assets() if pending is not None else []
 
     same = (post.title, post.caption, post.first_comment, post.internal_notes, tuple(post.tags or []))
-    if is_new and not any(same) and not pending_ids:
+    if scope and not is_new and same != orig_snapshot and post.platform_posts.exclude(social_account_id=scope).exists():
+        message = "Open the full composer to change shared fields on a multi-account post."
+        return HttpResponse(lookup(message) if is_chinese(request) else message)
+    if is_new and not any(same) and not pending_assets:
         # Nothing typed yet: do not leave an empty draft behind on every visit.
         return HttpResponse('<span class="text-xs text-gray-400">Nothing to save yet</span>')
     if not is_new and same == orig_snapshot:
         # Content untouched (a picker-only tick): no write, so updated_at stays put.
-        return HttpResponse(
-            f'<span class="text-xs text-gray-400">Saved {timezone.now().strftime("%H:%M")}</span>',
-            headers={"HX-Trigger": json.dumps({"autosaved": {"postId": str(post.id), "isNew": False}})},
-        )
+        return _autosaved_response(request, post, {"postId": str(post.id), "isNew": False})
 
+    # A timer writes only shared fields, not the staged selection or any per-account inputs.
+    changed_approved = (
+        changed_approved_copies(post, orig_content, account_ids=[scope] if scope else None)
+        if orig_content is not None
+        else set()
+    )
     post.save()
 
-    # Attach pending session media when creating a new post
-    if is_new and pending_ids:
-        from apps.media_library.models import MediaAsset
-
-        for idx, asset_id in enumerate(pending_ids):
-            try:
-                asset = MediaAsset.objects.get(id=asset_id, workspace=workspace)
-                PostMedia.objects.get_or_create(
-                    post=post,
-                    media_asset=asset,
-                    defaults={"position": idx},
-                )
-            except MediaAsset.DoesNotExist:
-                continue
-        del request.session[session_key]
+    if pending is not None:
+        pending.bind(post, pending_assets)
 
     # Option A: an autosave that changed an approved post's content reverts it to
     # pending_review so edited content can't publish without a fresh review.
-    if orig_content is not None and _base_content_snapshot(post) != orig_content:
-        _revert_approved_to_review(post)
+    receipt = {"postId": str(post.id), "isNew": is_new}
+    if changed_approved:
+        reverted = _revert_approved_to_review(post, only=changed_approved)
+        if reverted:
+            receipt["reviewRequiredFor"] = [
+                str(pp.social_account_id) for pp in reverted if not scope or pp.social_account_id == uuid.UUID(scope)
+            ]
 
-    return HttpResponse(
-        f'<span class="text-xs text-gray-400">Saved {timezone.now().strftime("%H:%M")}</span>',
-        headers={"HX-Trigger": json.dumps({"autosaved": {"postId": str(post.id), "isNew": is_new}})},
-    )
+    response = _autosaved_response(request, post, receipt)
+    return _with_bound_media(response, request, post) if pending_assets else response
 
 
 @login_required
 @require_permission("create_posts")
 @require_POST
+@handle_pending_conflict
 def preview(request, workspace_id):
     """Live preview endpoint - renders platform-specific preview from form state.
 
@@ -1622,18 +1861,37 @@ def preview(request, workspace_id):
     first_comment = request.POST.get("first_comment", "")
     selected_ids = _parse_selected_account_ids(request.POST.get("selected_accounts", ""))
 
+    scope = _get_account_scope(request)
+    if scope:
+        request.composer_sidebar_account_id = scope
+
     # Build preview data per platform
     previews = []
     if selected_ids:
         accounts = SocialAccount.objects.filter(
             id__in=selected_ids,
             workspace=workspace,
-        ).order_by("platform")
+        ).order_by("platform", "account_name", "pk")
+        if scope:
+            accounts = accounts.filter(pk=scope)
+            identities = picker_identities(accounts, request, scoped=True)
+        else:
+            # Match the full connected picker even when the author selects just one twin.
+            # A scoped page above never fetches a sibling to decide how to label its account.
+            visible = (
+                SocialAccount.objects.for_workspace(workspace.pk)
+                .filter(connection_status=SocialAccount.ConnectionStatus.CONNECTED)
+                .only("id", "platform", "account_name", "account_handle", "account_platform_id")
+            )
+            identities = picker_identities(visible, request, scoped=False)
+            absent = [account for account in accounts if str(account.pk) not in identities]
+            identities.update(picker_identities(absent, request, scoped=True))
         for account in accounts:
-            override_title_key = f"override_title_{account.id}"
-            override_key = f"override_caption_{account.id}"
-            effective_title = request.POST.get(override_title_key, "") or title
-            effective_caption = request.POST.get(override_key, "") or caption
+            effective = {"title": title, "caption": caption, "first_comment": first_comment}
+            for field, value in submitted_text(request.POST, account, preview=True).items():
+                if value is not None:
+                    effective[field] = value
+            effective_caption = effective["caption"]
             char_limit = account.char_limit
             # Counted after escaping, so the badge matches what gets published.
             char_count = account.caption_wire_length(effective_caption)
@@ -1641,9 +1899,12 @@ def preview(request, workspace_id):
             previews.append(
                 {
                     "account": account,
-                    "title": effective_title,
+                    "identity": identities[str(account.pk)]["identity"],
+                    "title": effective["title"] if field_config["needs_title"] else "",
                     "caption": effective_caption,
-                    "first_comment": first_comment,
+                    "first_comment": effective["first_comment"]
+                    if effective["first_comment"] and account.supports_first_comment()
+                    else "",
                     "char_count": char_count,
                     "char_limit": char_limit,
                     "is_over_limit": char_count > char_limit,
@@ -1655,8 +1916,6 @@ def preview(request, workspace_id):
             )
 
     # Gather media for preview - check pending session media or post attachments
-    from apps.media_library.models import MediaAsset
-
     media_items = []
     post_id_str = request.POST.get("_autosave_post_id", "")
 
@@ -1675,19 +1934,11 @@ def preview(request, workspace_id):
         except Post.DoesNotExist:
             pass
 
-    if not media_items:
-        # Check session pending media
-        session_key = f"pending_media_{workspace.id}"
-        pending_ids = request.session.get(session_key, [])
-        if pending_ids:
-            for asset in MediaAsset.objects.filter(id__in=pending_ids, workspace=workspace):
-                media_items.append(
-                    {
-                        "url": asset.file.url if asset.file else "",
-                        "is_video": asset.is_video,
-                        "filename": asset.filename,
-                    }
-                )
+    else:
+        for asset in PendingMedia(request, workspace).assets():
+            media_items.append(
+                {"url": asset.file.url if asset.file else "", "is_video": asset.is_video, "filename": asset.filename}
+            )
 
     return render(
         request,
@@ -2116,6 +2367,7 @@ def unsplash_search(request, workspace_id):
 @require_permission("create_posts")
 @require_permission("upload_media")
 @require_POST
+@handle_pending_conflict
 def unsplash_import(request, workspace_id, post_id=None):
     """Download selected Unsplash photos server-side and attach them as media.
 
@@ -2148,6 +2400,8 @@ def unsplash_import(request, workspace_id, post_id=None):
     if post_id:
         post = get_object_or_404(Post, id=post_id, workspace=workspace)
         require_post_edit(request, post)
+    else:
+        PendingMedia(request, workspace).require_editor()
 
     auth_headers = {"Authorization": f"Client-ID {settings.UNSPLASH_ACCESS_KEY}"}
     new_assets = []
@@ -2427,6 +2681,7 @@ def attach_media(request, workspace_id, post_id):
 @login_required
 @require_permission("create_posts")
 @require_POST
+@handle_pending_conflict
 def attach_pending_media(request, workspace_id):
     """Attach a library media asset as pending (before post is saved)."""
     workspace = _get_workspace(request, workspace_id)
@@ -2435,19 +2690,16 @@ def attach_pending_media(request, workspace_id):
     if not media_asset_id:
         return JsonResponse({"error": "media_asset_id required"}, status=400)
 
-    from apps.media_library.models import MediaAsset
-
+    pending = PendingMedia(request, workspace)
+    pending.require_editor()
     asset = get_object_or_404(
         MediaAsset.objects.for_workspace_with_shared(workspace.id, workspace.organization_id),
         id=media_asset_id,
     )
 
-    session_key = f"pending_media_{workspace.id}"
-    pending = request.session.get(session_key, [])
-    asset_id_str = str(asset.id)
-    if asset_id_str not in pending:
-        pending.append(asset_id_str)
-        request.session[session_key] = pending
+    if str(asset.pk) in pending.items:
+        return HttpResponse(status=204)
+    pending.add([asset])
 
     response = render(
         request,
@@ -2461,24 +2713,31 @@ def attach_pending_media(request, workspace_id):
     return response
 
 
+def _with_bound_media(response, request, post):
+    # The same document stays open. Replace pending remove buttons with the
+    # saved relationship's own URL, including on the first timer receipt.
+    html = render_to_string(
+        "composer/partials/media_list.html",
+        {
+            "workspace": post.workspace,
+            "post": post,
+            "media_attachments": post.media_attachments.select_related("media_asset"),
+        },
+        request=request,
+    )
+    response.status_code = 200
+    response.write(format_html('<div id="media-list" hx-swap-oob="innerHTML">{}</div>', html))
+    return response
+
+
 def _attach_assets_for_composer(request, workspace, assets, post=None):
-    """Append uploads/imports after session picks, or leave them pending until first save."""
-    session_key = f"pending_media_{workspace.id}"
-    pending_ids = request.session.get(session_key, [])
     if post is None:
-        request.session[session_key] = [*pending_ids, *(str(asset.pk) for asset in assets)]
+        PendingMedia(request, workspace).add(assets, fresh=True)
         return []
 
+    # After binding, the post URL identifies the only attachment destination.
     with _media_edit(request, workspace, post.pk) as locked_post:
-        # Autosave can create the post while its picker still targets the session.
-        pending = []
-        if pending_ids:
-            by_id = {str(a.pk): a for a in MediaAsset.objects.filter(pk__in=pending_ids, workspace=workspace)}
-            pending = [by_id[pid] for pid in pending_ids if pid in by_id]
-        attachments = _append_post_media(locked_post, [*pending, *assets])
-        if pending_ids:
-            del request.session[session_key]
-        return attachments[len(pending) :]
+        return _append_post_media(locked_post, assets)
 
 
 class _UploadRejectedError(Exception):
@@ -2532,6 +2791,7 @@ def _store_composer_upload(request, workspace, uploaded_file, *, images_only=Fal
 @login_required
 @require_permission("create_posts")
 @require_POST
+@handle_pending_conflict
 def upload_media(request, workspace_id, post_id=None):
     """Upload a file directly from the composer and optionally attach to a post."""
     workspace = _get_workspace(request, workspace_id)
@@ -2546,6 +2806,8 @@ def upload_media(request, workspace_id, post_id=None):
     if post_id:
         post = get_object_or_404(Post, id=post_id, workspace=workspace)
         require_post_edit(request, post)
+    else:
+        PendingMedia(request, workspace).require_editor()
 
     try:
         asset = _store_composer_upload(request, workspace, uploaded_file)
@@ -2619,35 +2881,22 @@ def _asset_in_use(asset):
 @login_required
 @require_permission("create_posts")
 @require_POST
+@handle_pending_conflict
 def remove_pending_media(request, workspace_id, asset_id):
     """Remove a pending media asset (before post is saved)."""
     workspace = _get_workspace(request, workspace_id)
 
-    from apps.media_library.models import MediaAsset
     from apps.media_library.services import delete_asset
 
-    session_key = f"pending_media_{workspace.id}"
-    pending = request.session.get(session_key, [])
-    asset_id_str = str(asset_id)
-    was_pending = asset_id_str in pending
-    if was_pending:
-        pending.remove(asset_id_str)
-        request.session[session_key] = pending
-
-    # Delete the stored file only for this user's own fresh upload that nothing
-    # uses yet. The id comes from the request, and a library asset picked as
-    # pending (attach_pending_media) belongs to the library: deleting it by id
-    # let any contributor destroy a teammate's asset, along with its
-    # attachments on every draft, approved and published post.
-    asset = None
-    if was_pending:
+    pending = PendingMedia(request, workspace)
+    pending.check_form(request.POST)
+    pending_assets = [asset for asset in pending.assets() if asset.pk != asset_id]
+    if pending.remove(str(asset_id)):
         asset = MediaAsset.objects.filter(id=asset_id, workspace=workspace, uploaded_by=request.user).first()
-    if asset and not _asset_in_use(asset):
-        with contextlib.suppress(Exception):
-            delete_asset(asset)
+        if asset and not _asset_in_use(asset):
+            with contextlib.suppress(Exception):
+                delete_asset(asset)
 
-    # Return updated pending list
-    pending_assets = MediaAsset.objects.filter(id__in=pending, workspace=workspace)
     response = render(
         request,
         "composer/partials/media_list_pending.html",

@@ -65,19 +65,21 @@ def sidebar_context(request):
         if match and match.view_name == "social_accounts:detail":
             sidebar_active_channel_id = match.kwargs.get("account_id")
 
+        channels_qs = SocialAccount.objects.for_workspace(workspace.id)
+        composer_scope = getattr(request, "composer_sidebar_account_id", None)
+        if composer_scope:
+            channels_qs = channels_qs.filter(pk=composer_scope)
         channels = list(
-            SocialAccount.objects.for_workspace(workspace.id)
-            .annotate(
+            channels_qs.annotate(
                 queued_post_count=Count(
                     "platform_posts",
                     filter=Q(platform_posts__status=PlatformPost.Status.SCHEDULED),
                 )
-            )
-            .order_by("account_name", "id")
+            ).order_by("account_name", "id")
         )
         sidebar_channel_groups = _group_channels(channels, sidebar_active_channel_id)
 
-        if can_manage_channels:
+        if can_manage_channels and not composer_scope:
             # Suggestions are per integration, even when displayed channels
             # use the same network under different authorization modes.
             connected_platforms = {

@@ -1,0 +1,88 @@
+        editingAccount: '',
+        previewAccount: '', // Empty follows the editor; '*' shows the whole selection.
+        get visiblePreviewAccount() {
+            return this.previewAccount === '*' ? '' : (this.previewAccount || this.editingAccount);
+        },
+        savedAccountText: JSON.parse(document.getElementById('composer-account-overrides').textContent),
+        accountTextChanges: {},
+        textReadOnly: {{ post_is_readonly|yesno:"true,false" }},
+        canEditAccountText(id) {
+            return !this.textReadOnly && !!this.charLimits[id] && !this.charLimits[id].text_locked;
+        },
+        chooseTextAccount(id) {
+            this.editingAccount = this.selectedAccounts.includes(id) && this.canEditAccountText(id) ? id : '';
+        },
+        backToSharedText() {
+            this.editingAccount = '';
+            this.$nextTick(() => this.$refs?.overrideTarget?.focus());
+        },
+        accountText(id) {
+            return {...this.savedAccountText[id], ...this.accountTextChanges[id]};
+        },
+        effectiveText(id, field) {
+            const shared = field === 'first_comment' ? this.firstComment : this[field];
+            return this.accountText(id)[field] ?? shared;
+        },
+        get hasPendingAccountText() {
+            return Object.entries(this.accountTextChanges).some(([id, fields]) => Object.entries(fields)
+                .some(([field, value]) => value !== (this.savedAccountText[id]?.[field] ?? null)));
+        },
+        hasAccountText(id) {
+            return Object.values(this.accountText(id)).some(value => value != null);
+        },
+        editAccountText(field, value) {
+            const id = this.editingAccount;
+            if (!this.selectedAccounts.includes(id) || !this.canEditAccountText(id)) return;
+            this.accountTextChanges[id] = {...this.accountTextChanges[id], [field]: value};
+            this.showSaveToast = false;
+            this.debouncedPreviewUpdate();
+        },
+        restoreSharedText() {
+            for (const [field, value] of Object.entries(this.accountText(this.editingAccount))) {
+                if (value != null) this.editAccountText(field, null);
+            }
+            this.$nextTick(() => this.$refs?.overrideTarget?.focus());
+        },
+        acceptSavedAccountText(parameters, receipt) {
+            // The server compares the entire submitted set with storage. Old/partial receipts prove nothing.
+            if (receipt?.accountTextConfirmed !== true) return;
+            const read = key => typeof parameters?.get === 'function' ? parameters.get(key) : parameters?.[key];
+            const selected = read('selected_accounts');
+            if (typeof selected !== 'string') return;
+            const ids = new Set(selected.split(',').filter(Boolean));
+            for (const id of new Set([...Object.keys(this.savedAccountText), ...Object.keys(this.accountTextChanges)])) {
+                if (!this.canEditAccountText(id)) continue;
+                if (!ids.has(id)) {
+                    if (receipt.selectionConfirmed !== true) continue;
+                    delete this.savedAccountText[id];
+                    if (!this.selectedAccounts.includes(id)) delete this.accountTextChanges[id];
+                    continue;
+                }
+                const saved = {...this.savedAccountText[id]}, changes = {...this.accountTextChanges[id]};
+                for (const field of ['title', 'caption', 'first_comment']) {
+                    const key = field + '_' + id;
+                    const inherit = read('override_inherit_' + key) === '1';
+                    const value = inherit ? null : read('override_set_' + key);
+                    if (!inherit && typeof value !== 'string') continue;
+                    if (inherit) delete saved[field]; else saved[field] = value;
+                    // A newer keystroke while this request was in flight is still a draft.
+                    if (changes[field] === value) delete changes[field];
+                }
+                this.savedAccountText[id] = saved;
+                this.accountTextChanges[id] = changes;
+            }
+        },
+        get accountTextInputs() {
+            const inputs = [];
+            for (const id of this.selectedAccounts) {
+                const saved = this.savedAccountText[id] || {};
+                const changes = this.canEditAccountText(id) ? this.accountTextChanges[id] || {} : {};
+                for (const [field, value] of Object.entries({...saved, ...changes})) {
+                    const changed = Object.hasOwn(changes, field) && value !== (saved[field] ?? null);
+                    if (!changed && !Object.hasOwn(saved, field)) continue;
+                    const mode = !changed ? 'saved' : value === null ? 'inherit' : 'set';
+                    inputs.push({name: `override_${mode}_${field}_${id}`, value: mode === 'inherit' ? '1' : value});
+                }
+            }
+            return inputs;
+        },

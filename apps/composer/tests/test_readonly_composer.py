@@ -187,17 +187,18 @@ class ActionBarGatingTests(ReadonlyComposerTestsBase):
         self.assertFalse(resp.context["post_is_readonly"])
         self.assertIn(PUBLISH_BTN, resp.content.decode("utf-8"))
 
-    def test_scoped_view_names_the_live_sibling(self):
+    def test_scoped_view_warns_about_shared_fields_without_identifying_the_sibling(self):
         post = self._make_post(PlatformPost.Status.PUBLISHED, PlatformPost.Status.FAILED)
         resp = self._compose(post, account=self.secondary)
         self.assertFalse(resp.context["post_is_readonly"])
-        self.assertEqual([pp.social_account_id for pp in resp.context["live_siblings"]], [self.primary.id])
-        self.assertIn("Already published on", resp.content.decode("utf-8"))
+        self.assertTrue(resp.context["has_scoped_siblings"])
+        self.assertContains(resp, "Open the full composer to change shared fields")
+        self.assertNotContains(resp, "Already published on")
 
     def test_unscoped_view_has_no_live_sibling_notice(self):
         post = self._make_post(PlatformPost.Status.DRAFT, PlatformPost.Status.PUBLISHED)
         resp = self._compose(post)
-        self.assertEqual(list(resp.context["live_siblings"]), [])
+        self.assertFalse(resp.context["has_scoped_siblings"])
         self.assertNotIn("Already published on", resp.content.decode("utf-8"))
 
     def test_only_the_form_itself_opts_out_of_the_error_toast(self):
@@ -293,20 +294,24 @@ class ReadonlyWriteGuardTests(ReadonlyComposerTestsBase):
         post.refresh_from_db()
         self.assertEqual(post.caption, "rewritten caption")
 
-    def test_scoped_save_on_partially_published_post_still_works(self):
-        # The guard must not overreach: with the composer scoped to the failed
-        # channel there is still something to write.
+    def test_scoped_save_on_partially_published_post_still_works_without_rewriting_shared_fields(self):
         post = self._make_post(PlatformPost.Status.PUBLISHED, PlatformPost.Status.FAILED)
-        resp = self.client.post(
-            self._save_url(post),
-            data=self._payload(
-                selected_accounts=str(self.secondary.id),
-                account_scope=str(self.secondary.id),
-            ),
-        )
-        self.assertIn(resp.status_code, (200, 204, 302))
+        data = self._payload(selected_accounts=str(self.secondary.id), account_scope=str(self.secondary.id))
+        before = post.platform_posts.filter(social_account=self.primary).values().get()
+        resp = self.client.post(self._save_url(post), data=data)
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("scope", resp.json()["errors"])
         post.refresh_from_db()
-        self.assertEqual(post.caption, "rewritten caption")
+        self.assertEqual(post.caption, "original caption")
+        # A real edit to the visible failed channel still works; the other channel is unchanged.
+        data.update(title=post.title, caption=post.caption)
+        data[f"tiktok_privacy_level_{self.secondary.id}"] = "SELF_ONLY"
+        resp = self.client.post(self._save_url(post), data=data)
+        self.assertIn(resp.status_code, (200, 204, 302))
+        self.assertEqual(
+            post.platform_posts.get(social_account=self.secondary).platform_extra["privacy_level"], "SELF_ONLY"
+        )
+        self.assertEqual(post.platform_posts.filter(social_account=self.primary).values().get(), before)
 
     def test_scoped_save_on_published_child_is_rejected(self):
         post = self._make_post(PlatformPost.Status.PUBLISHED, PlatformPost.Status.FAILED)

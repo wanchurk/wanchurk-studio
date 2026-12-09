@@ -11,8 +11,10 @@ from datetime import timedelta
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import escape
 
 from apps.accounts.models import User
+from apps.approvals.models import ApprovalAction, PostComment
 from apps.composer.models import PlatformPost, Post, PostMedia
 from apps.media_library.models import MediaAsset
 from apps.members.models import OrgMembership, WorkspaceMembership
@@ -99,14 +101,62 @@ class AccountScopeTestsBase(TestCase):
     def _payload(self, **overrides):
         payload = {
             "action": "save_draft",
-            "title": "Test post",
-            "caption": "hello",
+            "title": self.post.title,
+            "caption": self.post.caption,
             "tags": "",
             "selected_accounts": str(self.tiktok.id),
             "account_scope": str(self.tiktok.id),
         }
         payload.update(overrides)
         return payload
+
+
+class ScopedFeedbackTests(AccountScopeTestsBase):
+    """Only explicitly attributed history belongs on a calendar account page."""
+
+    def setUp(self):
+        super().setUp()
+        WorkspaceMembership.objects.filter(user=self.user, workspace=self.workspace).update(
+            workspace_role="contributor"
+        )
+        self.post = Post.objects.create(workspace=self.workspace, author=self.user, caption="Opening hours")
+        self.row = PlatformPost.objects.create(post=self.post, social_account=self.tiktok, status="changes_requested")
+        self.url = reverse("composer:compose_edit", args=[self.workspace.pk, self.post.pk])
+        self.own = self.note(self.row, 'Keep "Save Draft" & the 9 am opening time.')
+        self.bundle = self.note(None, "The whole-post wording needs review.")
+        self.comment = PostComment.objects.create(post=self.post, author=self.user, body="Shared discussion only.")
+
+    def note(self, row, text):
+        return ApprovalAction.objects.create(
+            post=self.post, platform_post=row, user=self.user, action="changes_requested", comment=text
+        )
+
+    def check_page(self, account, visible, hidden):
+        for lang in ("en", "zh"):
+            with self.subTest(lang=lang, account=account):
+                self.client.cookies["ui_lang"] = lang
+                page = self.client.get(self.url, {"account": str(account.pk)} if account else {})
+                self.assertEqual(page.status_code, 200)
+                body = page.content.decode()
+                for text in visible:
+                    self.assertTrue(escape(text) in body, f"Missing reviewer text in {lang}: {text}")
+                for text in hidden:
+                    self.assertFalse(escape(text) in body, f"Unexpected text in {lang}: {text}")
+                if account:
+                    for action in ("approve", "request_changes", "reject", "add_comment"):
+                        url = reverse(f"approvals:{action}", args=[self.workspace.pk, self.post.pk])
+                        self.assertFalse(url in body, f"Whole-post action exposed: {action}")
+
+    def test_single_destination_preserves_own_feedback_not_unattributed_notes(self):
+        self.check_page(self.tiktok, [self.own.comment], [self.bundle.comment, self.comment.body])
+        self.check_page(self.youtube, [], [self.own.comment, self.bundle.comment, self.comment.body])
+
+    def test_two_accounts_and_full_post_keep_their_respective_histories(self):
+        sibling = PlatformPost.objects.create(post=self.post, social_account=self.youtube, status="changes_requested")
+        other = self.note(sibling, "Use the weekend hours for the other store.")
+        self.check_page(self.tiktok, [self.own.comment], [other.comment, self.bundle.comment, self.comment.body])
+        self.check_page(self.youtube, [other.comment], [self.own.comment, self.bundle.comment, self.comment.body])
+        self.check_page(None, [self.own.comment, other.comment, self.bundle.comment, self.comment.body], [])
 
 
 class ScopedSaveTests(AccountScopeTestsBase):
@@ -218,6 +268,131 @@ class ScopedSaveTests(AccountScopeTestsBase):
         self.yt_pp.refresh_from_db()
         self.assertEqual(self.yt_pp.status, PlatformPost.Status.PUBLISHED)
         self.assertIsNone(self.yt_pp.scheduled_at)
+
+
+class ScopedDraftWorkflowTests(AccountScopeTestsBase):
+    def setUp(self):
+        super().setUp()
+        self.workspace.approval_workflow_mode = "required_internal"
+        self.workspace.timezone = "UTC"
+        self.workspace.save(update_fields=["approval_workflow_mode", "timezone"])
+        self.membership = WorkspaceMembership.objects.get(workspace=self.workspace, user=self.user)
+        self.membership.workspace_role = "contributor"
+        self.membership.save(update_fields=["workspace_role"])
+        self.account = SocialAccount.objects.create(
+            workspace=self.workspace,
+            platform="facebook",
+            account_platform_id="author-store",
+            account_name="Author store",
+        )
+        self.when = (timezone.now() + timedelta(days=14)).replace(hour=16, minute=30, second=0, microsecond=0)
+        self.post = Post.objects.create(
+            workspace=self.workspace, author=self.user, caption="Hours", proposed_publish_at=self.when
+        )
+        self.row = PlatformPost.objects.create(post=self.post, social_account=self.account, status="draft")
+        self.url = reverse("composer:compose_edit", args=[self.workspace.pk, self.post.pk])
+        self.save_url = reverse("composer:save_post_edit", args=[self.workspace.pk, self.post.pk])
+        self.fields = {
+            "caption": self.post.caption,
+            "selected_accounts": str(self.account.pk),
+            "account_scope": str(self.account.pk),
+        }
+
+    def page(self, account):
+        response = self.client.get(self.url, {"account": str(account.pk)} if account else {})
+        self.assertEqual(response.status_code, 200)
+        return response.content.decode()
+
+    def save(self, fields, action, **extra):
+        return self.client.post(self.save_url, {**fields, "action": action, **extra}, HTTP_HX_REQUEST="true")
+
+    def add_sibling(self):
+        return PlatformPost.objects.create(post=self.post, social_account=self.youtube, status="draft")
+
+    def test_shared_proposal_links_to_full_editor_in_both_languages_and_persists_there(self):
+        sibling = self.add_sibling()
+        for lang, hint in (("en", "The proposed time is shared"), ("zh", "建议发布时间由所有账号共用")):
+            self.client.cookies["ui_lang"] = lang
+            scoped = self.page(self.account)
+            self.assertTrue(hint in scoped and f'href="{self.url}"' in scoped)
+            self.assertRegex(scoped, r"<time[^>]*>[^<]*16:30 UTC</time>")
+            self.assertFalse('id="publish-propose-time"' in scoped)
+            self.assertNotRegex(scoped, r'<input[^>]+name="scheduled_time"')
+        full = self.page(None)
+        self.assertRegex(full, r'<input[^>]+name="scheduled_time"[^>]+value="16:30"')
+        fields = {"caption": self.post.caption, "selected_accounts": f"{self.account.pk},{self.youtube.pk}"}
+        self.assertEqual(
+            self.save(fields, "save_draft", scheduled_date=self.when.date(), scheduled_time="09:00").status_code, 204
+        )
+        self.post.refresh_from_db()
+        self.assertEqual(self.post.proposed_publish_at, self.when.replace(hour=9, minute=0))
+        self.assertRegex(self.page(None), r'<input[^>]+name="scheduled_time"[^>]+value="09:00"')
+        self.assertIsNone(self.post.scheduled_at)
+        self.assertEqual(
+            list(self.post.platform_posts.order_by("pk").values_list("status", "scheduled_at")), [("draft", None)] * 2
+        )
+        self.assertTrue(self.post.platform_posts.filter(pk=sibling.pk).exists())
+
+    def test_previously_editable_proposal_cannot_be_silently_discarded_after_a_second_destination_is_added(self):
+        self.assertRegex(self.page(self.account), r'<input[^>]+name="scheduled_time"[^>]+value="16:30"')
+        sibling = self.add_sibling()  # Another editor adds a destination while this normal form is open.
+        old_sibling = PlatformPost.objects.filter(pk=sibling.pk).values().get()
+        response = self.save(self.fields, "save_draft", scheduled_date=self.when.date(), scheduled_time="09:00")
+        self.assertGreaterEqual(response.status_code, 400, "A discarded proposed time must not get a save receipt")
+        self.assertNotIn("HX-Trigger", response.headers)
+        self.assertIn("errors", response.json())
+        self.assertEqual(self.save(self.fields, "save_draft").status_code, 204)
+        self.post.refresh_from_db()
+        self.assertEqual(self.post.proposed_publish_at, self.when)
+        self.assertIsNone(self.post.scheduled_at)
+        self.assertEqual(PlatformPost.objects.filter(pk=sibling.pk).values().get(), old_sibling)
+
+    def test_direct_scheduler_keeps_the_single_account_schedule_controls_without_scheduling_on_get(self):
+        self.add_sibling()
+        self.workspace.approval_workflow_mode = "optional"
+        self.workspace.save(update_fields=["approval_workflow_mode"])
+        self.membership.workspace_role = "owner"
+        self.membership.save(update_fields=["workspace_role"])
+        page = self.page(self.account)
+        self.assertRegex(page, r'<button[^>]+data-mode="schedule"[^>]*>')
+        self.assertRegex(page, r'<input[^>]+name="scheduled_time"[^>]+value="16:30"')
+        response = self.save(self.fields, "save_draft", scheduled_date=self.when.date(), scheduled_time="16:30")
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(self.post.platform_posts.exclude(scheduled_at=None).exists())
+
+    def test_pending_account_hides_submit_without_hiding_the_other_drafts_workflow(self):
+        self.add_sibling()
+        self.row.status = "pending_review"
+        self.row.save(update_fields=["status"])
+        for lang in ("en", "zh"):
+            self.client.cookies["ui_lang"] = lang
+            self.assertFalse('value="submit_for_approval"' in self.page(self.account))
+            self.assertTrue('value="submit_for_approval"' in self.page(self.youtube))
+            self.assertTrue('value="submit_for_approval"' in self.page(None))
+
+    def test_two_open_draft_forms_submit_once_without_resetting_reminder_or_touching_sibling(self):
+        from apps.approvals.models import ApprovalReminder
+
+        sibling = self.add_sibling()
+        old_sibling = PlatformPost.objects.filter(pk=sibling.pk).values().get()
+        for _ in range(2):  # Two normal tabs opened when this account was still a draft.
+            self.assertTrue('value="submit_for_approval"' in self.page(self.account))
+        first = self.save(self.fields, "submit_for_approval")
+        self.assertEqual(first.status_code, 204)
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, "pending_review")
+        self.assertEqual(self.post.approval_actions.get().platform_post_id, self.row.pk)
+        reminder = ApprovalReminder.objects.get(post=self.post, stage="pending_review")
+        reminder.reminder_count, reminder.last_reminder_at, reminder.escalated = 2, timezone.now(), True
+        reminder.save()
+        remembered = ApprovalReminder.objects.filter(pk=reminder.pk).values().get()
+        second = self.save(self.fields, "submit_for_approval")
+        self.assertEqual(self.post.approval_actions.count(), 1, "The old submit button recorded another submission")
+        self.assertEqual(ApprovalReminder.objects.filter(pk=reminder.pk).values().get(), remembered)
+        self.assertEqual(PlatformPost.objects.filter(pk=sibling.pk).values().get(), old_sibling)
+        self.assertEqual(second.status_code, 409)
+        self.assertNotIn("HX-Trigger", second.headers)
+        self.assertEqual(first.headers.get("HX-Redirect"), f"{self.url}?account={self.account.pk}")
 
 
 class TikTokExtrasSyncTests(AccountScopeTestsBase):
@@ -474,8 +649,11 @@ class VideoOnlyPlatformTests(AccountScopeTestsBase):
 
     def test_both_video_platforms_are_named(self):
         both = f"{self.tiktok.id},{self.youtube.id}"
-
-        response = self.client.post(self.save_url, data=self._payload(action="publish_now", selected_accounts=both))
+        # Both destinations can be selected only in the full composer, not on
+        # the calendar's single-account form used by the other tests here.
+        payload = self._payload(action="publish_now", selected_accounts=both)
+        payload.pop("account_scope")
+        response = self.client.post(self.save_url, data=payload)
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("TikTok and YouTube can only publish videos", response.json()["errors"]["media"])

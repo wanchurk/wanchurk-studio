@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import views
+from .account_groups import manage_account_groups
 
 app_name = "composer"
 
@@ -21,6 +22,7 @@ urlpatterns = [
     path("ideas/groups/reorder/", views.idea_group_reorder, name="idea_group_reorder"),
     # Composer page
     path("compose/", views.compose, name="compose"),
+    path("compose/account-groups/", manage_account_groups, name="account_groups"),
     path("compose/<uuid:post_id>/", views.compose, name="compose_edit"),
     # Save actions
     path("compose/save/", views.save_post, name="save_post"),

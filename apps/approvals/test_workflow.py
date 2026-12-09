@@ -361,11 +361,11 @@ class ApprovedEditReReviewTests(ApprovalWorkflowBase):
         self.assertEqual(self.post.platform_posts.get().status, "approved")
 
     def test_scheduling_edited_approved_post_does_not_publish(self):
-        # Finding 1: a schedule action in the SAME save as a content edit must not
-        # push the edited (no-longer-approved) content straight to scheduled — it
-        # goes back for re-review instead.
+        # Refuse an edit that invalidates approval before writing either content or a schedule.
         from datetime import timedelta
 
+        original_post = Post.objects.values().get(pk=self.post.pk)
+        original_copy = self.post.platform_posts.values().get()
         when = timezone.now() + timedelta(days=1)
         resp = self.client.post(
             self.save_url,
@@ -376,8 +376,12 @@ class ApprovedEditReReviewTests(ApprovalWorkflowBase):
                 scheduled_time=when.strftime("%H:%M"),
             ),
         )
-        self.assertIn(resp.status_code, (200, 204, 302))
-        self.assertEqual(self.post.platform_posts.get().status, "pending_review")
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("approval", resp.json()["errors"])
+        self.assertEqual(Post.objects.values().get(pk=self.post.pk), original_post)
+        self.assertEqual(self.post.platform_posts.values().get(), original_copy)
+        self.assertFalse(self.post.versions.exists())
+        self.assertFalse(self.post.approval_actions.exists())
 
     def test_scheduling_unchanged_approved_post_still_schedules(self):
         # Happy path preserved: scheduling an approved post whose content is

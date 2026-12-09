@@ -29,6 +29,8 @@ def picker_identities(accounts, request, *, scoped):
             "reference": reference,
             "platform_label": platform,
             "identity": " · ".join(part for part in (platform, a.account_name, handle, reference) if part),
+            # A closed preview select can clip its tail; put the same distinguishing number first.
+            "preview_label": " · ".join(part for part in (reference, platform, a.account_name, handle) if part),
         }
     return result
 

@@ -1174,14 +1174,18 @@
         });
 
         document.addEventListener('DOMContentLoaded', function() {
+            if (typeof flatpickr !== 'function') return;
+            // Opt-in controls use the editor's language; other pages retain their picker defaults.
+            const pickerLocale = el => el.dataset.pickerLang === 'en' ? 'default'
+                : el.dataset.pickerLang === 'zh' ? Object.assign({}, flatpickr.l10ns.zh, {amPM: ['上午', '下午']}) : 'zh';
             document.querySelectorAll('.form-datetime[type="date"]').forEach(function(el) {
                 var fp = flatpickr(el, {
                     dateFormat: 'Y-m-d',
                     altInput: true,
-                    altFormat: 'Y年n月j日',
+                    altFormat: el.dataset.pickerLang === 'en' ? 'F j, Y' : 'Y年n月j日',
                     minDate: 'today',
                     disableMobile: true,
-                    locale: 'zh',
+                    locale: pickerLocale(el),
                 });
                 fp.altInput.placeholder = el.getAttribute('data-placeholder') || gettext('Select date…');
             });
@@ -1194,7 +1198,7 @@
                     altFormat: 'H:i',
                     time_24hr: false,
                     disableMobile: true,
-                    locale: 'zh',
+                    locale: pickerLocale(el),
                 });
                 fp.altInput.placeholder = el.getAttribute('data-placeholder') || gettext('Select time…');
             });

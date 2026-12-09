@@ -22,6 +22,21 @@ from apps.common.managers import WorkspaceScopedManager
 from apps.common.validators import validate_hex_color
 
 
+class ComposerAccountGroup(models.Model):
+    """A member's private shortcut to posting accounts within this workspace."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    membership = models.ForeignKey(
+        "members.WorkspaceMembership", on_delete=models.CASCADE, related_name="account_groups"
+    )
+    name = models.CharField(max_length=80)
+    accounts = models.ManyToManyField("social_accounts.SocialAccount", related_name="+")
+
+    class Meta:
+        ordering = ["name", "pk"]
+        constraints = [models.UniqueConstraint(fields=["membership", "name"], name="composer_member_group_name_uniq")]
+
+
 class ContentCategory(models.Model):
     """Content category for posts (e.g., Educational, Promotional, Behind the scenes).
 
