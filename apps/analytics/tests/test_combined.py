@@ -12,6 +12,19 @@ from apps.analytics.tests.test_views import _account, owner_client, workspace  #
 pytestmark = pytest.mark.django_db
 
 
+def _account_with_id(workspace, name, platform_id):
+    from apps.social_accounts.models import SocialAccount
+
+    return SocialAccount.objects.create(
+        workspace=workspace,
+        platform="instagram_login",
+        account_platform_id=platform_id,
+        account_name=name,
+        oauth_access_token="token",
+        connection_status=SocialAccount.ConnectionStatus.CONNECTED,
+    )
+
+
 def _snapshots(account, metric, values):
     today = timezone.now().date()
     for offset, value in enumerate(reversed(values)):
@@ -31,7 +44,7 @@ def _combined_url(workspace, accounts):
 
 def test_two_accounts_are_added_together(owner_client, workspace):
     first = _account(workspace, "instagram_login", "First")
-    second = _account(workspace, "instagram_login", "Second")
+    second = _account_with_id(workspace, "Second", "instagram_login-2")
     _snapshots(first, "follows", [1, 2, 3])
     _snapshots(second, "follows", [10, 20, 30])
 
@@ -55,7 +68,7 @@ def test_a_single_account_is_sent_to_its_own_page(owner_client, workspace):
 
 def test_an_unknown_identifier_cannot_widen_the_selection(owner_client, workspace):
     mine = _account(workspace, "instagram_login", "Mine")
-    other_workspace_account = _account(workspace, "instagram_login", "Mine")  # same workspace
+    other_workspace_account = _account_with_id(workspace, "Neighbour", "instagram_login-3")
     url = reverse("analytics:combined", kwargs={"workspace_id": workspace.id})
     response = owner_client.get(url, {"accounts": [str(mine.id), "11111111-1111-1111-1111-111111111111"]})
 
