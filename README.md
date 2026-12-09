@@ -8,33 +8,14 @@
 </p>
 
 <p align="center">
-  <a href="#english">English</a> · <a href="#中文">简体中文</a>
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
+  <a href="https://kjpuzi.com"><img src="https://img.shields.io/badge/partner-kjpuzi.com-ea580c?style=for-the-badge" alt="Partner: kjpuzi.com"></a>
 </p>
 
 ---
-
-<a id="中文"></a>
-
-## 中文简介
-
-wanchurk-studio 是自托管的多平台社媒运营系统，为跨境品牌、卖家与社媒代运营团队提供一个统一工作台：内容日历与排期、多平台发布、统一收件箱、数据分析。界面以简体中文交付。
-
-**核心原则**
-
-- **直连官方 API** —— 发布与数据读取都走各平台一方接口，不经过第三方聚合层，每次请求和失败原因都掌握在自己手里。
-- **全渠道集中管理** —— 支持 Facebook、Instagram、LinkedIn、TikTok、YouTube、Pinterest、Threads、Bluesky、Mastodon、Google Business Profile、DEV.to。
-- **团队与客户协作** —— 组织 → 工作区 → 成员三级权限；外部客户可用审批链接参与，无需注册账号。
-- **中文界面、可白标部署** —— 界面语言与品牌可替换，适合自有品牌与代运营交付。
-
-**技术栈**：Django + PostgreSQL + Tailwind CSS。一条 Docker 命令即可启动，可部署到 Railway、Render、Heroku，也可自建服务器。
-
-## 合作伙伴
-
-- **[跨境铺子 kjpuzi.com](https://kjpuzi.com)** —— 跨境电商选品、平台运营与出海工具，本项目的中文运营实践伙伴。
-
----
-
-<a id="english"></a>
 
 ## About wanchurk-studio
 
@@ -89,6 +70,10 @@ wanchurk-studio is a self-hosted multi-platform social media operations platform
 
 
 ## Partners
+
+<p>
+  <a href="https://kjpuzi.com"><img src="https://img.shields.io/badge/partner-kjpuzi.com-ea580c?style=for-the-badge" alt="Partner: kjpuzi.com"></a>
+</p>
 
 - **[kjpuzi.com](https://kjpuzi.com)** — cross-border commerce operations: product sourcing, marketplace operations and go-to-market tooling for sellers shipping out of China. The Chinese operations partner behind this project.
 
