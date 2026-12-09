@@ -830,6 +830,96 @@ span.flatpickr-weekday {
 }
 
 /* ═══════════════════════════════════════════════════════════════
+   SELECTION ROWS (account groups, Facebook publish mode, invert bars)
+   ───────────────────────────────────────────────────────────────
+   These controls sit inside the composer's account row. They are built
+   from the semantic tokens, never from literal hex, so the dark theme's
+   token re-pointing carries them without a second set of rules — the
+   first version used inline hex and stayed white-on-white under dark.
+   `font-family: inherit` matters: an inline font-size on a bare <button>
+   falls back to the UA default, which is the font clash these rows had.
+   ═══════════════════════════════════════════════════════════════ */
+
+.sel-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  width: 100%; margin-top: 6px; font-family: var(--font-body);
+}
+.sel-label {
+  font-size: 11px; font-weight: 600; color: var(--text-ghost);
+  font-family: var(--font-body);
+}
+.sel-chip {
+  display: inline-flex; align-items: center;
+  border: 1px solid var(--border); border-radius: 9999px; background: var(--surface-1);
+}
+.sel-chip-main {
+  padding: 3px 4px 3px 10px; font: inherit; font-size: 12px; font-weight: 600;
+  color: var(--text-secondary); background: none; border: 0; cursor: pointer;
+}
+.sel-chip-main[aria-pressed="true"] { color: var(--brand-700); }
+.sel-chip-del {
+  padding: 3px 8px 3px 2px; font: inherit; font-size: 12px;
+  color: var(--text-ghost); background: none; border: 0; cursor: pointer;
+}
+.sel-chip-del:hover { color: var(--error-700); }
+.sel-new {
+  display: inline-flex; align-items: center; gap: 4px;
+  border: 1px dashed var(--border-hover); border-radius: 9999px;
+  padding: 2px 4px 2px 8px; background: var(--surface-0);
+}
+.sel-new-plus { font-size: 12px; font-weight: 700; color: var(--primary); }
+.sel-new-input {
+  width: 15rem; border: 0; outline: none; background: transparent;
+  font: inherit; font-size: 12px; color: var(--text-primary);
+}
+.sel-new-input::placeholder { color: var(--text-ghost); }
+.sel-btn {
+  border: 0; border-radius: 9999px; padding: 3px 10px;
+  font: inherit; font-size: 12px; font-weight: 600;
+  color: #fff; background: var(--primary); cursor: pointer;
+}
+.sel-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.sel-seg {
+  display: inline-flex; overflow: hidden;
+  border: 1px solid var(--border); border-radius: 9999px; background: var(--surface-0);
+}
+.sel-seg button {
+  border: 0; padding: 4px 12px; font: inherit; font-size: 12px; font-weight: 600;
+  background: none; color: var(--text-secondary); cursor: pointer;
+}
+.sel-seg button + button { border-left: 1px solid var(--border); }
+.sel-seg button[aria-pressed="true"] { background: var(--primary); color: #fff; }
+.sel-hint { font-size: 12px; color: var(--text-tertiary); font-family: var(--font-body); }
+.sel-error { font-size: 12px; color: var(--error-700); font-family: var(--font-body); }
+
+/* ── Status controls and inline diff marks ───────────────────────
+   Approve / request changes / reject / hold and the diff marks were written
+   as literal pastels (#FEF2F2, #F5F3FF …). On the dark surface those read as
+   white pills floating over the page. These classes point at the status
+   tokens instead, so both themes are one definition. */
+
+.s-btn-approve, .s-btn-changes, .s-btn-reject, .s-btn-hold {
+  padding: 8px 16px; border-radius: 9999px; border: 1px solid transparent;
+  font: inherit; font-size: 0.8125rem; font-weight: 600; cursor: pointer;
+}
+.s-btn-approve { background: var(--success-500); color: #fff; }
+.s-btn-changes { background: var(--warning-soft); color: var(--warning-700); border-color: var(--border); }
+.s-btn-reject  { background: var(--error-soft);   color: var(--error-700);   border-color: var(--border); }
+.s-btn-hold    { background: var(--hold-soft);    color: var(--hold-700);    border-color: var(--border); }
+.s-btn-solid-hold    { background: var(--hold-500);    color: #fff; }
+.s-btn-solid-warning { background: var(--warning-500); color: #fff; }
+.s-btn-solid-error   { background: var(--error-500);   color: #fff; }
+.s-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.s-diff-add    { background: var(--success-soft); color: var(--success-700); border-radius: 4px; padding: 0 2px; }
+.s-diff-remove { background: var(--error-soft);   color: var(--error-700);   border-radius: 4px; padding: 0 2px; }
+.s-diff-add-swatch    { background: var(--success-soft); }
+.s-diff-remove-swatch { background: var(--error-soft); }
+.s-note-hold    { background: var(--hold-soft);  border: 1px solid var(--hold-700); border-radius: 8px; }
+.s-note-hold-text { color: var(--hold-700); }
+.s-note-review  { background: var(--brand-50);  border: 1px solid var(--brand-200); border-radius: 12px; }
+
+/* ═══════════════════════════════════════════════════════════════
    DARK THEME
    ───────────────────────────────────────────────────────────────
    Two layers, for the same reason the light theme has two:
@@ -891,6 +981,8 @@ html.dark {
   --success-700: #86EFAC;
   --error-700:   #FCA5A5;
   --info-700:    #93C5FD;
+  --hold-700:    #C4B5FD;
+  --hold-soft:   #1E1B33;
   --warning-soft: #2A1F0B;
   --success-soft: #12241A;
   --error-soft:   #2C1414;
@@ -1007,6 +1099,37 @@ html.dark .border-red-200 { border-color: #5A2626; }
 html.dark .border-green-200 { border-color: #1F4A32; }
 html.dark .border-blue-200 { border-color: #22405F; }
 html.dark .border-amber-200 { border-color: #5C4415; }
+
+/* ── Dark pass: mid-step status colours and focus rings ──────────
+   The first pass covered the 50/100 tints and the 700 text steps. The
+   templates also use the 500/600 steps as text (a red validation line, an
+   orange counter, a blue link) and those read at roughly 2:1 on #1B1817 —
+   legible to nobody. Focus rings had the mirror problem: a 100-step ring is
+   near-white, so every focused field glowed. */
+
+html.dark .text-red-500    { color: #F87171; }
+html.dark .text-red-600    { color: #FCA5A5; }
+html.dark .text-red-400    { color: #F87171; }
+html.dark .text-green-600  { color: #86EFAC; }
+html.dark .text-blue-500   { color: #93C5FD; }
+html.dark .text-blue-600   { color: #93C5FD; }
+html.dark .text-amber-500  { color: #FCD34D; }
+html.dark .text-amber-600  { color: #FCD34D; }
+html.dark .text-emerald-600 { color: #6EE7B7; }
+html.dark .text-sky-600    { color: #7DD3FC; }
+html.dark .text-indigo-600 { color: #A5B4FC; }
+html.dark .text-rose-600   { color: #FDA4AF; }
+
+html.dark .focus\:ring-orange-100:focus { --tw-ring-color: #4A2A12; }
+html.dark .focus\:ring-orange-200:focus { --tw-ring-color: #6E3914; }
+html.dark .focus\:border-orange-500:focus { border-color: var(--brand-500); }
+html.dark .focus\:border-orange-400:focus { border-color: var(--brand-400); }
+
+/* A white border on dark is a line of light; the neutral border is the
+   equivalent separator. */
+html.dark .border-white { border-color: #37322E; }
+html.dark .hover\:bg-white:hover { background-color: #262220; }
+html.dark .hover\:border-white:hover { border-color: #46403B; }
 
 /* ── Interaction washes ────────────────────────────────────────── */
 

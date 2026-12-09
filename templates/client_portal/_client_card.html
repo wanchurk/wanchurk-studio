@@ -61,14 +61,14 @@ already-approved posts get "Put on hold"; held posts show their state.
         <div class="px-5 py-4 border-t border-stone-100 flex flex-wrap items-center gap-2 bg-stone-50">
             {% if post.client_pending %}
             <button hx-post="{% url 'client_portal:approve' post_id=post.id %}" hx-swap="none"
-                    class="px-4 py-2 text-[0.8125rem] font-semibold rounded-full text-white transition-all hover:-translate-y-px" style="background:#22C55E;">{% trans "Approve" %}</button>
+                    class="s-btn-approve transition-all hover:-translate-y-px">{% trans "Approve" %}</button>
             <button @click="panel = panel === 'changes' ? null : 'changes'"
-                    class="px-4 py-2 text-[0.8125rem] font-semibold rounded-full" style="background:#FEFCE8;color:#A16207;border:1px solid rgba(234,179,8,0.25);">{% trans "Request changes" %}</button>
+                    class="s-btn-changes">{% trans "Request changes" %}</button>
             <button @click="panel = panel === 'reject' ? null : 'reject'"
-                    class="px-4 py-2 text-[0.8125rem] font-semibold rounded-full" style="background:#FEF2F2;color:#B91C1C;border:1px solid rgba(239,68,68,0.18);">{% trans "Reject" %}</button>
+                    class="s-btn-reject">{% trans "Reject" %}</button>
             {% elif post.client_on_hold %}
             <span class="text-[0.8125rem] text-stone-500 inline-flex items-center gap-1.5">
-                <svg class="w-[15px] h-[15px]" style="color:#7C3AED;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+                <svg class="w-[15px] h-[15px] s-note-hold-text" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
                 {% trans "On hold — the team has been notified." %}
             </span>
             {% elif post.client_approved %}
@@ -77,7 +77,7 @@ already-approved posts get "Put on hold"; held posts show their state.
                 {% trans "You approved this. Scheduled to publish" %}
             </span>
             <button @click="panel = panel === 'hold' ? null : 'hold'"
-                    class="px-4 py-2 text-[0.8125rem] font-semibold rounded-full inline-flex items-center gap-1.5" style="background:#F5F3FF;color:#6D28D9;border:1px solid rgba(124,58,237,0.2);">
+                    class="s-btn-hold inline-flex items-center gap-1.5">
                 <svg class="w-[13px] h-[13px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
                 {% trans "Put on hold" %}
             </button>
@@ -94,13 +94,13 @@ already-approved posts get "Put on hold"; held posts show their state.
             <div class="flex gap-2 mt-3">
                 <button x-show="panel === 'changes'" hx-post="{% url 'client_portal:request_changes' post_id=post.id %}" hx-include="#client-comment-{{ post.id }}" hx-swap="none"
                         :disabled="!comment.trim()" :class="!comment.trim() && 'opacity-50 cursor-not-allowed'"
-                        class="px-4 py-2 text-[0.8125rem] font-semibold rounded-full text-white" style="background:#EAB308;">{% trans "Submit feedback" %}</button>
+                        class="s-btn-solid-warning">{% trans "Submit feedback" %}</button>
                 <button x-show="panel === 'reject'" hx-post="{% url 'client_portal:reject' post_id=post.id %}" hx-include="#client-comment-{{ post.id }}" hx-swap="none"
                         :disabled="!comment.trim()" :class="!comment.trim() && 'opacity-50 cursor-not-allowed'"
-                        class="px-4 py-2 text-[0.8125rem] font-semibold rounded-full text-white" style="background:#EF4444;">{% trans "Reject post" %}</button>
+                        class="s-btn-solid-error">{% trans "Reject post" %}</button>
                 <button x-show="panel === 'hold'" hx-post="{% url 'client_portal:request_hold' post_id=post.id %}" hx-include="#client-comment-{{ post.id }}" hx-swap="none"
                         :disabled="!comment.trim()" :class="!comment.trim() && 'opacity-50 cursor-not-allowed'"
-                        class="px-4 py-2 text-[0.8125rem] font-semibold rounded-full text-white" style="background:#7C3AED;">{% trans "Request hold" %}</button>
+                        class="s-btn-solid-hold">{% trans "Request hold" %}</button>
                 <button @click="panel = null; comment = ''" class="px-4 py-2 text-[0.8125rem] font-medium rounded-full text-stone-500 hover:bg-stone-100">{% trans "Cancel" %}</button>
             </div>
         </div>

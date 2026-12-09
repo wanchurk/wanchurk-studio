@@ -354,28 +354,26 @@
                     {% include "components/_picker_controls.html" with group="composer-accounts" selected="selectedAccounts" apply="setAccounts" only %}
                     {% endif %}
                     {% if can_manage_account_groups %}
-                    <div data-account-groups style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;margin-top:6px;">
-                        <span style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#a8a29e;">{% trans "Groups" %}</span>
+                    <div data-account-groups class="sel-row">
+                        <span class="sel-label">{% trans "Groups" %}</span>
                         <template x-for="group in accountGroups" :key="group.id">
-                            <span style="display:inline-flex;align-items:center;font-size:12px;border:1px solid #e7e5e4;border-radius:9999px;background:#fafaf9;">
-                                <button type="button" style="padding:3px 4px 3px 10px;font-weight:600;color:#57534e;background:none;border:0;cursor:pointer;"
-                                        :style="group.account_ids.length && group.account_ids.every(id => selectedAccounts.includes(id)) ? 'color:#ea580c' : ''"
-                                        x-text="group.name" @click="toggleAccountGroup(group.account_ids)"></button>
-                                <button type="button" style="padding:3px 8px 3px 2px;color:#a8a29e;background:none;border:0;cursor:pointer;" :title="gettext('Delete group')"
+                            <span class="sel-chip">
+                                <button type="button" class="sel-chip-main" x-text="group.name"
+                                        :aria-pressed="group.account_ids.length && group.account_ids.every(id => selectedAccounts.includes(id)) ? 'true' : 'false'"
+                                        @click="toggleAccountGroup(group.account_ids)"></button>
+                                <button type="button" class="sel-chip-del" :title="gettext('Delete group')"
                                         @click="removeAccountGroup(group.id)">×</button>
                             </span>
                         </template>
-                        <span style="display:inline-flex;align-items:center;gap:4px;border:1px dashed #d6d3d1;border-radius:9999px;padding:2px 4px 2px 8px;background:#fff;">
-                            <span style="font-size:12px;color:#ea580c;font-weight:700;" aria-hidden="true">+</span>
-                            <input type="text" x-model="groupName" maxlength="80" :placeholder="gettext('Name this group from the selected accounts')"
-                                   style="width:15rem;border:0;outline:none;background:transparent;font-size:12px;color:#44403c;"
+                        <span class="sel-new">
+                            <span class="sel-new-plus" aria-hidden="true">+</span>
+                            <input type="text" class="sel-new-input" x-model="groupName" maxlength="80"
+                                   :placeholder="gettext('Name this group from the selected accounts')"
                                    @keydown.enter.prevent="createAccountGroup()">
-                            <button type="button" style="border:0;border-radius:9999px;padding:3px 10px;font-size:12px;font-weight:700;color:#fff;background:#ea580c;cursor:pointer;"
-                                    :style="(!groupName.trim() || !selectedAccounts.length || groupBusy) ? 'opacity:.4;cursor:not-allowed;' : ''"
-                                    :disabled="!groupName.trim() || !selectedAccounts.length || groupBusy"
+                            <button type="button" class="sel-btn" :disabled="!groupName.trim() || !selectedAccounts.length || groupBusy"
                                     @click="createAccountGroup()" x-text="gettext('Save group')"></button>
                         </span>
-                        <span x-show="groupError" x-cloak style="font-size:12px;color:#dc2626;" x-text="groupError"></span>
+                        <span x-show="groupError" x-cloak class="sel-error" x-text="groupError"></span>
                     </div>
                     {% endif %}
                     {% for account in social_accounts %}
@@ -404,20 +402,18 @@
                     <span class="text-xs text-stone-400">{% trans "No accounts connected" %}</span>
                     {% endfor %}
                     {% if social_accounts and not post_is_readonly %}
-                    <div data-fb-publish-row x-show="selectedAccounts.some(id => charLimits[id]?.platform === 'facebook')"
-                         style="align-items:center;gap:8px;width:100%;margin-top:2px;">
-                        <span style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#a8a29e;margin-right:8px;">{% trans "Facebook pages publish as" %}</span>
-                        <span role="group" aria-label="{% trans 'Facebook pages publish as' %}" style="display:inline-flex;overflow:hidden;border:1px solid #e7e5e4;border-radius:9999px;background:#fff;">
-                            <button type="button" data-fb-all="reel" aria-pressed="false"
-                                    style="border:0;padding:4px 12px;font-size:12px;font-weight:600;cursor:pointer;background:none;color:#57534e;"
-                                    :style="fbSelection() === 'reel' ? 'background:#ea580c;color:#fff;' : ''"
+                    <div data-fb-publish-row class="sel-row" x-show="selectedAccounts.some(id => charLimits[id]?.platform === 'facebook')">
+                        <span class="sel-label">{% trans "Facebook pages publish as" %}</span>
+                        <span role="group" aria-label="{% trans 'Facebook pages publish as' %}" class="sel-seg">
+                            <button type="button" data-fb-all="reel"
+                                    :aria-pressed="fbSelection() === 'reel' ? 'true' : 'false'"
                                     @click="setAllFbPostType('reel')">{% trans "Reel" %}</button>
-                            <button type="button" data-fb-all="video" aria-pressed="false"
-                                    style="border:0;border-left:1px solid #e7e5e4;padding:4px 12px;font-size:12px;font-weight:600;cursor:pointer;background:none;color:#57534e;"
-                                    :style="fbSelection() === 'video' ? 'background:#ea580c;color:#fff;' : ''"
+                            <button type="button" data-fb-all="video"
+                                    :aria-pressed="fbSelection() === 'video' ? 'true' : 'false'"
                                     @click="setAllFbPostType('video')">{% trans "Video post" %}</button>
                         </span>
-                        <span x-show="fbSelection() === 'mixed'" x-cloak style="font-size:12px;color:#a8a29e;margin-left:8px;" x-text="gettext('Mixed — choosing one applies to every selected Page')"></span>
+                        <span x-show="fbSelection() === 'mixed'" x-cloak class="sel-hint"
+                              x-text="gettext('Mixed — choosing one applies to every selected Page')"></span>
                     </div>
                     {% endif %}
                 </div>
@@ -1669,20 +1665,20 @@
                 <span class="text-sm font-medium text-teal-700">{% trans "Approved - saving changes sends it back for re-approval" %}</span>
             </div>
             {% elif post.status == 'on_hold' %}
-            <div class="flex items-center gap-2 px-3 py-2 rounded-lg mb-3" style="background:#F5F3FF;border:1px solid #DDD6FE;">
-                <svg class="w-4 h-4 flex-shrink-0" style="color:#7C3AED;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
-                <span class="text-sm font-medium" style="color:#6D28D9;">On hold - a client paused this; resume it from the approvals queue</span>
+            <div class="s-note-hold flex items-center gap-2 px-3 py-2 mb-3">
+                <svg class="w-4 h-4 flex-shrink-0 s-note-hold-text" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+                <span class="text-sm font-medium s-note-hold-text">On hold - a client paused this; resume it from the approvals queue</span>
             </div>
             {% endif %}
 
             <!-- Reviewer feedback to address (latest changes-requested / rejected comment) -->
             {% if show_resubmit_button and latest_feedback %}
-            <div class="flex gap-3 p-4 rounded-xl mb-3" style="background:#FFF7ED;border:1px solid #FED7AA;">
+            <div class="s-note-review flex gap-3 p-4 mb-3">
                 <span class="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0" style="background: var(--primary);">{{ latest_feedback.user.display_name|default:"?"|make_list|first|upper }}</span>
                 <div class="min-w-0">
                     <div class="flex items-center gap-2 flex-wrap">
                         <span class="text-[0.8125rem] font-semibold text-stone-800">{{ latest_feedback.user.display_name|default:"Reviewer" }}</span>
-                        <span class="text-[0.6875rem] font-semibold px-2 py-0.5 rounded-full" style="background:#FFEDD5;color:#C2410C;">{% if latest_feedback.action == 'rejected' %}rejected{% else %}requested changes{% endif %}</span>
+                        <span class="text-[0.6875rem] font-semibold px-2 py-0.5 rounded-full bg-orange-100 text-orange-700">{% if latest_feedback.action == 'rejected' %}rejected{% else %}requested changes{% endif %}</span>
                         <span class="text-[0.6875rem] text-stone-400">{{ latest_feedback.created_at|timesince }} ago</span>
                     </div>
                     <p class="text-[0.875rem] text-stone-700 mt-1 leading-relaxed">{{ latest_feedback.comment }}</p>
