@@ -1194,6 +1194,7 @@ class TestDisconnectConfirmation:
         assert "Historical data will be preserved" not in text
         assert "仅从 wanchurk-studio 移除该账号" not in text
 
+    @override_settings(UI_LANGUAGE="en")
     def test_facebook_says_the_grant_is_kept(self, authenticated_client, workspace):
         text = self._card_text(authenticated_client, workspace, "facebook")
 
@@ -1212,12 +1213,21 @@ class TestDisconnectConfirmation:
         assert "撤销 wanchurk-studio 对该账号的访问授权" not in text
         assert "This removes the account" not in text
 
+    @override_settings(UI_LANGUAGE="en")
     def test_a_platform_without_revocation_does_not_claim_it(self, authenticated_client, workspace):
         text = self._card_text(authenticated_client, workspace, "pinterest")
 
         assert "remove wanchurk-studio in your Pinterest settings" in text
         assert "deleted from wanchurk-studio" in text
         assert "revokes wanchurk-studio's access" not in text
+
+    @override_settings(UI_LANGUAGE="zh-hans")
+    def test_a_platform_without_revocation_does_not_claim_it_in_chinese(self, authenticated_client, workspace):
+        text = self._card_text(authenticated_client, workspace, "pinterest")
+
+        assert "仅从 wanchurk-studio 移除该账号" in text
+        assert "会从 wanchurk-studio 删除" in text
+        assert "撤销 wanchurk-studio 对该账号的访问授权" not in text
 
 
 @pytest.mark.django_db
