@@ -41,5 +41,8 @@ class FacebookPublishToggleTests(TestCase):
         # The choice travels in one hidden field per account; a named <select>
         # inside the panel would submit it twice.
         html = self.page_html()
-        self.assertNotIn('name="facebook_post_type_', html)
-        self.assertNotIn(":name=\"'facebook_post_type_' + accId\"", html)
+        # One hidden field per Page carries the choice; the panel select is a view
+        # of the same state and must not submit a second value.
+        self.assertEqual(html.count("'facebook_post_type_' + accId"), 1)
+        self.assertNotIn("<select :name=", html)
+        self.assertNotIn("<select name=\"facebook_post_type_", html)
