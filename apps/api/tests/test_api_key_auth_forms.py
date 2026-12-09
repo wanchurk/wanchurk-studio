@@ -39,11 +39,12 @@ def organization(db):
 
 @pytest.fixture
 def workspace(db, organization, user):
-    from apps.members.models import WorkspaceMembership
+    from apps.members.models import OrgMembership, WorkspaceMembership
     from apps.workspaces.models import Workspace
 
+    OrgMembership.objects.create(user=user, organization=organization, org_role=OrgMembership.OrgRole.OWNER)
     ws = Workspace.objects.create(name="Key Forms WS", organization=organization)
-    WorkspaceMembership.objects.create(user=user, workspace=ws, workspace_role="manager")
+    WorkspaceMembership.objects.create(user=user, workspace=ws, workspace_role=WorkspaceMembership.WorkspaceRole.OWNER)
     return ws
 
 
@@ -53,9 +54,10 @@ def social_account(db, workspace):
 
     return SocialAccount.objects.create(
         workspace=workspace,
-        platform="facebook",
-        platform_account_id="fb-key-forms",
+        platform="linkedin_personal",
+        account_platform_id="li-key-forms",
         account_name="Key Forms Page",
+        connection_status="connected",
     )
 
 
