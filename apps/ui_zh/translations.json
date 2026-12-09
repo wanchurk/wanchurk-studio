@@ -1415,5 +1415,7 @@
   "Account group not found.": "找不到该账号分组。",
   "Enter a group name of 1 to 80 characters.": "分组名需为 1 到 80 个字符。",
   "You already have a group with that name.": "你已有一个同名分组。",
-  "Select connected accounts from this workspace only.": "只能选择本工作区已连接的账号。"
+  "Select connected accounts from this workspace only.": "只能选择本工作区已连接的账号。",
+  "Reel": "Reel（短视频）",
+  "Video post": "视频帖子"
 }

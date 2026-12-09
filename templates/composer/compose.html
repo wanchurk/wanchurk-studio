@@ -334,6 +334,12 @@
               data-no-error-toast
               class="flex flex-col flex-1 min-h-0">
             <input type="hidden" name="selected_accounts" :value="selectedAccounts.join(',')">
+            <template x-for="accId in selectedAccounts.filter(id => charLimits[id]?.platform === 'facebook')" :key="'fb-type-' + accId">
+                <span>
+                    <input type="hidden" :name="'facebook_panel_' + accId" value="1">
+                    <input type="hidden" :name="'facebook_post_type_' + accId" :value="fbPostType(accId)">
+                </span>
+            </template>
             {% if account_scope %}
             <!-- Composer opened scoped to one account (?account=) — save endpoints
                  must not delete/transition platform posts outside this scope. -->
@@ -391,6 +397,18 @@
                         </div>
                         <span class="text-sm font-medium text-stone-700 truncate">{{ account.account_name|default:account.account_handle }}{% if account.platform == "youtube" %} <small>YouTube</small>{% endif %}</span>
                     </button>
+                        {% if account.platform == "facebook" %}
+                        <span class="ml-1 inline-flex overflow-hidden rounded-full border border-stone-200 text-[11px]" role="group">
+                            <button type="button" class="px-2 py-0.5 font-medium" data-fb-toggle="{{ account.id }}" data-fb-type="reel"
+                                    :class="fbPostType('{{ account.id }}') === 'reel' ? 'bg-orange-500 text-white' : 'bg-white text-stone-500 hover:text-stone-700'"
+                                    :aria-pressed="fbPostType('{{ account.id }}') === 'reel'"
+                                    @click="setFbPostType('{{ account.id }}', 'reel')">{% trans "Reel" %}</button>
+                            <button type="button" class="px-2 py-0.5 font-medium border-l border-stone-200" data-fb-toggle="{{ account.id }}" data-fb-type="video"
+                                    :class="fbPostType('{{ account.id }}') === 'video' ? 'bg-orange-500 text-white' : 'bg-white text-stone-500 hover:text-stone-700'"
+                                    :aria-pressed="fbPostType('{{ account.id }}') === 'video'"
+                                    @click="setFbPostType('{{ account.id }}', 'video')">{% trans "Video post" %}</button>
+                        </span>
+                        {% endif %}
                     {% empty %}
                     <span class="text-xs text-stone-400">{% trans "No accounts connected" %}</span>
                     {% endfor %}
@@ -608,7 +626,7 @@
                 <!-- Facebook video destination (regular Page video by default) -->
                 <template x-for="accId in selectedAccounts" :key="'facebook-video-settings-' + accId">
                     <div x-show="charLimits[accId]?.platform === 'facebook' && hasSingleVideoAttached"
-                         x-data="{ facebookPostType: platformExtras[accId]?.post_type || 'video' }"
+                         x-data="{ get facebookPostType() { return fbPostType(accId) }, set facebookPostType(value) { setFbPostType(accId, value) } }"
                          class="border border-stone-200 rounded-xl bg-white p-4 space-y-3">
                         {% comment %}
                         Marks the panel as present in the submit even when no video is
@@ -625,8 +643,7 @@
                         </div>
                         <div>
                             <label class="block text-[11px] font-semibold text-stone-400 uppercase tracking-wider mb-1">{% trans "Publish as" %}</label>
-                            <select :name="'facebook_post_type_' + accId"
-                                    x-model="facebookPostType"
+                            <select x-model="facebookPostType" @change="setFbPostType(accId, facebookPostType)"
                                     :disabled="charLimits[accId]?.platform !== 'facebook' || !hasSingleVideoAttached"
                                     class="w-full text-sm px-3 py-2 rounded-lg border border-stone-200 bg-white outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-100 transition-all">
                                 <option value="video">{% trans "Regular Page video" %}</option>
@@ -2123,6 +2140,7 @@ function composerApp() {
         overrides: {},
         advancedOpen: {},
         platformExtras: JSON.parse(document.getElementById('composer-platform-extras').textContent) || {},
+        fbPostTypes: {},
         showMediaPicker: false,
         showThumbnailPicker: false,
         thumbnailPickerAccId: null,
@@ -2339,6 +2357,15 @@ function composerApp() {
             this.setAccounts(next);
         },
 
+        fbPostType(id) {
+            return this.fbPostTypes[id] || this.platformExtras[id]?.post_type || 'video';
+        },
+        setFbPostType(id, value) {
+            if (!['video', 'reel'].includes(value) || this.charLimits[id]?.platform !== 'facebook') return;
+            this.fbPostTypes = {...this.fbPostTypes, [id]: value};
+            this.platformExtras[id] = {...(this.platformExtras[id] || {}), post_type: value};
+            this.triggerPreviewUpdate();
+        },
         toggleAccountGroup(ids) {
             const wanted = (ids || []).filter(id => this.charLimits[id] !== undefined);
             if (!wanted.length) return;
