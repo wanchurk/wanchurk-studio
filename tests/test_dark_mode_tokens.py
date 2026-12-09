@@ -16,6 +16,13 @@ REPO = Path(__file__).resolve().parents[1]
 STYLES = (REPO / "theme/static_src/src/styles.css").read_text(encoding="utf-8")
 
 
+def block(selector: str) -> str:
+    """The declarations of one rule, whatever spacing the author aligned."""
+    match = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", STYLES)
+    assert match, f"{selector} is missing"
+    return match.group(1)
+
+
 def _hex_styles(path: str) -> list[str]:
     text = (REPO / path).read_text(encoding="utf-8")
     # A var() with a hex fallback still follows the theme; a bare hex does not.
@@ -43,22 +50,21 @@ def test_no_bare_hex_colours_left_in_these_views(template):
     [".sel-row", ".sel-chip", ".sel-new", ".sel-btn", ".sel-seg", ".sel-label", ".sel-hint", ".sel-error"],
 )
 def test_selection_classes_read_semantic_tokens(selector):
-    block = STYLES.split(selector + " {", 1)[1].split("}", 1)[0]
-    assert "var(--" in block
+    assert "var(--" in block(selector)
 
 
 def test_selection_rows_inherit_the_page_font():
     # A bare <button>/<input> with an inline font-size falls back to the UA font.
     for selector in (".sel-row", ".sel-label", ".sel-chip-main", ".sel-btn", ".sel-new-input"):
-        block = STYLES.split(selector + " {", 1)[1].split("}", 1)[0]
-        assert "font: inherit" in block or "var(--font-body)" in block
+        declarations = block(selector)
+        assert "font: inherit" in declarations or "var(--font-body)" in declarations
 
 
 def test_status_controls_use_status_tokens_not_pastels():
     for selector in (".s-btn-changes", ".s-btn-reject", ".s-btn-hold", ".s-diff-add", ".s-diff-remove"):
-        block = STYLES.split(selector + " {", 1)[1].split("}", 1)[0]
-        assert "var(--" in block
-        assert not re.search(r"#[0-9a-fA-F]{6}", block)
+        declarations = block(selector)
+        assert "var(--" in declarations
+        assert not re.search(r"#[0-9a-fA-F]{6}", declarations)
 
 
 def test_dark_theme_re_points_the_hold_tokens():
