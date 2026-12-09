@@ -32,7 +32,7 @@ def test_the_search_narrows_pills_by_name_handle_and_platform():
     html = _read("templates/composer/compose.html")
     # Each pill declares the haystack it matches on, so a Page is findable by
     # its name, its handle or the platform label.
-    pills = re.findall(r'class="acct-pill"[^>]*x-show="matchesAccountQuery\(\'([^\']*)\'\)"', html, re.S)
+    pills = re.findall(r'class="acct-pill".*?x-show="matchesAccountQuery\((.*?)\)"', html, re.S)
     assert pills, "no pill carries the filter"
     haystack = pills[0]
     assert "{{ account.account_name" in haystack
@@ -75,6 +75,6 @@ def test_the_disconnect_endpoint_is_reachable_from_the_detail_page():
 def test_both_surfaces_post_to_the_same_endpoint():
     card = _read("templates/social_accounts/partials/_account_card.html")
     detail = _read("templates/social_accounts/account_detail.html")
-    url = r"\{% url 'social_accounts:disconnect' workspace_id=workspace_id account_id=account.id %\}"
+    url = "{% url 'social_accounts:disconnect' workspace_id=workspace_id account_id=account.id %}"
     assert url in card
     assert url in detail
