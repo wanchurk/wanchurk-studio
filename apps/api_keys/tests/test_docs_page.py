@@ -1,0 +1,81 @@
+"""The in-app API reference renders, is reachable, and carries runnable commands.
+
+Developers wiring this API into Bubble or an agent are often not the people
+allowed to issue keys, so the page itself must not sit behind that permission.
+"""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+from django.urls import reverse
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def member_client(client, django_user_model, organization):
+    """A plain org member with no manage_api_keys grant."""
+    from apps.members.models import OrgMembership
+
+    user = django_user_model.objects.create_user(
+        email="docs-reader@example.com", password="testpass123", name="Docs Reader"
+    )
+    OrgMembership.objects.create(user=user, organization=organization, org_role=OrgMembership.OrgRole.MEMBER)
+    client.force_login(user)
+    return client
+
+
+def test_the_page_renders_for_a_member_without_key_permissions(member_client):
+    response = member_client.get(reverse("api_keys:docs"))
+    assert response.status_code == 200, response.content
+    body = response.content.decode()
+    assert "API" in body
+
+
+def test_anonymous_visitors_are_sent_to_login(client):
+    response = client.get(reverse("api_keys:docs"))
+    assert response.status_code == 302
+    assert "/login" in response["Location"] or "/accounts/login" in response["Location"]
+
+
+def test_the_page_lists_every_endpoint_in_the_catalog(member_client):
+    from apps.api.docs_catalog import GROUPS
+
+    body = member_client.get(reverse("api_keys:docs")).content.decode()
+    for group in GROUPS:
+        for endpoint in group.endpoints:
+            assert endpoint.path in body, endpoint.path
+
+
+def test_every_group_carries_a_runnable_command(member_client):
+    from apps.api.docs_catalog import GROUPS
+
+    body = member_client.get(reverse("api_keys:docs")).content.decode()
+    # Every example must start with a real command and carry the auth header or
+    # a documented placeholder — a doc that says "call /posts" is not a doc.
+    for group in GROUPS:
+        for endpoint in group.endpoints:
+            assert endpoint.example, endpoint.path
+            assert endpoint.example.startswith(("curl", "claude ")), endpoint.path
+    assert body.lower().count("curl") >= sum(len(g.endpoints) for g in GROUPS)
+
+
+def test_the_commands_use_this_deployment_host(member_client):
+    body = member_client.get(reverse("api_keys:docs")).content.decode()
+    assert "http://testserver/api/v1" in body
+    assert "{base}" not in body.split("<pre", 1)[-1].split("</pre>", 1)[0]
+
+
+def test_the_query_parameter_and_header_forms_are_both_documented(member_client):
+    body = member_client.get(reverse("api_keys:docs")).content.decode()
+    assert "Authorization: Bearer $API_KEY" in body
+    assert "?api_key=" in body
+
+
+def test_the_mcp_curl_is_a_single_line_command(member_client):
+    body = member_client.get(reverse("api_keys:docs")).content.decode()
+    mcp = re.search(r"curl -sS -X POST[^<]*tools/list", body, re.S)
+    assert mcp, "the MCP example is missing"
+    assert "http://testserver/api/v1/mcp" in mcp.group(0)

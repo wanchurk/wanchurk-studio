@@ -80,6 +80,39 @@ def _require_manage_api_keys(view_func):
 
 
 # ---------------------------------------------------------------------------
+# API documentation
+# ---------------------------------------------------------------------------
+
+
+@login_required
+def api_docs(request):
+    """Render the Agent API reference.
+
+    Deliberately not behind ``manage_api_keys``: the people who wire an
+    integration to Bubble or an agent often cannot issue keys themselves, and
+    the page contains no secret. The commands are built from the request's own
+    host so they can be copied straight into a shell against this deployment.
+    """
+    from apps.api.docs_catalog import GROUPS, MCP_TOOLS, PERMISSIONS, RATE_LIMITS
+
+    base = request.build_absolute_uri("/api/v1")
+    return render(
+        request,
+        "api_keys/docs.html",
+        {
+            "settings_active": "api_docs",
+            "groups": GROUPS,
+            "rate_limits": RATE_LIMITS,
+            "permissions": PERMISSIONS,
+            "mcp_tools": MCP_TOOLS,
+            "api_base": base,
+            "mcp_url": request.build_absolute_uri("/api/v1/mcp"),
+            "example_key": "sk_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_1a2b3c4d",
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
 # List
 # ---------------------------------------------------------------------------
 

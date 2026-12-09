@@ -1,0 +1,178 @@
+{% extends "layouts/settings.html" %}
+{% load i18n %}
+{% block title %}{% trans "API Documentation" %} - {{ brand_name }}{% endblock %}
+{% block content %}
+<div x-data="apiDocs()" class="max-w-4xl">
+
+    <div class="flex items-start justify-between gap-6 mb-6">
+        <div>
+            <h2 class="text-xl font-semibold" style="color: var(--text-primary);">{% trans "API Documentation" %}</h2>
+            <p class="text-sm mt-1" style="color: var(--text-tertiary);">
+                {% if ui_is_zh %}把这页的命令整段复制到终端即可运行。密钥在{% else %}Copy any command below into a shell as-is. Issue a key under{% endif %}
+                <a href="{% url 'api_keys:list' %}" class="underline" style="color: var(--brand-700);">{% trans "API Keys" %}</a>
+                {% if ui_is_zh %}页面签发。{% else %}first.{% endif %}
+            </p>
+        </div>
+        <button type="button" @click="copy('{{ api_base }}', $event.currentTarget)"
+                class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-full border"
+                style="color: var(--text-secondary); border-color: var(--border); background: var(--surface-1);">
+            <span x-text="copied === '{{ api_base }}' ? ({{ ui_is_zh|yesno:"'已复制','Copied'"|safe }}) : ({{ ui_is_zh|yesno:"'复制根地址','Copy base URL'"|safe }})"></span>
+        </button>
+    </div>
+
+    <!-- Authentication -->
+    <section class="mb-6 rounded-xl border p-5" style="background: var(--surface-0); border-color: var(--border);">
+        <h3 class="text-sm font-semibold mb-1" style="color: var(--text-primary);">{% trans "Authentication" %}</h3>
+        <p class="text-xs mb-3" style="color: var(--text-tertiary);">
+            {% if ui_is_zh %}根地址 <code>{{ api_base }}</code>。请求头优先；只能拼 URL 的工具（如 Bubble API Connector）可用 <code>?api_key=</code>，明文 HTTP 一律拒绝。{% else %}Base URL <code>{{ api_base }}</code>. Prefer the header; tools that can only build a URL (Bubble's API Connector) may use <code>?api_key=</code>. Plain HTTP is refused either way.{% endif %}
+        </p>
+        <pre class="text-xs overflow-x-auto rounded-lg p-3 mb-2" style="background: var(--surface-2); color: var(--text-primary);">export API_KEY="{{ example_key }}"
+
+curl -sS -H "Authorization: Bearer $API_KEY" \
+  {{ api_base }}/me</pre>
+        <div class="flex gap-2">
+            <button type="button" class="text-[11px] underline" style="color: var(--brand-700);"
+                    @click="copy('curl -sS -H &quot;Authorization: Bearer $API_KEY&quot; \\\n  {{ api_base }}/me', $event.currentTarget)">{% trans "Copy example" %}</button>
+        </div>
+        <p class="text-xs mt-3" style="color: var(--text-tertiary);">
+            {% if ui_is_zh %}查询参数写法：<code>{{ api_base }}/me?api_key=$API_KEY</code>（会进入访问日志，能设头就别用）。{% else %}Query-parameter form: <code>{{ api_base }}/me?api_key=$API_KEY</code> — it lands in access logs, so only when a header is impossible.{% endif %}
+        </p>
+    </section>
+
+    <!-- Endpoint groups -->
+    {% for group in groups %}
+    <section class="mb-6 rounded-xl border p-5" style="background: var(--surface-0); border-color: var(--border);">
+        <h3 class="text-sm font-semibold mb-1" style="color: var(--text-primary);">
+            {% if ui_is_zh %}{{ group.title_zh }}{% else %}{{ group.title_en }}{% endif %}
+        </h3>
+        <p class="text-xs mb-3" style="color: var(--text-tertiary);">
+            {% if ui_is_zh %}{{ group.intro_zh }}{% else %}{{ group.intro_en }}{% endif %}
+        </p>
+        <div class="space-y-4">
+            {% for endpoint in group.endpoints %}
+            <div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-[11px] font-bold px-2 py-0.5 rounded"
+                          style="background: var(--surface-2); color: var(--text-secondary);">{{ endpoint.method }}</span>
+                    <code class="text-xs" style="color: var(--text-primary);">{{ endpoint.path }}</code>
+                    {% if endpoint.permission %}
+                    <span class="text-[11px] px-2 py-0.5 rounded-full"
+                          style="background: var(--brand-50); color: var(--brand-700);">{{ endpoint.permission }}</span>
+                    {% endif %}
+                </div>
+                <p class="text-xs mt-1 mb-2" style="color: var(--text-tertiary);">
+                    {% if ui_is_zh %}{{ endpoint.purpose_zh }}{% else %}{{ endpoint.purpose_en }}{% endif %}
+                </p>
+                {% if endpoint.example %}
+                <div class="relative">
+                    <pre class="text-[11px] leading-relaxed overflow-x-auto rounded-lg p-3" style="background: var(--surface-2); color: var(--text-primary);">{{ endpoint.example|cut:"{base}" }}</pre>
+                    <button type="button" class="absolute top-2 right-2 text-[10px] px-2 py-0.5 rounded"
+                            style="background: var(--surface-0); color: var(--text-secondary); border: 1px solid var(--border);"
+                            x-text="copied === {{ forloop.parentloop.counter0 }}-{{ forloop.counter0 }} ? ({{ ui_is_zh|yesno:"'已复制','Copied'"|safe }}) : ({{ ui_is_zh|yesno:"'复制','Copy'"|safe }})"
+                            @click="copy($el.previousElementSibling.textContent.replace('{base}', '{{ api_base }}'), $event.currentTarget, {{ forloop.parentloop.counter0 }}-{{ forloop.counter0 }})"></button>
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+
+    <!-- MCP -->
+    <section class="mb-6 rounded-xl border p-5" style="background: var(--surface-0); border-color: var(--border);">
+        <h3 class="text-sm font-semibold mb-1" style="color: var(--text-primary);">MCP</h3>
+        <p class="text-xs mb-3" style="color: var(--text-tertiary);">
+            {% if ui_is_zh %}JSON-RPC 2.0 over Streamable HTTP，地址 <code>{{ mcp_url }}</code>。支持 Bearer key，也支持 OAuth 客户端自行授权。{% else %}JSON-RPC 2.0 over Streamable HTTP at <code>{{ mcp_url }}</code>. Accepts a Bearer key, or an OAuth client that authorizes itself.{% endif %}
+        </p>
+        <div class="grid md:grid-cols-2 gap-3">
+            <div>
+                <p class="text-[11px] mb-1" style="color: var(--text-tertiary);">{% trans "List tools" %}</p>
+                <pre class="text-[11px] overflow-x-auto rounded-lg p-3" style="background: var(--surface-2); color: var(--text-primary);">curl -sS -X POST -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
+  {{ mcp_url }}</pre>
+            </div>
+            <div>
+                <p class="text-[11px] mb-1" style="color: var(--text-tertiary);">{% trans "Claude Code" %}</p>
+                <pre class="text-[11px] overflow-x-auto rounded-lg p-3" style="background: var(--surface-2); color: var(--text-primary);">claude mcp add --transport http studio \
+  {{ mcp_url }} \
+  --header "Authorization: Bearer $API_KEY"</pre>
+            </div>
+        </div>
+        <details class="mt-3">
+            <summary class="text-xs cursor-pointer" style="color: var(--text-secondary);">{% trans "All MCP tools" %} ({{ mcp_tools|length }})</summary>
+            <div class="flex flex-wrap gap-1.5 mt-2">
+                {% for name, purpose in mcp_tools %}
+                <span class="text-[11px] px-2 py-0.5 rounded-full" style="background: var(--surface-2); color: var(--text-secondary);"
+                      title="{{ purpose }}"><code>{{ name }}</code></span>
+                {% endfor %}
+            </div>
+        </details>
+    </section>
+
+    <!-- Limits and permissions -->
+    <section class="mb-6 grid md:grid-cols-2 gap-4">
+        <div class="rounded-xl border p-5" style="background: var(--surface-0); border-color: var(--border);">
+            <h3 class="text-sm font-semibold mb-2" style="color: var(--text-primary);">{% trans "Rate limits" %}</h3>
+            <table class="w-full text-xs">
+                <tbody>
+                {% for en, zh, value in rate_limits %}
+                <tr class="border-t" style="border-color: var(--border);">
+                    <td class="py-1.5 pr-2" style="color: var(--text-secondary);">{% if ui_is_zh %}{{ zh }}{% else %}{{ en }}{% endif %}</td>
+                    <td class="py-1.5 text-right font-mono" style="color: var(--text-primary);">{{ value }}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            <p class="text-[11px] mt-2" style="color: var(--text-tertiary);">
+                {% if ui_is_zh %}被 429 拒绝的调用不计入。响应含 <code>Retry-After</code>。{% else %}Rejected calls do not count. Responses carry <code>Retry-After</code>.{% endif %}
+            </p>
+        </div>
+        <div class="rounded-xl border p-5" style="background: var(--surface-0); border-color: var(--border);">
+            <h3 class="text-sm font-semibold mb-2" style="color: var(--text-primary);">{% trans "Permissions" %}</h3>
+            <ul class="text-xs space-y-1">
+                {% for key, purpose in permissions %}
+                <li class="flex justify-between gap-3">
+                    <code style="color: var(--text-primary);">{{ key }}</code>
+                    <span style="color: var(--text-tertiary);">{{ purpose }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+            <p class="text-[11px] mt-2" style="color: var(--text-tertiary);">
+                {% if ui_is_zh %}实际权限 = key 声明的权限 ∩ 签发者当前的权限。{% else %}Effective permissions are the intersection of the key's grants and the issuer's current ones.{% endif %}
+            </p>
+        </div>
+    </section>
+
+</div>
+
+<script>
+function apiDocs() {
+    return {
+        copied: null,
+        copy(text, button, id) {
+            const key = id === undefined ? text : id;
+            const done = () => {
+                this.copied = key;
+                setTimeout(() => { if (this.copied === key) this.copied = null; }, 1600);
+            };
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(text).then(done, done);
+                return;
+            }
+            // http:// deployments have no clipboard API; the textarea trick still
+            // works and fails silently rather than throwing in the click handler.
+            const area = document.createElement('textarea');
+            area.value = text;
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            try { document.execCommand('copy'); } catch (error) { /* nothing to do */ }
+            document.body.removeChild(area);
+            done();
+        },
+    };
+}
+</script>
+{% endblock %}

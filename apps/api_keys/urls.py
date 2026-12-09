@@ -16,6 +16,9 @@ app_name = "api_keys"
 
 urlpatterns = [
     path("", views.list_keys, name="list"),
+    # Reference page for the Agent API. Readable by every org member: the
+    # docs describe the shape of things, not any key's secret.
+    path("docs/", views.api_docs, name="docs"),
     path("issue/", views.issue_key, name="issue"),
     path("<uuid:key_id>/revoke/", views.revoke_key, name="revoke"),
     path("<uuid:key_id>/edit/", views.edit_key, name="edit"),

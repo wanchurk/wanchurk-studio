@@ -11,6 +11,11 @@
                 Each key can be scoped to one workspace and an explicit list of social accounts.{% endblocktrans %}
             </p>
         </div>
+        <a href="{% url 'api_keys:docs' %}"
+           class="inline-flex items-center gap-1.5 px-4 py-1.5 text-sm font-semibold rounded-full border"
+           style="color: var(--text-secondary); border-color: var(--border); background: var(--surface-0);">
+            {% trans "API Documentation" %}
+        </a>
         <button type="button"
                 @click="showIssueModal = true"
                 class="inline-flex items-center gap-1.5 px-4 py-1.5 text-sm font-semibold text-orange-600 bg-orange-50 border border-orange-200 rounded-full hover:bg-orange-100 hover:border-orange-300 active:bg-orange-100 transition-all duration-150 cursor-pointer whitespace-nowrap">
