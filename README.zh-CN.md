@@ -11,6 +11,10 @@
 </p>
 
 <p align="center">
+  <a href="https://wanchurk-studio.kjpuzi.com"><img src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E7%AB%99%E7%82%B9-wanchurk--studio.kjpuzi.com-16a34a?style=flat-square" alt="在线站点：wanchurk-studio.kjpuzi.com"></a>
+</p>
+
+<p align="center">
   <a href="https://kjpuzi.com"><img src="https://img.shields.io/badge/%E5%90%88%E4%BD%9C%E4%BC%99%E4%BC%B4-%E8%B7%A8%E5%A2%83%E9%93%BA%E5%AD%90%20kjpuzi.com-ea580c?style=for-the-badge" alt="合作伙伴：跨境铺子 kjpuzi.com"></a>
 </p>
 

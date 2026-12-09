@@ -12,6 +12,10 @@
 </p>
 
 <p align="center">
+  <a href="https://wanchurk-studio.kjpuzi.com"><img src="https://img.shields.io/badge/live-wanchurk--studio.kjpuzi.com-16a34a?style=flat-square" alt="Live: wanchurk-studio.kjpuzi.com"></a>
+</p>
+
+<p align="center">
   <a href="https://kjpuzi.com"><img src="https://img.shields.io/badge/partner-kjpuzi.com-ea580c?style=for-the-badge" alt="Partner: kjpuzi.com"></a>
 </p>
 
