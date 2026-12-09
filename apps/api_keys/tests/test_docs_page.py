@@ -6,8 +6,6 @@ allowed to issue keys, so the page itself must not sit behind that permission.
 
 from __future__ import annotations
 
-import re
-
 import pytest
 from django.urls import reverse
 from django.utils import timezone
@@ -79,8 +77,10 @@ def test_the_query_parameter_and_header_forms_are_both_documented(member_client)
     assert "?api_key=" in body
 
 
-def test_the_mcp_curl_is_a_single_line_command(member_client):
+def test_the_mcp_curl_points_at_this_deployment(member_client):
     body = member_client.get(reverse("api_keys:docs")).content.decode()
-    mcp = re.search(r"curl -sS -X POST[^<]*tools/list", body, re.S)
-    assert mcp, "the MCP example is missing"
-    assert "http://testserver/api/v1/mcp" in mcp.group(0)
+    # The URL sits after the JSON body, so look inside the block that carries
+    # the request rather than scanning the whole page.
+    blocks = [block for block in body.split("<pre") if "tools/list" in block]
+    assert blocks, "the MCP example is missing"
+    assert any("http://testserver/api/v1/mcp" in block for block in blocks)
