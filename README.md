@@ -813,6 +813,16 @@ wanchurk-studio ships a REST API and an MCP (Model Context Protocol) server so a
 
 Issue an API key from **Organization → API Keys**. Keys are workspace-scoped, can be allowlisted to specific social accounts, and inherit a subset of the issuer's workspace permissions. Revocation takes effect immediately. Send the key as a Bearer token:
 
+Keys are issued as `sk_live_…`. Keys minted before that prefix keep working; nothing new is issued with the old one.
+
+The header is the documented path. Tools that can only build a URL — Bubble's API Connector, for instance — may also pass the same key as a query parameter, which is still refused over plain HTTP and still counts against the same limits:
+
+```
+{APP_URL}/api/v1/me/?api_key=sk_live_...
+```
+
+Bear in mind that a key in a URL lands in server access logs, browser history and the calling tool's request history. Prefer the header wherever the client can set one, and revoke anything that leaks.
+
 ```
 Authorization: Bearer bb_studio_...
 ```

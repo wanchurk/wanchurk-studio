@@ -727,6 +727,16 @@ wanchurk-studio 提供 REST API 与 MCP（Model Context Protocol）服务，便�
 
 在 **组织 → API Keys** 签发 API key。Key 限定在工作区内，可白名单到指定社媒账号，并继承签发者工作区权限的子集。吊销立即生效。以 Bearer 方式发送：
 
+密钥以 `sk_live_…` 前缀签发。此前签发的前缀仍然有效，但新密钥不再使用它。
+
+推荐用请求头。只能拼 URL 的工具——例如 Bubble 的 API Connector——也可以把同一把 key 放在查询参数里。查询参数方式同样受 HTTPS 限制（明文 HTTP 一律拒绝），也计入同一套限流：
+
+```
+{APP_URL}/api/v1/me/?api_key=sk_live_...
+```
+
+注意：URL 里的 key 会进入服务器访问日志、浏览器历史与调用工具自身的请求记录。客户端能设请求头时请优先用请求头；一旦泄露立刻吊销。
+
 ```
 Authorization: Bearer ***
 ```
