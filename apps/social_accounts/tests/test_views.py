@@ -1177,14 +1177,22 @@ class TestDisconnectConfirmation:
 
     @override_settings(UI_LANGUAGE="zh-hans")
     def test_youtube_says_access_is_revoked_and_data_deleted(self, authenticated_client, workspace):
+        """In Chinese, the whole confirmation is Chinese.
+
+        These sentences carry the account name, so the render-time dictionary
+        (whole text nodes only) can never translate them; they branch on
+        ``ui_is_zh`` instead. Asserting the English source here would encode the
+        old mixed-language output as correct.
+        """
         text = self._card_text(authenticated_client, workspace, "youtube")
 
         assert "断开连接 <strong>Test Channel</strong>?" in text
-        assert "This revokes wanchurk-studio's access to the account." in text
-        assert "YouTube data, analytics and copied comments are deleted immediately" in text
-        assert "original uploads and posts shared with other channels stay" in text
+        assert "此操作会撤销 wanchurk-studio 对该账号的访问授权。" in text
+        assert "YouTube 数据、分析与已复制的评论（含通知副本）会立即删除" in text
+        assert "你原始上传的视频与分享到其他频道的内容保留" in text
+        assert "This revokes" not in text
         assert "Historical data will be preserved" not in text
-        assert "removes the account from wanchurk-studio only" not in text
+        assert "仅从 wanchurk-studio 移除该账号" not in text
 
     def test_facebook_says_the_grant_is_kept(self, authenticated_client, workspace):
         text = self._card_text(authenticated_client, workspace, "facebook")
@@ -1193,6 +1201,16 @@ class TestDisconnectConfirmation:
         assert "Facebook &rsaquo; Settings &rsaquo; Apps and Websites" in text
         assert "deleted from wanchurk-studio" in text
         assert "revokes wanchurk-studio's access" not in text
+
+    @override_settings(UI_LANGUAGE="zh-hans")
+    def test_facebook_says_the_grant_is_kept_in_chinese(self, authenticated_client, workspace):
+        text = self._card_text(authenticated_client, workspace, "facebook")
+
+        assert "仅从 wanchurk-studio 移除该账号" in text
+        assert "应用和网站" in text
+        assert "会从 wanchurk-studio 删除" in text
+        assert "撤销 wanchurk-studio 对该账号的访问授权" not in text
+        assert "This removes the account" not in text
 
     def test_a_platform_without_revocation_does_not_claim_it(self, authenticated_client, workspace):
         text = self._card_text(authenticated_client, workspace, "pinterest")
