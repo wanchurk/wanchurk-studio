@@ -1435,5 +1435,8 @@
   "Mixed — choosing one applies to every selected Page": "当前混合，点一下将统一应用到所有已选主页",
   "Invert shown": "反选",
   "Invert visible posts": "反选可见帖子",
-  "Invert visible": "反选可见项"
+  "Invert visible": "反选可见项",
+  "Used by AI agents and external scripts to act in your workspaces. Each key can be scoped to one workspace and an explicit list of social accounts.": "供 AI 代理与外部脚本在您的工作区内操作。每个密钥可限定到一个工作区，并指定可操作的社媒账号清单。",
+  "Composite 0–100 score for the first ~6 seconds. Weighted from clarity, specificity, tension, visual energy, and pace.": "前 6 秒的综合评分（0–100），由清晰度、具体度、张力、视觉能量与节奏加权得出。",
+  "This Studio deployment is not registered for the hosted Intelligence integration. If you're a fork operator running your own Stripe and Intelligence stack, you need to register your deployment first.": "此 Studio 部署尚未注册托管版 Intelligence 集成。若你是自建 Stripe 与 Intelligence 的分支运营者，需先注册该部署。"
 }
