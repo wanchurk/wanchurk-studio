@@ -41,4 +41,4 @@ def test_a_wrapped_trans_literal_really_does_leak():
 
 def test_blocktrans_trimmed_is_the_safe_way_to_wrap():
     template = engines["django"].from_string("{% load i18n %}{% blocktrans trimmed %}one.\n  two.{% endblocktrans %}")
-    assert template.render({}).strip() == "one.\n  two."
+    assert template.render({}).strip() == "one. two."
