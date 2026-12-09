@@ -67,20 +67,18 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
                 {% endcomment %}
                 <p class="text-xs text-stone-500 mb-2">
                     {% if account.revokes_platform_grant_on_disconnect %}
-                    {% blocktrans trimmed with product=brand_name %}This revokes {{ product }}'s access to the account.{% endblocktrans %}
+                        {% if ui_is_zh %}此操作会撤销 {{ brand_name }} 对该账号的访问授权。{% else %}This revokes {{ brand_name }}'s access to the account.{% endif %}
                     {% elif account.keeps_platform_grant_on_disconnect %}
-                    This removes the account from {{ brand_name }} only. To revoke our access entirely,
-                    remove {{ brand_name }} in Facebook &rsaquo; Settings &rsaquo; Apps and Websites.
+                        {% if ui_is_zh %}仅从 {{ brand_name }} 移除该账号。若要彻底撤销授权，请到 Facebook › 设置 › 应用和网站中移除 {{ brand_name }}。{% else %}This removes the account from {{ brand_name }} only. To revoke our access entirely, remove {{ brand_name }} in Facebook &rsaquo; Settings &rsaquo; Apps and Websites.{% endif %}
                     {% else %}
-                    This removes the account from {{ brand_name }} only. To revoke our access entirely,
-                    remove {{ brand_name }} in your {{ account.get_platform_display }} settings.
+                        {% if ui_is_zh %}仅从 {{ brand_name }} 移除该账号。若要彻底撤销授权，请到 {{ account.get_platform_display }} 的设置里移除 {{ brand_name }}。{% else %}This removes the account from {{ brand_name }} only. To revoke our access entirely, remove {{ brand_name }} in your {{ account.get_platform_display }} settings.{% endif %}
                     {% endif %}
                 </p>
                 <p class="text-xs text-stone-500 mb-3">
                     {% if account.platform == "youtube" %}
-                    {% blocktrans trimmed %}YouTube data, analytics and copied comments are deleted immediately, including notification copies. Your original uploads and posts shared with other channels stay.{% endblocktrans %}
+                        {% if ui_is_zh %}该账号的 YouTube 数据、分析与已复制的评论（含通知副本）会立即删除；你原始上传的视频与分享到其他频道的内容保留。{% else %}YouTube data, analytics and copied comments are deleted immediately, including notification copies. Your original uploads and posts shared with other channels stay.{% endif %}
                     {% else %}
-                    {% blocktrans trimmed with product=brand_name %}Its analytics, inbox messages and posts made only for it are deleted from {{ product }}. Posts shared with other channels stay.{% endblocktrans %}
+                        {% if ui_is_zh %}它的分析数据、收件箱消息以及只针对它发布的帖子会从 {{ brand_name }} 删除；分享到其他渠道的帖子保留。{% else %}Its analytics, inbox messages and posts made only for it are deleted from {{ brand_name }}. Posts shared with other channels stay.{% endif %}
                     {% endif %}
                 </p>
                 <div class="flex gap-2 justify-end">

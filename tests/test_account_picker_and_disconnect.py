@@ -70,6 +70,16 @@ def test_the_disconnect_endpoint_is_reachable_from_the_detail_page():
     assert "Disconnect this account" in html
     # The confirmation has to say what is destroyed, not just ask "are you sure".
     assert "cannot be undone" in html
+    # Interpolated sentences bypass the render-time dictionary, so both
+    # languages are spelled out rather than left to the dictionary.
+    assert "ui_is_zh" in html
+    assert "此操作不可撤销" in html
+
+
+def test_the_card_explains_disconnect_in_both_languages():
+    html = _read("templates/social_accounts/partials/_account_card.html")
+    assert "仅从 {{ brand_name }} 移除该账号" in html
+    assert "This removes the account from {{ brand_name }} only" in html
 
 
 def test_both_surfaces_post_to_the_same_endpoint():
