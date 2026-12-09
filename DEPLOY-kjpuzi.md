@@ -1,6 +1,48 @@
 # 部署：wanchurk-studio.kjpuzi.com
 
-面向域名 `wanchurk-studio.kjpuzi.com` 的部署手册。两条路径，取决于落在那台机器上。
+**状态：已上线（2026-12-09）。** 本文档记的是实际做法，不是计划。
+
+## 实际形态
+
+| 项 | 值 |
+|---|---|
+| 服务器 | `43.132.130.239`（Ubuntu 24.04，腾讯云 `VM-0-2-ubuntu`），SSH 用户 `ubuntu`，密钥 `~/.ssh/kjpuzi.pem` |
+| 代码 | `/opt/wanchurk-studio`（git clone，main） |
+| 容器 | `studio-app`（gunicorn :8000）、`studio-worker`、`studio-db`（postgres 16）；重启策略均 `unless-stopped` |
+| 入口 | 复用同机已有的 `kjpuzi-edge-1`（Caddy，占 80/443），Caddyfile 在 `/opt/kjpuzi/edge/Caddyfile` |
+| 网络 | 新栈同时接入自身 default 与 `kjpuzi_shop`，Caddy 用容器名 `studio-app:8000` 反代 |
+| TLS | Caddy 自动 ACME HTTP-01。**Cloudflare 橙云会转发 `/.well-known/acme-challenge`**，所以不用灰云、不用 Origin 证书 |
+| 同机另一个站 | `kjpuzi-store-1`（dujiao 商城，`app.kjpuzi.com` / `kjpuzi.com`）——本次未改动其配置 |
+| 管理员 | `admin@kjpuzi.com`，初始密码在服务器 `/opt/wanchurk-studio/FIRST_LOGIN.txt`（600） |
+
+部署命令（在本目录）：
+
+```bash
+DC="sudo docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.kjpuzi.yml"
+$DC up -d --build
+$DC exec app python manage.py migrate --noinput
+```
+
+`docker-compose.kjpuzi.yml` 做了三件这个宿主特有的事：把 `caddy` 放进永不启用的 profile（80/443 归 edge）、用 `!reset` 清掉 app/postgres 的宿主端口映射（只走容器网络）、把 app/worker 接入外部网络 `kjpuzi_shop`。
+
+Caddy 那边加的就是这一段，改前已备份为 `Caddyfile.bak-20261209-163242`：
+
+```
+wanchurk-studio.kjpuzi.com {
+	import shop_tls
+	import shop_headers
+	reverse_proxy studio-app:8000 {
+		header_up X-Real-IP {client_ip}
+		header_up X-Forwarded-For {client_ip}
+	}
+}
+```
+
+改完的固定顺序：`caddy validate` → `caddy reload`。validate 不过就不要 reload。
+
+---
+
+## 最初的探查结论（保留备查）
 
 ## 现状事实（2026-12-09 实测）
 
