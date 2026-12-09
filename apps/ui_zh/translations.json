@@ -1430,5 +1430,7 @@
   "Totals add every selected account together. Days without data stay gaps, they are not zero.": "总数是所选账号相加。没有数据的日期留空，不按 0 计算。",
   "Groups": "分组",
   "Name this group from the selected accounts": "用已选账号新建分组",
-  "Save group": "保存分组"
+  "Save group": "保存分组",
+  "Facebook pages publish as": "Facebook 主页发布方式",
+  "Mixed — choosing one applies to every selected Page": "当前混合，点一下将统一应用到所有已选主页"
 }

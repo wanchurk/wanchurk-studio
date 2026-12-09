@@ -400,19 +400,24 @@
                         </div>
                         <span class="text-sm font-medium text-stone-700 truncate">{{ account.account_name|default:account.account_handle }}{% if account.platform == "youtube" %} <small>YouTube</small>{% endif %}</span>
                     </button>
-                        {% if account.platform == "facebook" %}
-                        <span class="ml-1 inline-flex overflow-hidden rounded-full border border-stone-200 text-[11px]" role="group">
-                            <button type="button" class="px-2 py-0.5 font-medium" data-fb-toggle="{{ account.id }}" data-fb-type="reel"
-                                    :class="fbPostType('{{ account.id }}') === 'reel' ? 'bg-orange-500 text-white' : 'bg-white text-stone-500 hover:text-stone-700'"
-                                    :aria-pressed="fbPostType('{{ account.id }}') === 'reel'"
-                                    @click="setFbPostType('{{ account.id }}', 'reel')">{% trans "Reel" %}</button>
-                            <button type="button" class="px-2 py-0.5 font-medium border-l border-stone-200" data-fb-toggle="{{ account.id }}" data-fb-type="video"
-                                    :class="fbPostType('{{ account.id }}') === 'video' ? 'bg-orange-500 text-white' : 'bg-white text-stone-500 hover:text-stone-700'"
-                                    :aria-pressed="fbPostType('{{ account.id }}') === 'video'"
-                                    @click="setFbPostType('{{ account.id }}', 'video')">{% trans "Video post" %}</button>
-                        </span>
-                        {% endif %}
                     {% empty %}
+                    <template x-if="selectedAccounts.some(id => charLimits[id]?.platform === 'facebook')">
+                        <div data-fb-publish-row style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%;margin-top:2px;">
+                            <span style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#a8a29e;">{% trans "Facebook pages publish as" %}</span>
+                            <span role="group" aria-label="{% trans 'Facebook pages publish as' %}" style="display:inline-flex;overflow:hidden;border:1px solid #e7e5e4;border-radius:9999px;background:#fff;">
+                                <button type="button" data-fb-all="reel" aria-pressed="false"
+                                        style="border:0;padding:4px 12px;font-size:12px;font-weight:600;cursor:pointer;background:none;color:#57534e;"
+                                        :style="fbSelection() === 'reel' ? 'background:#ea580c;color:#fff;' : ''"
+                                        @click="setAllFbPostType('reel')">{% trans "Reel" %}</button>
+                                <button type="button" data-fb-all="video" aria-pressed="false"
+                                        style="border:0;border-left:1px solid #e7e5e4;padding:4px 12px;font-size:12px;font-weight:600;cursor:pointer;background:none;color:#57534e;"
+                                        :style="fbSelection() === 'video' ? 'background:#ea580c;color:#fff;' : ''"
+                                        @click="setAllFbPostType('video')">{% trans "Video post" %}</button>
+                            </span>
+                            <span x-show="fbSelection() === 'mixed'" x-cloak style="font-size:12px;color:#a8a29e;" x-text="gettext('Mixed — choosing one applies to every selected Page')"></span>
+                        </div>
+                    </template>
+
                     <span class="text-xs text-stone-400">{% trans "No accounts connected" %}</span>
                     {% endfor %}
                 </div>
@@ -2362,6 +2367,17 @@ function composerApp() {
 
         fbPostType(id) {
             return this.fbPostTypes[id] || this.platformExtras[id]?.post_type || 'video';
+        },
+        fbAccounts() {
+            return this.selectedAccounts.filter(id => this.charLimits[id]?.platform === 'facebook');
+        },
+        fbSelection() {
+            const chosen = this.fbAccounts().map(id => this.fbPostType(id));
+            if (!chosen.length) return 'none';
+            return chosen.every(value => value === chosen[0]) ? chosen[0] : 'mixed';
+        },
+        setAllFbPostType(value) {
+            this.fbAccounts().forEach(id => this.setFbPostType(id, value));
         },
         setFbPostType(id, value) {
             if (!['video', 'reel'].includes(value) || this.charLimits[id]?.platform !== 'facebook') return;

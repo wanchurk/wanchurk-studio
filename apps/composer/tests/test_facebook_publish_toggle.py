@@ -31,11 +31,14 @@ class FacebookPublishToggleTests(TestCase):
         self.assertEqual(response.status_code, 200)
         return response.content.decode()
 
-    def test_facebook_page_gets_both_buttons_and_other_platforms_do_not(self):
+    def test_one_row_above_the_accounts_sets_every_selected_page(self):
+        # Twenty-odd pages each carrying their own toggle turned the row into noise;
+        # one control applies the choice to whatever Facebook pages are selected.
         html = self.page_html()
-        self.assertEqual(html.count(f'data-fb-toggle="{self.page.id}" data-fb-type="reel"'), 1)
-        self.assertEqual(html.count(f'data-fb-toggle="{self.page.id}" data-fb-type="video"'), 1)
-        self.assertNotIn(f'data-fb-toggle="{self.linkedin.id}"', html)
+        self.assertIn("data-fb-publish-row", html)
+        self.assertEqual(html.count('data-fb-all="reel"'), 1)
+        self.assertEqual(html.count('data-fb-all="video"'), 1)
+        self.assertNotIn("data-fb-toggle=", html)
 
     def test_the_panel_select_no_longer_submits_a_second_value(self):
         # The choice travels in one hidden field per account; a named <select>
