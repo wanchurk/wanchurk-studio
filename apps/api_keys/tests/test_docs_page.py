@@ -43,6 +43,13 @@ def test_anonymous_visitors_are_sent_to_login(client):
     assert "/login" in response["Location"] or "/accounts/login" in response["Location"]
 
 
+def test_no_template_syntax_reaches_the_page(member_client):
+    """A wrapped {% trans %} literal prints its own source; see the i18n tests."""
+    body = member_client.get(reverse("api_keys:docs")).content.decode()
+    assert "{%" not in body
+    assert "{{" not in body
+
+
 def test_the_page_lists_every_endpoint_in_the_catalog(member_client):
     from apps.api.docs_catalog import GROUPS
 
