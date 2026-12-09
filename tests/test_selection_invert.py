@@ -18,7 +18,7 @@ def test_generic_picker_toolbar_has_an_invert_button():
     html = (REPO / "templates/components/_picker_controls.html").read_text(encoding="utf-8")
     assert "data-picker-invert" in html
     assert '@click="invert()"' in html
-    assert 'Invert shown' in html
+    assert "Invert shown" in html
 
 
 def test_generic_picker_invert_flips_only_the_shown_ids_and_respects_the_cap():
@@ -34,7 +34,7 @@ def test_generic_picker_invert_flips_only_the_shown_ids_and_respects_the_cap():
 def test_calendar_bulk_bar_has_an_invert_button():
     html = (REPO / "templates/calendar/partials/_selection_controls.html").read_text(encoding="utf-8")
     assert "$store.sel.invert()" in html
-    assert 'Invert visible posts' in html
+    assert "Invert visible posts" in html
 
 
 def test_calendar_store_invert_mirrors_the_visible_rows():
@@ -49,5 +49,5 @@ def test_calendar_store_invert_mirrors_the_visible_rows():
 def test_inbox_bulk_bar_has_an_invert_button():
     html = (REPO / "templates/inbox/feed.html").read_text(encoding="utf-8")
     assert "invertVisible()" in html
-    assert 'Invert visible' in html
+    assert "Invert visible" in html
     assert "box.checked = !box.checked" in html
