@@ -8,6 +8,23 @@
         </div>
     </div>
 
+    {# Several accounts at once #}
+    <details style="position: relative;">
+        <summary style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; background: #fff; border: 1px solid var(--border); border-radius: var(--radius-full); font-size: 0.8125rem; font-weight: 600; color: var(--text-secondary); cursor: pointer; list-style: none;">
+            {% trans "Combine accounts" %}
+        </summary>
+        <form method="get" action="{% url 'analytics:combined' workspace_id=workspace.id %}"
+              style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: #fff; border: 1px solid var(--border); border-radius: var(--radius-lg); min-width: 240px;">
+            {% for acc in accounts %}
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; color: var(--text-secondary);">
+                <input type="checkbox" name="accounts" value="{{ acc.id }}" {% if acc.id == active_account.id %}checked{% endif %}>
+                {{ acc.account_name|default:acc.account_handle }}
+            </label>
+            {% endfor %}
+            <button type="submit" class="btn-brand" style="width: auto; padding: 6px 14px; font-size: 0.8125rem;">{% trans "Show combined" %}</button>
+        </form>
+    </details>
+
     {# Control row #}
     <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--neutral-100);">
         <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">

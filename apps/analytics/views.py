@@ -273,6 +273,40 @@ def analytics_account(request: HttpRequest, workspace_id, account_id) -> HttpRes
 
 @login_required
 @require_permission("view_analytics")
+def analytics_combined(request: HttpRequest, workspace_id) -> HttpResponse:
+    """Several selected accounts added together: one set of totals and trends."""
+    workspace = _get_workspace(request, workspace_id)
+    enabled = AnalyticsPlatformConfig.enabled_platforms()
+    if not enabled:
+        raise Http404("Analytics is disabled.")
+    accounts = _analytics_accounts(workspace, enabled)
+    if not accounts:
+        return render(request, "analytics/no_accounts.html", {"workspace": workspace})
+
+    wanted = {value for value in request.GET.getlist("accounts") if value}
+    chosen = [account for account in accounts if str(account.id) in wanted]
+    if len(chosen) < 2:
+        # One account is not a combined view; send the reader to that page.
+        target = chosen[0] if chosen else _preferred_account(accounts)
+        return redirect("analytics:account", workspace_id=workspace.id, account_id=target.id)
+
+    days = _parse_range(request.GET.get("range"))
+    return render(
+        request,
+        "analytics/combined.html",
+        {
+            "workspace": workspace,
+            "accounts": accounts,
+            "chosen": chosen,
+            "totals": services.combined_totals(chosen, days),
+            "days": days,
+            "primary_color": "var(--primary)",
+        },
+    )
+
+
+@login_required
+@require_permission("view_analytics")
 def post_detail(request: HttpRequest, workspace_id, post_id) -> HttpResponse:
     """HTMX-loaded payload for the slide-over post-detail drawer."""
     workspace = _get_workspace(request, workspace_id)

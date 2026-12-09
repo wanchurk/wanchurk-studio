@@ -462,6 +462,65 @@ def calculated_metrics_note(
     return f"Underlying data comes from {platform}. The {listed} are calculated by {resolve_brand_name()}, not reported by {platform}."
 
 
+
+def combined_totals(accounts, days: int) -> dict:
+    """One page's worth of numbers for several accounts added together.
+
+    Every account keeps its own bundle; the cards sum what each account really
+    reports and say so when any part was our estimate. A metric only appears
+    when at least one selected account can report it, so a mixed selection
+    never shows a total that silently drops a platform.
+    """
+    rows = []
+    cards: dict[str, dict] = {}
+    follower_total = 0.0
+    follower_known = False
+    follower_estimated = False
+    for account in accounts:
+        bundle = account_analytics_bundle(account, days)
+        growth_pair = follower_growth_metric(account, days, bundle=bundle)
+        growth = growth_pair[1] if growth_pair else None
+        rows.append(
+            {
+                "account": account,
+                "name": account.account_name or account.account_handle,
+                "platform": platform_name(account),
+                "growth": growth,
+            }
+        )
+        if growth is not None and growth.available:
+            follower_total += growth.value
+            follower_known = True
+            follower_estimated = follower_estimated or growth.estimated
+        for card in hero_cards(account, days, bundle=bundle):
+            derived = card["derived"]
+            entry = cards.setdefault(
+                card["metric"],
+                {"metric": card["metric"], "label": card["label"], "value": 0.0, "available": False,
+                 "estimated": False, "kind": derived.kind, "series": []},
+            )
+            if derived.available:
+                entry["value"] += derived.value
+                entry["available"] = True
+                entry["estimated"] = entry["estimated"] or derived.estimated
+                if len(entry["series"]) == len(derived.series):
+                    entry["series"] = [
+                        None if a is None and b is None else (a or 0) + (b or 0)
+                        for a, b in zip(entry["series"], derived.series)
+                    ]
+                elif not entry["series"]:
+                    entry["series"] = list(derived.series)
+    return {
+        "accounts": rows,
+        "cards": sorted(cards.values(), key=lambda item: item["label"]),
+        "followers": {
+            "value": follower_total,
+            "available": follower_known,
+            "estimated": follower_estimated,
+        },
+        "days": days,
+    }
+
 def hero_chart_metrics(account: SocialAccount) -> list[str]:
     """Metric chips for the hero chart selector — counts only, no rates."""
     return [m for m in PLATFORM_METRICS.get(account.platform, []) if kind_of(m) == "count" and m not in ACCOUNT_ONLY]

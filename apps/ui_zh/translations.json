@@ -1418,5 +1418,14 @@
   "Select connected accounts from this workspace only.": "只能选择本工作区已连接的账号。",
   "Reel": "Reel（短视频）",
   "Video post": "视频帖子",
-  "Show less": "收起"
+  "Show less": "收起",
+  "Combine accounts": "合并账号",
+  "Show combined": "查看合并数据",
+  "Back to one account": "回到单账号",
+  "Includes an estimate": "含估算值",
+  "Estimated from follower totals": "由粉丝总量估算",
+  "Included": "已包含",
+  "Per account": "各账号",
+  "new followers": "新增关注",
+  "Totals add every selected account together. Days without data stay gaps, they are not zero.": "总数是所选账号相加。没有数据的日期留空，不按 0 计算。"
 }
