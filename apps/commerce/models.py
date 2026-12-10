@@ -47,9 +47,7 @@ class Shop(WorkspaceScopedModel):
     class Meta:
         ordering = ("platform", "name")
         constraints = [
-            models.UniqueConstraint(
-                fields=("workspace", "platform", "name"), name="commerce_shop_unique_per_workspace"
-            )
+            models.UniqueConstraint(fields=("workspace", "platform", "name"), name="commerce_shop_unique_per_workspace")
         ]
         indexes = [models.Index(fields=["workspace", "is_active"], name="commerce_shop_active_idx")]
 
@@ -92,9 +90,7 @@ class SupportConversation(WorkspaceScopedModel):
         WEBHOOK = "webhook", "Platform webhook"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    shop = models.ForeignKey(
-        Shop, null=True, blank=True, on_delete=models.SET_NULL, related_name="conversations"
-    )
+    shop = models.ForeignKey(Shop, null=True, blank=True, on_delete=models.SET_NULL, related_name="conversations")
     platform = models.CharField(max_length=24, choices=Platform.choices)
     channel = models.CharField(max_length=12, choices=Channel.choices, default=Channel.MANUAL)
     shop_name = models.CharField(max_length=100)
@@ -158,16 +154,12 @@ class ConversationMessage(models.Model):
         FAILED = "failed", "Failed"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    conversation = models.ForeignKey(
-        SupportConversation, on_delete=models.CASCADE, related_name="messages"
-    )
+    conversation = models.ForeignKey(SupportConversation, on_delete=models.CASCADE, related_name="messages")
     direction = models.CharField(max_length=10, choices=Direction.choices)
     body = models.TextField(max_length=6000)
     author_label = models.CharField(max_length=100, blank=True, default="")
     external_id = models.CharField(max_length=191, blank=True, default="", db_index=True)
-    delivery_status = models.CharField(
-        max_length=10, choices=Delivery.choices, default=Delivery.RECEIVED
-    )
+    delivery_status = models.CharField(max_length=10, choices=Delivery.choices, default=Delivery.RECEIVED)
     attachments = models.JSONField(default=list, blank=True)
     sent_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -186,9 +178,7 @@ class OrderSnapshot(models.Model):
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    workspace = models.ForeignKey(
-        "workspaces.Workspace", on_delete=models.CASCADE, related_name="commerce_orders"
-    )
+    workspace = models.ForeignKey("workspaces.Workspace", on_delete=models.CASCADE, related_name="commerce_orders")
     shop = models.ForeignKey(Shop, null=True, blank=True, on_delete=models.SET_NULL, related_name="orders")
     conversation = models.ForeignKey(
         SupportConversation, null=True, blank=True, on_delete=models.SET_NULL, related_name="orders"
@@ -221,9 +211,7 @@ class SyncRun(models.Model):
         FAILED = "failed", "Failed"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    workspace = models.ForeignKey(
-        "workspaces.Workspace", on_delete=models.CASCADE, related_name="commerce_sync_runs"
-    )
+    workspace = models.ForeignKey("workspaces.Workspace", on_delete=models.CASCADE, related_name="commerce_sync_runs")
     shop = models.ForeignKey(Shop, null=True, blank=True, on_delete=models.SET_NULL, related_name="sync_runs")
     source = models.CharField(max_length=24)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.RUNNING)

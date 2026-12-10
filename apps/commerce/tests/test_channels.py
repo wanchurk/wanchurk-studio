@@ -35,9 +35,7 @@ def workspace(organization):
 
 @pytest.fixture
 def shop(workspace):
-    return Shop.objects.create(
-        workspace=workspace, platform="tiktok_shop", channel="manual", name="Aura Carry US"
-    )
+    return Shop.objects.create(workspace=workspace, platform="tiktok_shop", channel="manual", name="Aura Carry US")
 
 
 def _inbound(**overrides):
@@ -57,9 +55,7 @@ def _inbound(**overrides):
 class TestShopModel:
     def test_a_shop_is_unique_per_workspace_platform_and_name(self, workspace, shop):
         with pytest.raises(IntegrityError):
-            Shop.objects.create(
-                workspace=workspace, platform="tiktok_shop", channel="manual", name="Aura Carry US"
-            )
+            Shop.objects.create(workspace=workspace, platform="tiktok_shop", channel="manual", name="Aura Carry US")
 
     def test_the_same_shop_name_can_exist_in_two_workspaces(self, organization, workspace, shop):
         other = Workspace.objects.create(name="Other", organization=organization)
@@ -90,7 +86,9 @@ class TestChannelRegistry:
 
     def test_a_read_only_channel_refuses_to_send(self, shop):
         adapter = get_adapter("csv")
-        conversation = SupportConversation(workspace_id=shop.workspace_id, platform="tiktok_shop", shop_name=shop.name, subject="s", body="b")
+        conversation = SupportConversation(
+            workspace_id=shop.workspace_id, platform="tiktok_shop", shop_name=shop.name, subject="s", body="b"
+        )
         with pytest.raises(DeliveryNotSupportedError):
             adapter.send_reply(shop, conversation, "hello")
 
@@ -168,9 +166,7 @@ class TestIngestIdempotency:
         assert result.conversation.shop_id == shop.pk
 
     def test_two_shops_never_share_a_conversation(self, organization, workspace, shop):
-        other = Shop.objects.create(
-            workspace=workspace, platform="amazon", channel="manual", name="Amazon US"
-        )
+        other = Shop.objects.create(workspace=workspace, platform="amazon", channel="manual", name="Amazon US")
         ingest_conversation(shop, _inbound())
         ingest_conversation(other, _inbound())
         assert SupportConversation.objects.count() == 2
@@ -200,13 +196,9 @@ class TestRunSync:
 
 class TestOrderSnapshot:
     def test_one_row_per_order_per_shop(self, workspace, shop):
-        OrderSnapshot.objects.create(
-            workspace=workspace, shop=shop, order_reference="TT-1", status="shipped"
-        )
+        OrderSnapshot.objects.create(workspace=workspace, shop=shop, order_reference="TT-1", status="shipped")
         with pytest.raises(IntegrityError):
-            OrderSnapshot.objects.create(
-                workspace=workspace, shop=shop, order_reference="TT-1", status="delivered"
-            )
+            OrderSnapshot.objects.create(workspace=workspace, shop=shop, order_reference="TT-1", status="delivered")
 
 
 @pytest.fixture

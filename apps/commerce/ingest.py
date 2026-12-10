@@ -65,9 +65,10 @@ def ingest_conversation(shop: Shop, inbound: InboundConversation) -> IngestResul
 
     new_messages = 0
     for message in inbound.messages:
-        if message.external_id and ConversationMessage.objects.filter(
-            conversation=conversation, external_id=message.external_id
-        ).exists():
+        if (
+            message.external_id
+            and ConversationMessage.objects.filter(conversation=conversation, external_id=message.external_id).exists()
+        ):
             continue
         ConversationMessage.objects.create(
             conversation=conversation,
