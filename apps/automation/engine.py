@@ -137,7 +137,7 @@ def _notify_team(message: InboxMessage, *, title: str, body: str) -> None:
                 workspace_id=message.workspace_id, workspace_role__in=("owner", "manager")
             )
             .select_related("user")
-            .order_by("created_at")[:5]
+            .order_by("added_at")[:5]
         )
         for membership in members:
             notify(
