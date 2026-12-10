@@ -6,7 +6,6 @@ the queryset feeding the switcher, so a connected Instagram (Direct) account
 simply wasn't there and nothing anywhere said why.
 """
 
-import re
 from datetime import timedelta
 
 import pytest
@@ -293,9 +292,13 @@ def test_the_combine_picker_offers_select_all_invert_and_clear(owner_client, wor
     # The app's CSP has no 'unsafe-inline', so an inline script without the
     # request nonce never runs — the buttons would appear and do nothing.
     assert "<script nonce=" in body
-    inline_scripts = re.findall(r"<script(?![^>]*\\bsrc=)[^>]*>", body)
-    assert inline_scripts, "expected an inline script for the picker"
-    for tag in inline_scripts:
+    inline_tags = []
+    for chunk in body.split("<script")[1:]:
+        tag = "<script" + chunk.split(">", 1)[0] + ">"
+        if " src=" not in tag:  # external scripts are 'self', they need no nonce
+            inline_tags.append(tag)
+    assert inline_tags, "expected an inline script for the picker"
+    for tag in inline_tags:
         assert "nonce=" in tag, f"inline script without a CSP nonce: {tag}"
 
 
