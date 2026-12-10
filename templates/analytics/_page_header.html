@@ -31,9 +31,10 @@
             </div>
             <button type="submit" class="btn-brand" style="width: auto; padding: 6px 14px; font-size: 0.8125rem;">{% trans "Show combined" %}</button>
         </form>
-        <script>
-            // Select all / invert / clear for the combine-accounts form. Plain DOM on
-            // purpose: this list is a normal GET form, not an Alpine collection.
+        <script nonce="{{ request.csp_nonce }}">
+            // Select all / invert / clear for the combine-accounts form. Plain DOM
+            // on purpose: this list is a normal GET form, not an Alpine collection.
+            // The nonce is required — the app's CSP has no 'unsafe-inline'.
             (function () {
                 if (window.__studioAccountPicker) { return; }
                 window.__studioAccountPicker = true;
