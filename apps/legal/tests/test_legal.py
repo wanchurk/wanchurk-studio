@@ -139,7 +139,7 @@ def test_legal_form_and_filing_number_render(client, settings, url_name, title, 
     assert "2026-001992735" in body
 
 
-def test_login_page_shows_the_operator_identity(client, settings):
+def test_login_page_shows_the_operator_identity(client, settings, db):
     """A visitor handing over credentials should be able to see who runs the site."""
     settings.LEGAL_ENTITY_NAME = "Surj Consortium Inc"
     settings.LEGAL_ENTITY_TYPE = "Wyoming profit corporation"
