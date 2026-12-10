@@ -41,7 +41,7 @@ def sent(monkeypatch):
 
     def fake_send(*, message, body, author=None, origin=None):
         calls.append({"message": message, "body": body})
-        return InboxReply(message=message, body=body)
+        return InboxReply(inbox_message=message, body=body)
 
     monkeypatch.setattr(engine, "send_reply", fake_send)
     return calls
