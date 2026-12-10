@@ -13,16 +13,62 @@
         <summary style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; background: #fff; border: 1px solid var(--border); border-radius: var(--radius-full); font-size: 0.8125rem; font-weight: 600; color: var(--text-secondary); cursor: pointer; list-style: none;">
             {% trans "Combine accounts" %}
         </summary>
-        <form method="get" action="{% url 'analytics:combined' workspace_id=workspace.id %}"
-              style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: #fff; border: 1px solid var(--border); border-radius: var(--radius-lg); min-width: 240px;">
-            {% for acc in accounts %}
-            <label style="display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; color: var(--text-secondary);">
-                <input type="checkbox" name="accounts" value="{{ acc.id }}" {% if acc.id == active_account.id %}checked{% endif %}>
-                {{ acc.account_name|default:acc.account_handle }}
-            </label>
-            {% endfor %}
+        <form method="get" action="{% url 'analytics:combined' workspace_id=workspace.id %}" data-account-picker
+              style="margin-top: 8px; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: #fff; border: 1px solid var(--border); border-radius: var(--radius-lg); min-width: 260px; max-width: 340px;">
+            <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 6px; border-bottom: 1px solid var(--neutral-100);">
+                <button type="button" data-picker-action="all" style="font-size: .75rem; font-weight: 600; color: var(--primary); background: none; border: none; padding: 0; cursor: pointer;">{% trans "Select all shown" %}</button>
+                <button type="button" data-picker-action="invert" style="font-size: .75rem; font-weight: 600; color: var(--text-secondary); background: none; border: none; padding: 0; cursor: pointer;">{% trans "Invert shown" %}</button>
+                <button type="button" data-picker-action="none" style="font-size: .75rem; font-weight: 600; color: var(--text-secondary); background: none; border: none; padding: 0; cursor: pointer;">{% trans "Clear shown" %}</button>
+                <span data-picker-count data-label="{% trans 'selected' %}" role="status" style="margin-left: auto; font-size: .6875rem; color: var(--text-tertiary); font-variant-numeric: tabular-nums;"></span>
+            </div>
+            <div data-picker-list style="display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; padding-right: 2px;">
+                {% for acc in accounts %}
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; color: var(--text-secondary);">
+                    <input type="checkbox" name="accounts" value="{{ acc.id }}" {% if acc.id == active_account.id %}checked{% endif %}>
+                    {{ acc.account_name|default:acc.account_handle }}
+                </label>
+                {% endfor %}
+            </div>
             <button type="submit" class="btn-brand" style="width: auto; padding: 6px 14px; font-size: 0.8125rem;">{% trans "Show combined" %}</button>
         </form>
+        <script>
+            // Select all / invert / clear for the combine-accounts form. Plain DOM on
+            // purpose: this list is a normal GET form, not an Alpine collection.
+            (function () {
+                if (window.__studioAccountPicker) { return; }
+                window.__studioAccountPicker = true;
+                function boxes(form) {
+                    return Array.prototype.slice.call(form.querySelectorAll('input[name="accounts"]'));
+                }
+                function sync(form) {
+                    var all = boxes(form);
+                    var picked = all.filter(function (box) { return box.checked; }).length;
+                    var counter = form.querySelector('[data-picker-count]');
+                    if (!counter) { return; }
+                    counter.textContent = picked + '/' + all.length + ' ' + (counter.dataset.label || '');
+                }
+                document.addEventListener('click', function (event) {
+                    var button = event.target.closest('[data-picker-action]');
+                    if (!button) { return; }
+                    var form = button.closest('form[data-account-picker]');
+                    if (!form) { return; }
+                    event.preventDefault();
+                    var action = button.getAttribute('data-picker-action');
+                    boxes(form).forEach(function (box) {
+                        if (action === 'all') { box.checked = true; }
+                        else if (action === 'none') { box.checked = false; }
+                        else { box.checked = !box.checked; }
+                    });
+                    sync(form);
+                });
+                document.addEventListener('change', function (event) {
+                    if (!event.target.matches('input[name="accounts"]')) { return; }
+                    var form = event.target.closest('form[data-account-picker]');
+                    if (form) { sync(form); }
+                });
+                Array.prototype.forEach.call(document.querySelectorAll('form[data-account-picker]'), sync);
+            })();
+        </script>
     </details>
 
     {# Control row #}

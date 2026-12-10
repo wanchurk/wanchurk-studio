@@ -265,3 +265,42 @@ def test_youtube_daily_counts_are_not_reconstructed_from_lifetime_snapshots(owne
     assert response.context["chart"]["derived"].available is False
     # Today has no snapshot yet: a gap in the chart, not a drop to zero views.
     assert response.context["chart_series_json"].endswith("null]")
+
+
+@pytest.mark.django_db
+def test_the_combine_picker_offers_select_all_invert_and_clear(owner_client, workspace):
+    """A list of dozens of channels is unusable without bulk selection.
+
+    The picker is a plain GET form, so the controls are asserted on the rendered
+    page: the three actions, the live counter and the scroll container that keeps
+    a long channel list inside the dropdown.
+    """
+    _account(workspace, "facebook", "Channel One")
+    _account(workspace, "instagram_login", "Channel Two")
+
+    body = owner_client.get(
+        reverse("analytics:index", kwargs={"workspace_id": workspace.id}), follow=True
+    ).content.decode()
+
+    assert "data-account-picker" in body
+    assert 'data-picker-action="all"' in body
+    assert 'data-picker-action="invert"' in body
+    assert 'data-picker-action="none"' in body
+    assert "data-picker-count" in body
+    assert "data-picker-list" in body
+    assert 'name="accounts"' in body
+
+
+@pytest.mark.django_db
+def test_the_picker_labels_are_translated_for_a_chinese_user(owner_client, workspace, settings):
+    """The toolbar must not fall back to English on the Chinese UI."""
+    settings.UI_LANGUAGE = "zh-hans"
+    _account(workspace, "facebook", "Channel One")
+
+    client = owner_client
+    client.cookies["ui_lang"] = "zh"
+    body = client.get(reverse("analytics:index", kwargs={"workspace_id": workspace.id}), follow=True).content.decode()
+
+    assert "全选当前显示项" in body
+    assert "反选" in body
+    assert "取消当前显示项的选择" in body
