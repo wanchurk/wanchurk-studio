@@ -7,6 +7,7 @@ from django.urls import include, path
 from django.views.decorators.http import require_safe
 
 from apps.members.decorators import membership_permissions
+from apps.commerce import views as commerce_views
 
 
 @login_required
@@ -22,6 +23,8 @@ def current_shop_inbox(request):
 
 urlpatterns = [
     path("commerce/", current_shop_inbox, name="local_commerce_home"),
+    # Platform push (TikTok Shop, Amazon, ...) once an adapter verifies signatures.
+    path("commerce/webhook/<uuid:shop_id>/", commerce_views.webhook, name="commerce_webhook"),
     path("workspace/<uuid:workspace_id>/commerce/inbox/", include("apps.commerce.urls")),
     path("", include("config.urls")),
 ]

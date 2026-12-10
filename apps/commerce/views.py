@@ -1,14 +1,18 @@
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Count, F, Q
+from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from apps.members.decorators import membership_permissions, require_permission
 
+from .channels import ChannelError, get_adapter
 from .forms import ConversationForm, TriageForm
-from .models import SupportConversation
+from .ingest import ingest_conversation
+from .models import Shop, SupportConversation
 
 
 def _render_inbox(request, workspace_id, *, selected=None, triage_form=None, conflict_draft=None, response_status=200):
@@ -106,3 +110,30 @@ def update(request, workspace_id, conversation_id):
         conflict_draft=request.POST.get("reply_draft", ""),
         response_status=409,
     )
+
+
+@csrf_exempt
+@require_POST
+def webhook(request, shop_id):
+    """Inbound push from a platform.
+
+    Unauthenticated by design — the shop's adapter owns signature verification,
+    and a shop without a registered push-capable adapter refuses outright rather
+    than quietly accepting unverified payloads.
+    """
+    shop = get_object_or_404(Shop.objects.filter(is_active=True), pk=shop_id)
+    headers = {key.lower(): value for key, value in request.headers.items()}
+    try:
+        adapter = get_adapter(shop.channel)
+        if not adapter.verify_signature(shop, raw_body=request.body, headers=headers):
+            return HttpResponseBadRequest("signature rejected")
+        conversations = adapter.parse_webhook(shop, raw_body=request.body, headers=headers)
+    except ChannelError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+
+    created = updated = 0
+    for inbound in conversations:
+        result = ingest_conversation(shop, inbound)
+        created += int(result.created)
+        updated += int(not result.created)
+    return JsonResponse({"created": created, "updated": updated}, status=200)
