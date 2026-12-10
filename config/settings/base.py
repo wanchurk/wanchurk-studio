@@ -65,6 +65,7 @@ LOCAL_APPS = [
     "apps.publisher",
     "apps.notifications",
     "apps.inbox",
+    "apps.automation",
     "apps.commerce",
     "apps.approvals",
     "apps.client_portal",
@@ -816,6 +817,10 @@ BRAND_I18N_HOT_RELOAD = env.bool("BRAND_I18N_HOT_RELOAD", default=DEBUG)
 # Shown on /legal/*. Replace the placeholder defaults with the operating
 # entity's real details before inviting users outside your own organisation:
 # an agreement that names no counterparty is hard to enforce.
+# --- Automation ----------------------------------------------------------
+# Off by default: the state machine runs in tests and on a deployment that opts in.
+DM_AUTOMATION_ENABLED = env.bool("DM_AUTOMATION_ENABLED", default=False)
+
 LEGAL_ENTITY_NAME = env("LEGAL_ENTITY_NAME", default="[OPERATING ENTITY — TO BE COMPLETED]")
 LEGAL_CONTACT_EMAIL = env("LEGAL_CONTACT_EMAIL", default="[CONTACT EMAIL — TO BE COMPLETED]")
 LEGAL_JURISDICTION = env("LEGAL_JURISDICTION", default="[GOVERNING LAW / JURISDICTION — TO BE COMPLETED]")
