@@ -106,6 +106,7 @@ class TestAutoReply:
         assert "catalog" in sent[0]["body"]
 
     def test_state_records_the_reply_time(self, account, sent):
+        _rule(account)
         run = engine.handle_inbound_message(_message(account))
         assert run.decision == AutomationRun.Decision.AUTO_REPLIED, run.decision
         state = AutomationState.objects.get()
@@ -120,11 +121,13 @@ class TestAutoReply:
 
     def test_the_team_is_notified(self, account, sent, notified, org_owner):
         WorkspaceMembership.objects.create(user=org_owner, workspace=account.workspace, workspace_role="manager")
+        _rule(account)
         engine.handle_inbound_message(_message(account))
         assert notified, "the team should be told an automatic reply went out"
         assert "Auto-replied" in notified[0]["title"]
 
     def test_a_second_call_for_the_same_message_does_not_reply_twice(self, account, sent):
+        _rule(account)
         message = _message(account)
         first = engine.handle_inbound_message(message)
         second = engine.handle_inbound_message(message)
@@ -135,6 +138,7 @@ class TestAutoReply:
 
 class TestHandoff:
     def test_the_buyer_writing_again_switches_to_a_person(self, account, sent):
+        _rule(account)
         engine.handle_inbound_message(_message(account, index=1))
         run = engine.handle_inbound_message(_message(account, index=2, body="and shipping?"))
         assert run.decision == AutomationRun.Decision.HANDOFF
@@ -144,6 +148,7 @@ class TestHandoff:
         assert state.handed_off_at is not None
 
     def test_a_third_message_stays_with_the_person(self, account, sent):
+        _rule(account)
         engine.handle_inbound_message(_message(account, index=1))
         engine.handle_inbound_message(_message(account, index=2))
         run = engine.handle_inbound_message(_message(account, index=3))
@@ -151,6 +156,7 @@ class TestHandoff:
         assert len(sent) == 1
 
     def test_a_human_reply_locks_the_thread(self, account, sent):
+        _rule(account)
         message = _message(account, index=1)
         engine.handle_inbound_message(message)
         engine.mark_human_reply(message)
