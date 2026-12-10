@@ -106,7 +106,8 @@ class TestAutoReply:
         assert "catalog" in sent[0]["body"]
 
     def test_state_records_the_reply_time(self, account, sent):
-        engine.handle_inbound_message(_message(account))
+        run = engine.handle_inbound_message(_message(account))
+        assert run.decision == AutomationRun.Decision.AUTO_REPLIED, run.decision
         state = AutomationState.objects.get()
         assert state.stage == AutomationState.Stage.AUTO_REPLIED
         assert state.auto_replied_at is not None
