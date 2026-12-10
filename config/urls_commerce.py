@@ -6,8 +6,8 @@ from django.shortcuts import redirect
 from django.urls import include, path
 from django.views.decorators.http import require_safe
 
-from apps.members.decorators import membership_permissions
 from apps.commerce import views as commerce_views
+from apps.members.decorators import membership_permissions
 
 
 @login_required

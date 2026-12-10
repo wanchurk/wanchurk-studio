@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from .base import ChannelAdapter, InboundConversation, register
+from .base import ChannelAdapter, register
 
 
 @register

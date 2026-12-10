@@ -21,20 +21,20 @@ Nothing in ``models.py``, ``ingest.py`` or the views changes.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Iterable
 
 
 class ChannelError(Exception):
     """Base class for adapter failures that callers may show to an operator."""
 
 
-class UnknownChannel(ChannelError):
+class UnknownChannelError(ChannelError):
     """No adapter is registered for this channel value."""
 
 
-class DeliveryNotSupported(ChannelError):
+class DeliveryNotSupportedError(ChannelError):
     """This channel can read but not write (CSV, read-only API scopes)."""
 
 
@@ -80,7 +80,7 @@ class ChannelAdapter(ABC):
     ``fetch`` is the pull path (CSV import, IMAP, API polling). ``parse_webhook``
     is the push path. Both return the same normalised shape, so ingest does not
     care which one produced it. Adapters that only read may leave ``send_reply``
-    raising :class:`DeliveryNotSupported`.
+    raising :class:`DeliveryNotSupportedError`.
     """
 
     #: Denormalised copy of ``Shop.Channel``; set on every subclass.
@@ -94,11 +94,11 @@ class ChannelAdapter(ABC):
 
     def parse_webhook(self, shop, *, raw_body: bytes, headers: dict) -> Iterable[InboundConversation]:
         """Turn a pushed payload into conversations, or raise on a bad signature."""
-        raise DeliveryNotSupported(f"{self.channel} does not accept webhooks")
+        raise DeliveryNotSupportedError(f"{self.channel} does not accept webhooks")
 
     def send_reply(self, shop, conversation, text: str):
         """Deliver a reply and return the stored :class:`ConversationMessage`."""
-        raise DeliveryNotSupported(f"{self.channel} cannot send replies yet")
+        raise DeliveryNotSupportedError(f"{self.channel} cannot send replies yet")
 
     def verify_signature(self, shop, *, raw_body: bytes, headers: dict) -> bool:
         """Checksum check for a pushed payload. Default: refuse."""
@@ -120,7 +120,7 @@ def get_adapter(channel: str) -> ChannelAdapter:
     try:
         return _REGISTRY[channel]
     except KeyError:
-        raise UnknownChannel(f"no adapter registered for channel {channel!r}") from None
+        raise UnknownChannelError(f"no adapter registered for channel {channel!r}") from None
 
 
 def available_channels() -> dict[str, str]:

@@ -42,12 +42,12 @@ def ingest_conversation(shop: Shop, inbound: InboundConversation) -> IngestResul
     first = inbound.messages[0] if inbound.messages else None
 
     lookup = {"shop": shop, "external_id": external_id} if external_id else None
-    conversation = None
+    conversation: SupportConversation | None = None
     if lookup:
         conversation = SupportConversation.objects.filter(**lookup).first()
 
     created = conversation is None
-    if created:
+    if conversation is None:
         conversation = SupportConversation(
             workspace_id=shop.workspace_id,
             shop=shop,
@@ -106,7 +106,7 @@ def run_sync(shop: Shop, *, source: str) -> tuple[SyncRun, list[IngestResult]]:
         run.status = SyncRun.Status.FAILED
         run.error = f"{type(exc).__name__}: {exc}"[:2000]
     else:
-        run.status = SyncRun.Status.OK if results else SyncRun.Status.OK
+        run.status = SyncRun.Status.OK
     finally:
         run.fetched = len(results)
         run.created = sum(1 for r in results if r.created)

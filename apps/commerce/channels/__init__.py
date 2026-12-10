@@ -4,11 +4,11 @@ from . import manual  # noqa: F401  (registers the shipped adapters)
 from .base import (  # noqa: F401
     ChannelAdapter,
     ChannelError,
-    DeliveryNotSupported,
+    DeliveryNotSupportedError,
     InboundConversation,
     InboundMessage,
     SyncResult,
-    UnknownChannel,
+    UnknownChannelError,
     available_channels,
     get_adapter,
     register,

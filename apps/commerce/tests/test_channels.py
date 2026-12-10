@@ -1,16 +1,16 @@
 """The commerce channel layer: shops, threads, ingest idempotency, webhook guard."""
 
 import pytest
-from django.db import connection, IntegrityError
+from django.db import IntegrityError, connection
 from django.test import Client
 from django.urls import reverse
 
 from apps.commerce.channels import (
     ChannelAdapter,
-    DeliveryNotSupported,
+    DeliveryNotSupportedError,
     InboundConversation,
     InboundMessage,
-    UnknownChannel,
+    UnknownChannelError,
     available_channels,
     get_adapter,
     register,
@@ -85,13 +85,13 @@ class TestChannelRegistry:
         assert {"manual", "csv", "email"} <= set(available_channels())
 
     def test_an_unknown_channel_raises(self):
-        with pytest.raises(UnknownChannel):
+        with pytest.raises(UnknownChannelError):
             get_adapter("does-not-exist")
 
     def test_a_read_only_channel_refuses_to_send(self, shop):
         adapter = get_adapter("csv")
         conversation = SupportConversation(workspace_id=shop.workspace_id, platform="tiktok_shop", shop_name=shop.name, subject="s", body="b")
-        with pytest.raises(DeliveryNotSupported):
+        with pytest.raises(DeliveryNotSupportedError):
             adapter.send_reply(shop, conversation, "hello")
 
     def test_a_new_adapter_can_register_without_touching_the_core(self, shop):
