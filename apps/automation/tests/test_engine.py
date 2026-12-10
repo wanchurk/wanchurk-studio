@@ -59,7 +59,7 @@ def notified(monkeypatch):
     return captured
 
 
-def _message(account, index=1, body="How much is the bag?", sender="buyer-1", kind="dm"):
+def _message(account, index=1, body="What is the price of this bag?", sender="buyer-1", kind="dm"):
     return InboxMessage.objects.create(
         workspace=account.workspace,
         social_account=account,
