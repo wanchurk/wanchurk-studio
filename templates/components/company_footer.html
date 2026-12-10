@@ -1,0 +1,22 @@
+{% comment %}
+The operator's identity, rendered on public pages (login, legal). Every value
+comes from settings via apps.legal.context_processors; nothing is hard-coded so a
+change of registered address never needs a template edit. No tax identifier is
+shown here by design.
+{% endcomment %}
+<footer style="max-width: 42rem; margin: 2.5rem auto 0; padding: 1.25rem 1.5rem 2rem; font-size: .75rem; line-height: 1.7; color: var(--text-secondary); border-top: 1px solid var(--border);">
+    <p style="margin: 0 0 .25rem;">
+        &copy; {% now "Y" %} {{ legal_entity }}{% if legal_entity_type %}, a {{ legal_entity_type }}{% endif %}
+    </p>
+    {% if legal_registration_number or legal_jurisdiction %}
+    <p style="margin: 0 0 .25rem;">
+        {% if legal_jurisdiction %}{{ legal_jurisdiction }}{% endif %}{% if legal_registration_number %}{% if legal_jurisdiction %} · {% endif %}Registration no. {{ legal_registration_number }}{% endif %}
+    </p>
+    {% endif %}
+    {% if legal_address %}<p style="margin: 0 0 .25rem;">{{ legal_address }}</p>{% endif %}
+    <p style="margin: 0;">
+        <a href="{% url 'legal:terms' %}" style="color: var(--text-secondary);">Terms of Service</a>
+        &middot; <a href="{% url 'legal:privacy' %}" style="color: var(--text-secondary);">Privacy Policy</a>
+        {% if legal_contact_email %}&middot; <a href="mailto:{{ legal_contact_email }}" style="color: var(--text-secondary);">{{ legal_contact_email }}</a>{% endif %}
+    </p>
+</footer>

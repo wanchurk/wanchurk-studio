@@ -22,7 +22,7 @@
 
 <h2>2. Who Is Responsible for Your Data</h2>
 <p>
-    {{ legal_entity }}{% if legal_address %}, {{ legal_address }}{% endif %}, is the controller of the
+    {{ legal_entity }}{% if legal_entity_type %}, a {{ legal_entity_type }}{% endif %}{% if legal_registration_number %} (registration no. {{ legal_registration_number }}){% endif %}{% if legal_address %}, {{ legal_address }}{% endif %}, is the controller of the
     personal data described in this policy. Contact: {{ legal_contact_email }}.
 </p>
 <p>

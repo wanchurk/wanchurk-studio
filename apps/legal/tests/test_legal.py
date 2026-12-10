@@ -120,3 +120,57 @@ def test_banner_appears_if_only_the_contact_is_missing(client, settings):
     settings.LEGAL_EFFECTIVE_DATE = "1 January 2026"
 
     assert "Not ready to publish." in client.get(reverse("legal:privacy")).content.decode()
+
+
+@pytest.mark.parametrize("url_name,title,marker", PAGES)
+def test_legal_form_and_filing_number_render(client, settings, url_name, title, marker):
+    """The entity's legal form and state filing number identify it to a reader."""
+    settings.LEGAL_ENTITY_NAME = "Surj Consortium Inc"
+    settings.LEGAL_ENTITY_TYPE = "Wyoming profit corporation"
+    settings.LEGAL_REGISTRATION_NUMBER = "2026-001992735"
+    settings.LEGAL_JURISDICTION = "Wyoming, United States"
+    settings.LEGAL_ADDRESS = "30 N Gould St Ste R, Sheridan, WY 82801"
+    settings.LEGAL_CONTACT_EMAIL = "legal@example.test"
+    settings.LEGAL_EFFECTIVE_DATE = "1 January 2026"
+
+    body = client.get(reverse(url_name)).content.decode()
+    assert "Surj Consortium Inc" in body
+    assert "Wyoming profit corporation" in body
+    assert "2026-001992735" in body
+
+
+def test_login_page_shows_the_operator_identity(client, settings):
+    """A visitor handing over credentials should be able to see who runs the site."""
+    settings.LEGAL_ENTITY_NAME = "Surj Consortium Inc"
+    settings.LEGAL_ENTITY_TYPE = "Wyoming profit corporation"
+    settings.LEGAL_REGISTRATION_NUMBER = "2026-001992735"
+    settings.LEGAL_ADDRESS = "30 N Gould St Ste R, Sheridan, WY 82801"
+    settings.LEGAL_CONTACT_EMAIL = "legal@example.test"
+
+    body = client.get(reverse("account_login")).content.decode()
+    assert "Surj Consortium Inc" in body
+    assert "2026-001992735" in body
+    assert reverse("legal:terms") in body
+    assert reverse("legal:privacy") in body
+
+
+def test_a_tax_identifier_is_never_a_legal_setting():
+    """EIN-style numbers are not published, so there must be no setting for one."""
+    from django.conf import settings
+
+    legal_settings = [name for name in dir(settings) if name.startswith("LEGAL_")]
+    assert legal_settings, "expected legal settings to exist"
+    assert not any("EIN" in name.upper() or "TAX" in name.upper() for name in legal_settings)
+
+
+def test_company_footer_omits_empty_optional_fields(client, settings):
+    settings.LEGAL_ENTITY_NAME = "Bare Entity Ltd"
+    settings.LEGAL_ENTITY_TYPE = ""
+    settings.LEGAL_REGISTRATION_NUMBER = ""
+    settings.LEGAL_JURISDICTION = ""
+    settings.LEGAL_ADDRESS = ""
+    settings.LEGAL_CONTACT_EMAIL = "legal@example.test"
+
+    body = client.get(reverse("legal:terms")).content.decode()
+    assert "Bare Entity Ltd" in body
+    assert "Registration no." not in body

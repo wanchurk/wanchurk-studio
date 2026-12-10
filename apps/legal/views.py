@@ -33,6 +33,8 @@ def _context(current_page: str) -> dict:
         "brand_name": settings.BRAND_NAME,
         "legal_entity": settings.LEGAL_ENTITY_NAME,
         "legal_contact_email": settings.LEGAL_CONTACT_EMAIL,
+        "legal_entity_type": getattr(settings, "LEGAL_ENTITY_TYPE", ""),
+        "legal_registration_number": getattr(settings, "LEGAL_REGISTRATION_NUMBER", ""),
         "legal_jurisdiction": settings.LEGAL_JURISDICTION,
         "legal_address": settings.LEGAL_ADDRESS,
         "legal_effective_date": settings.LEGAL_EFFECTIVE_DATE,

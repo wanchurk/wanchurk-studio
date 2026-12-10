@@ -31,7 +31,7 @@
 
 <h2>2. Who We Are</h2>
 <p>
-    The Service is operated by {{ legal_entity }}{% if legal_address %}, {{ legal_address }}{% endif %}.
+    The Service is operated by {{ legal_entity }}{% if legal_entity_type %}, a {{ legal_entity_type }}{% endif %}{% if legal_registration_number %} (registration no. {{ legal_registration_number }}){% endif %}{% if legal_address %}, {{ legal_address }}{% endif %}.
     You can contact us at {{ legal_contact_email }}.
 </p>
 

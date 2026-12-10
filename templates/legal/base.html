@@ -63,9 +63,10 @@
         {% endfor %}
     </div>
     <div style="max-width: 42rem; margin: 0 auto; padding: 0 1.5rem 2rem; font-size: .75rem; color: var(--text-secondary); line-height: 1.6;">
-        &copy; {% now "Y" %} {{ legal_entity }}. All rights reserved.
-        {% if legal_contact_email %}<br>Contact: {{ legal_contact_email }}{% endif %}
+        &copy; {% now "Y" %} {{ legal_entity }}{% if legal_entity_type %}, a {{ legal_entity_type }}{% endif %}. All rights reserved.
+        {% if legal_registration_number %}<br>Registration no. {{ legal_registration_number }}{% if legal_jurisdiction %} · {{ legal_jurisdiction }}{% endif %}{% endif %}
         {% if legal_address %}<br>{{ legal_address }}{% endif %}
+        {% if legal_contact_email %}<br>Contact: {{ legal_contact_email }}{% endif %}
     </div>
 </footer>
 

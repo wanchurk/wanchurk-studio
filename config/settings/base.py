@@ -123,6 +123,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "apps.notifications.context_processors.unread_notification_count",
                 "apps.common.context_processors.brand",
+                "apps.legal.context_processors.legal_identity",
                 "apps.common.context_processors.sidebar_context",
                 "apps.onboarding.context_processors.onboarding_checklist",
                 "apps.intelligence.context_processors.intelligence_flag",
@@ -819,4 +820,8 @@ LEGAL_ENTITY_NAME = env("LEGAL_ENTITY_NAME", default="[OPERATING ENTITY — TO B
 LEGAL_CONTACT_EMAIL = env("LEGAL_CONTACT_EMAIL", default="[CONTACT EMAIL — TO BE COMPLETED]")
 LEGAL_JURISDICTION = env("LEGAL_JURISDICTION", default="[GOVERNING LAW / JURISDICTION — TO BE COMPLETED]")
 LEGAL_ADDRESS = env("LEGAL_ADDRESS", default="")
+#: Legal form, e.g. "Wyoming profit corporation". Shown next to the name.
+LEGAL_ENTITY_TYPE = env("LEGAL_ENTITY_TYPE", default="")
+#: State filing number. Never a tax identifier — see apps/legal/context_processors.
+LEGAL_REGISTRATION_NUMBER = env("LEGAL_REGISTRATION_NUMBER", default="")
 LEGAL_EFFECTIVE_DATE = env("LEGAL_EFFECTIVE_DATE", default="[EFFECTIVE DATE — TO BE COMPLETED]")
