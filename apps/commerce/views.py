@@ -12,7 +12,7 @@ from apps.members.decorators import membership_permissions, require_permission
 from .channels import ChannelError, get_adapter
 from .forms import ConversationForm, TriageForm
 from .ingest import ingest_conversation
-from .models import Shop, SupportConversation
+from .models import ConversationMessage, Shop, SupportConversation
 
 
 def _render_inbox(request, workspace_id, *, selected=None, triage_form=None, conflict_draft=None, response_status=200):
@@ -76,6 +76,18 @@ def create(request, workspace_id):
         conversation.workspace_id = workspace_id
         conversation.created_by = request.user
         conversation.save()
+        # Every conversation has at least one message so the thread view is uniform
+        # whether the ticket was typed in or arrived from a channel adapter.
+        ConversationMessage.objects.create(
+            conversation=conversation,
+            direction=ConversationMessage.Direction.INBOUND,
+            body=conversation.body,
+            author_label=conversation.buyer_alias,
+            delivery_status=ConversationMessage.Delivery.RECEIVED,
+        )
+        SupportConversation.objects.filter(pk=conversation.pk).update(
+            last_message_at=timezone.now(), updated_at=timezone.now()
+        )
         return redirect("commerce:conversation", workspace_id=workspace_id, conversation_id=conversation.pk)
     return render(request, "commerce/create.html", {"workspace_id": workspace_id, "form": form})
 

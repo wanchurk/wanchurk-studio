@@ -71,8 +71,18 @@
                 </dl>
             </header>
             <div class="ops-message">
-                <h3>{% trans 'Buyer message' %}</h3>
+                <h3>{% trans 'Conversation thread' %}</h3>
+                {% for message in selected.messages.all %}
+                <div class="ops-thread-item">
+                    <p class="ops-eyebrow">
+                        {{ message.get_direction_display }}{% if message.author_label %} · {{ message.author_label }}{% endif %}
+                        · <time datetime="{{ message.created_at|date:'c' }}">{{ message.created_at|date:"Y-m-d H:i" }}</time>
+                    </p>
+                    <pre>{{ message.body }}</pre>
+                </div>
+                {% empty %}
                 <pre>{{ selected.body }}</pre>
+                {% endfor %}
             </div>
             {% if can_triage %}
             {% if conflict_draft is not None %}

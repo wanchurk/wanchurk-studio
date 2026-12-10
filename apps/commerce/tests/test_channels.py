@@ -105,8 +105,12 @@ class TestChannelRegistry:
 
         try:
             assert "test-fake" in available_channels()
+            shop.channel = "test-fake"
+            shop.save(update_fields=["channel"])
             run, results = run_sync(shop, source="test")
+            assert run.fetched == 1
             assert len(results) == 1
+            assert results[0].conversation.external_id == "fake-1"
         finally:
             from apps.commerce import channels
 
@@ -242,7 +246,10 @@ class TestWebhookGuard:
 
 
 class TestTriageScreenStillWorks:
-    def test_a_legacy_ticket_renders_with_its_thread(self, workspace, org_owner, shop):
+    def test_a_legacy_ticket_renders_with_its_thread(self, workspace, org_owner, shop, commerce_urls):
+        from apps.members.models import WorkspaceMembership
+
+        WorkspaceMembership.objects.create(user=org_owner, workspace=workspace, workspace_role="manager")
         conversation = SupportConversation.objects.create(
             workspace=workspace,
             shop=shop,
