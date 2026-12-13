@@ -11,7 +11,7 @@
 <body data-operations-console hx-history="false">
 <a class="mc-skip" href="#console-main">{% trans 'Skip to main content' %}</a>
 <header class="mc-top"><div class="mc-top-inner">
-  <a class="mc-brand" href="{% url 'member_ops:dashboard' %}"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18m4-12h5m-5 5h5"/></svg><span>{% trans 'Website administration' %}</span></a>
+  <a class="mc-brand" href="{% url 'dashboard' %}" data-home-link="operations" title="{% if ui_is_zh %}返回我的主页{% else %}Go to my home{% endif %}" aria-label="{% if ui_is_zh %}返回我的主页{% else %}Go to my home{% endif %}"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18m4-12h5m-5 5h5"/></svg><span>{% trans 'Website administration' %}</span></a>
   <div class="mc-tools">
     <form method="post" action="{% url 'ui_zh:set_language' %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="mc-tool" name="lang" value="{% if ui_is_zh %}en{% else %}zh{% endif %}" type="submit" lang="{% if ui_is_zh %}en{% else %}zh{% endif %}">{% if ui_is_zh %}English{% else %}中文{% endif %}</button></form>
     <form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}<input type="hidden" name="return_to" value="operations"><button class="mc-tool" type="submit">{% trans 'Sign out' %}</button></form>

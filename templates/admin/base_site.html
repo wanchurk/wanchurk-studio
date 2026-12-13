@@ -1,6 +1,7 @@
 {% extends 'admin/base_site.html' %}
 {% load i18n %}
 {% block userlinks %}
+<a href="{% url 'dashboard' %}">{% if ui_is_zh %}我的主页{% else %}My home{% endif %}</a> /
 {% if user.is_active and user.is_staff and perms.platform_ops.view_operations %}{% url 'member_ops:dashboard' as member_ops_home %}{% if member_ops_home %}<a href="{{ member_ops_home }}">{% trans 'Membership operations' %}</a> / {% endif %}{% endif %}
 {{ block.super }}
 {% endblock %}

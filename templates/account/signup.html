@@ -20,9 +20,9 @@
 <div class="w-full max-w-md px-4">
     <!-- Logo & Header -->
     <div class="text-center mb-8">
-        <div class="inline-flex items-center justify-center w-12 h-12 mb-4">
+        <a href="{% url 'dashboard' %}" aria-label="{% if ui_is_zh %}返回首页{% else %}Home{% endif %}" class="inline-flex items-center justify-center w-12 h-12 mb-4">
             <img src="{% static 'img/wanchurk-studio-logo.png' %}" alt="{{ brand_name }}" class="w-12 h-12 object-contain">
-        </div>
+        </a>
         <span class="block text-[11px] font-semibold uppercase tracking-widest mb-2" style="color: #93a240;">{% blocktrans with product=brand_name %}{{ product }} · Studio{% endblocktrans %}</span>
         <h1 class="text-2xl font-bold tracking-tight" style="color: var(--text-primary);">
             {% trans "Create your account" %}

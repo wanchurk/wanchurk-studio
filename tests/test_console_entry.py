@@ -40,11 +40,13 @@ def _settings_sidebar(page):
     return page.content.decode().split('<nav class="sidebar-nav ', 1)[1].split("</nav>", 1)[0]
 
 
-def test_operator_default_is_operations_not_the_remembered_workspace(client, operator):
+def test_operator_home_links_to_operations_and_the_remembered_workspace(client, operator):
     calendar = reverse("calendar:calendar", args=[operator.last_workspace_id])
     client.force_login(operator)
     home = client.get("/")
-    assert home.status_code == 302 and home.url == "/operations/"
+    assert home.status_code == 200 and b'href="/operations/"' in home.content
+    assert calendar in home.content.decode()
+    assert client.get("/operations/").status_code == 200
     assert client.get(calendar).status_code == 200  # Explicit workspace navigation remains available.
 
 
@@ -56,7 +58,8 @@ def test_workspace_default_without_platform_access(client, user, view_grant, sta
         user.user_permissions.add(view_grant)
     client.force_login(user)
     home = client.get("/")
-    assert home.status_code == 302 and home.url == reverse("calendar:calendar", args=[user.last_workspace_id])
+    assert home.status_code == 200 and b'href="/operations/"' not in home.content
+    assert reverse("calendar:calendar", args=[user.last_workspace_id]) in home.content.decode()
     assert 'href="/operations/"' not in _settings_sidebar(client.get(reverse("api_keys:list")))
     assert client.get("/operations/").status_code == 403
 
@@ -81,15 +84,17 @@ def test_removing_group_grant_removes_both_operations_entry_points(client, user,
     user.save(update_fields=["is_staff"])
     client.force_login(user)
     settings_url = reverse("api_keys:list")
-    assert client.get("/").url == "/operations/"
+    assert b'href="/operations/"' in client.get("/").content
     assert 'href="/operations/"' in _settings_sidebar(client.get(settings_url))
     group.permissions.remove(view_grant)
-    assert client.get("/").url == reverse("calendar:calendar", args=[user.last_workspace_id])
+    home = client.get("/")
+    assert home.status_code == 200 and b'href="/operations/"' not in home.content
+    assert reverse("calendar:calendar", args=[user.last_workspace_id]) in home.content.decode()
     assert 'href="/operations/"' not in _settings_sidebar(client.get(settings_url))
     assert client.get("/operations/").status_code == 403
 
 
-def test_first_operator_login_requires_terms_then_lands_in_operations(operator):
+def test_first_operator_login_requires_terms_then_offers_operations(operator):
     operator.tos_accepted_at = None
     operator.save(update_fields=["tos_accepted_at"])
     client = Client(enforce_csrf_checks=True, REMOTE_ADDR="192.0.2.30")
@@ -111,7 +116,9 @@ def test_first_operator_login_requires_terms_then_lands_in_operations(operator):
     accepted = client.post(terms, {**form, "agree": "on"}, follow=True)
     operator.refresh_from_db()
     assert operator.tos_accepted_at is not None
-    assert accepted.status_code == 200 and accepted.wsgi_request.path == "/operations/"
+    assert accepted.status_code == 200 and accepted.wsgi_request.path == "/"
+    assert b'href="/operations/"' in accepted.content
+    assert client.get("/operations/").status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -200,7 +207,9 @@ def test_bookmarked_login_authenticates_a_member_without_granting_console_access
         reverse("account_login"), {"login": user.email, "password": "testpass123", "next": "/operations/"}, follow=True
     )
     assert signed_in.status_code == 403 and signed_in.wsgi_request.user == user
-    assert client.get("/").url == reverse("calendar:calendar", args=[user.last_workspace_id])
+    home = client.get("/")
+    assert home.status_code == 200 and b'href="/operations/"' not in home.content
+    assert reverse("calendar:calendar", args=[user.last_workspace_id]) in home.content.decode()
 
 
 def test_disallowed_next_never_redirects_off_site(client, user):
@@ -209,7 +218,9 @@ def test_disallowed_next_never_redirects_off_site(client, user):
         {"login": user.email, "password": "testpass123", "next": "https://other.example.com/operations/"},
     )
     assert signed_in.status_code == 302 and signed_in.url == "/"
-    assert client.get(signed_in.url).url == reverse("calendar:calendar", args=[user.last_workspace_id])
+    home = client.get(signed_in.url)
+    assert home.status_code == 200 and b"data-member-home" in home.content
+    assert reverse("calendar:calendar", args=[user.last_workspace_id]) in home.content.decode()
 
 
 def test_console_logout_requires_csrf_ends_session_and_returns_to_console_signin(operator):

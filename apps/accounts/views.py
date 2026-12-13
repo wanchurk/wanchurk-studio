@@ -5,7 +5,8 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.utils.translation import gettext
-from django.views.decorators.http import require_http_methods, require_POST
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 
 def health_check(request):
@@ -13,39 +14,14 @@ def health_check(request):
     return JsonResponse({"status": "ok"})
 
 
+@never_cache
 @login_required
+@require_safe
 def dashboard(request):
-    """Use the operations home for its staff, otherwise the member's workspace."""
-    from apps.members.models import WorkspaceMembership
-    from apps.platform_ops.access import VIEW_OPERATIONS, allowed
+    """The root is the signed-in customer's home, not an implicit console login."""
+    from .home import home_context
 
-    user = request.user
-    if allowed(user, VIEW_OPERATIONS):
-        return redirect("member_ops:dashboard")
-
-    # Only trust last_workspace_id if the user still has an active membership
-    # in that workspace. Otherwise the org may have been deleted out from under
-    # them and we'd redirect into a 403.
-    if user.last_workspace_id:
-        if WorkspaceMembership.objects.filter(
-            user=user,
-            workspace_id=user.last_workspace_id,
-            workspace__is_archived=False,
-        ).exists():
-            return redirect("calendar:calendar", workspace_id=user.last_workspace_id)
-        user.last_workspace_id = None
-        user.save(update_fields=["last_workspace_id"])
-
-    # Fallback: try to find any workspace the user belongs to
-    membership = (
-        WorkspaceMembership.objects.filter(user=user, workspace__is_archived=False).select_related("workspace").first()
-    )
-    if membership:
-        user.last_workspace_id = membership.workspace.id
-        user.save(update_fields=["last_workspace_id"])
-        return redirect("calendar:calendar", workspace_id=membership.workspace.id)
-
-    return render(request, "accounts/dashboard.html")
+    return render(request, "accounts/dashboard.html", home_context(request))
 
 
 @login_required

@@ -1,70 +1,112 @@
 {% extends "base.html" %}
-{% load i18n %}
-
-{% block page_title %}Dashboard{% endblock %}
-
+{% load static i18n tz %}
+{% block title %}{% if ui_is_zh %}我的主页{% else %}My home{% endif %} · {{ brand_name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/member-home.css' %}">{% endblock %}
 {% block content %}
-<div style="display: flex; align-items: center; justify-content: center; min-height: calc(100vh - 200px);">
-    <div style="text-align: center; max-width: 480px; padding: 0 24px;">
-        <!-- Icon -->
-        <div style="
-            width: 64px; height: 64px; margin: 0 auto 24px;
-            background: var(--primary-soft);
-            border: 1.5px solid var(--primary-muted);
-            border-radius: var(--radius-xl);
-            display: flex; align-items: center; justify-content: center;
-        ">
-            <svg width="28" height="28" fill="none" stroke="var(--primary)" viewBox="0 0 24 24" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/>
-            </svg>
+{% timezone display_tz %}
+<div class="member-home" data-member-home hx-history="false">
+    <header class="home-header">
+        <h1>{% if ui_is_zh %}我的主页{% else %}My home{% endif %}</h1>
+        <div class="home-actions">
+            {% if user.is_active and user.is_staff and perms.platform_ops.view_operations %}
+            <a class="home-link" href="{% url 'member_ops:dashboard' %}">{% trans 'Membership operations' %} <span aria-hidden="true">↗</span></a>
+            {% endif %}
+            {% if request.workspace %}
+            <a class="home-action" href="{% url 'calendar:calendar' workspace_id=request.workspace.pk %}?mode=calendar">
+                <svg width="16" height="16" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="4" width="16" height="14" rx="2"/><path d="M6 2v4m8-4v4M2 9h16"/></svg>
+                {% if ui_is_zh %}发布日历{% else %}Publishing calendar{% endif %}
+            </a>
+            {% endif %}
         </div>
-
-        <!-- Heading -->
-        <h2 style="
-            font-family: var(--font-display);
-            font-size: 1.75rem;
-            font-weight: 700;
-            color: var(--text-primary);
-            letter-spacing: -0.015em;
-            margin-bottom: 8px;
-        ">{% trans "No workspaces yet" %}</h2>
-
-        <p style="
-            font-size: 0.9375rem;
-            color: var(--text-secondary);
-            line-height: 1.7;
-            margin-bottom: 32px;
-        ">{% trans "Create a workspace to start scheduling posts, managing content, and collaborating with your team." %}</p>
-
-        <!-- Create workspace form -->
-        <form method="post" action="{% url 'workspaces:create' %}" style="
-            background: var(--surface-0);
-            border: 1px solid var(--border);
-            border-radius: var(--radius-xl);
-            padding: 24px;
-            box-shadow: var(--shadow-sm);
-            text-align: left;
-        ">
-            {% csrf_token %}
-            <label style="
-                display: block;
-                font-size: 0.8125rem;
-                font-weight: 600;
-                color: var(--text-primary);
-                margin-bottom: 6px;
-            ">{% trans "Workspace name" %}</label>
-            <input
-                type="text"
-                name="name"
-                placeholder="{% trans 'e.g. My Brand, Client Name' %}"
-                required
-                class="form-input-styled"
-                style="margin-bottom: 16px;"
-            >
-            <button type="submit" class="btn-brand">
-                {% trans "Create Workspace" %}
-            </button>
-        </form>
+    </header>
+    <div class="home-grid">
+        <div class="home-stack">
+            {% if request.workspace %}
+            {% with ws=request.workspace %}
+            <section class="home-panel" aria-labelledby="home-workspace">
+                <div class="home-line">
+                    <span class="home-note">{% if ui_is_zh %}当前工作区{% else %}Current workspace{% endif %}</span>
+                    <span class="home-note">{% if home_custom_role %}<code>{{ home_custom_role.name }}</code>{% else %}{{ home_role }}{% endif %}</span>
+                </div>
+                <h2 id="home-workspace" class="home-workspace"><code>{{ ws.name }}</code></h2>
+                <p class="home-meta">{% if request.org %}<code>{{ request.org.name }}</code> · {% endif %}<code>{{ display_tz }}</code></p>
+                <div class="home-stats">
+                    {% if sidebar_can_manage_channels %}<a href="{% url 'social_accounts:list' workspace_id=ws.id %}">{% else %}<div>{% endif %}
+                        <span>{% trans 'Connected accounts' %}</span><strong data-home-metric="connected">{{ connected }}</strong>
+                    {% if sidebar_can_manage_channels %}</a>{% else %}</div>{% endif %}
+                    <a href="{% url 'calendar:publish_tab_drafts' workspace_id=ws.id %}"><span>{% if ui_is_zh %}草稿{% else %}Drafts{% endif %}</span><strong data-home-metric="draft">{{ counts.draft }}</strong></a>
+                    <a href="{% url 'calendar:publish_tab_queue' workspace_id=ws.id %}"><span>{% trans 'Scheduled' %}</span><strong data-home-metric="scheduled">{{ counts.scheduled }}</strong></a>
+                    <a href="{% url 'calendar:publish_tab_sent' workspace_id=ws.id %}"><span>{% trans 'Published' %}</span><strong data-home-metric="published">{{ counts.published }}</strong></a>
+                </div>
+                <p class="home-note">{% if ui_is_zh %}同一条内容发往多个账号时，每个账号单独计数。{% else %}Each destination account counts separately, even for the same post.{% endif %}</p>
+                {% if counts.failed %}<a class="home-alert" href="{% url 'calendar:publish_tab_sent' workspace_id=ws.id %}"><span>{% if ui_is_zh %}发布失败{% else %}Failed to publish{% endif %} · <b data-home-metric="failed">{{ counts.failed }}</b></span><span>{% if ui_is_zh %}查看记录{% else %}View history{% endif %} →</span></a>{% endif %}
+            </section>
+            <section class="home-panel" aria-labelledby="home-queue">
+                <div class="home-line"><h2 id="home-queue">{% if ui_is_zh %}即将发布{% else %}Up next{% endif %}</h2><a class="home-link" href="{% url 'calendar:publish_tab_queue' workspace_id=ws.id %}">{% if ui_is_zh %}全部排期{% else %}Full queue{% endif %} →</a></div>
+                {% if upcoming %}
+                <div class="home-slot-list">
+                {% for item in upcoming %}
+                <a class="home-slot" href="{% url 'calendar:calendar' workspace_id=ws.id %}?mode=calendar&amp;date={{ item.effective_at|date:'Y-m-d' }}&amp;view=day">
+                    <time datetime="{{ item.effective_at|date:'c' }}">{{ item.effective_at|date:'m-d' }}<b>{{ item.effective_at|date:'H:i' }}</b></time>
+                    <span><code>{{ item.social_account.account_name }}</code><small>{{ item.social_account.get_platform_display }}</small></span>
+                    <span aria-hidden="true">→</span>
+                </a>
+                {% endfor %}
+                </div>
+                {% else %}
+                <div class="home-quiet">
+                    {% if not connected and sidebar_can_manage_channels %}
+                    <p>{% if ui_is_zh %}连接社交账号后，就可以在日历中安排发布。{% else %}Connect a social account to schedule your first post.{% endif %}</p>
+                    <a class="home-link" href="{% url 'social_accounts:connect' workspace_id=ws.id %}">{% if ui_is_zh %}连接账号{% else %}Connect account{% endif %} →</a>
+                    {% else %}
+                    <p>{% if ui_is_zh %}暂无即将发布的内容。{% else %}No upcoming posts.{% endif %}</p>
+                    {% if sidebar_can_create_posts %}<a class="home-link" href="{% url 'composer:compose' workspace_id=ws.id %}">{% if ui_is_zh %}新建帖子{% else %}Create post{% endif %} →</a>{% endif %}
+                    {% endif %}
+                </div>
+                {% endif %}
+                {% if sidebar_can_use_inbox %}<div class="home-panel-footer"><a class="home-link" href="{% url 'inbox:feed' workspace_id=ws.id %}">{% if ui_is_zh %}社交收件箱{% else %}Social inbox{% endif %} →</a><span class="home-note">{% if ui_is_zh %}未读{% else %}Unread{% endif %} · {{ sidebar_unread_inbox_count }}</span></div>{% endif %}
+            </section>
+            {% endwith %}
+            {% else %}
+            <section class="home-panel home-empty" data-home-empty>
+                <h2>{% trans 'No workspaces yet' %}</h2>
+                {% if can_create_workspace %}
+                <form method="post" action="{% url 'workspaces:create' %}">{% csrf_token %}
+                    <label for="home-workspace-name">{% trans 'Workspace name' %}</label>
+                    <input id="home-workspace-name" class="form-input-styled" type="text" name="name" maxlength="100" required>
+                    <button type="submit" class="btn-brand">{% trans 'Create Workspace' %}</button>
+                </form>
+                {% else %}<p class="home-note">{% if ui_is_zh %}请联系团队管理员加入工作区。{% else %}Ask your team administrator for workspace access.{% endif %}</p>{% endif %}
+            </section>
+            {% endif %}
+        </div>
+        <div class="home-stack">
+            <section class="home-panel" aria-labelledby="home-name">
+                <div class="home-identity">
+                    {% if user.avatar %}<img class="home-avatar" src="{{ user.avatar.url }}" alt="">{% else %}<span class="home-avatar" aria-hidden="true">{{ user.display_name|first|upper }}</span>{% endif %}
+                    <div><h2 id="home-name"><code>{{ user.display_name }}</code></h2><small><code>{{ user.email }}</code></small></div>
+                </div>
+                <dl class="home-data">
+                    <div><dt>{% if ui_is_zh %}邮箱状态{% else %}Email status{% endif %}</dt><dd>{% if email_verified %}<span class="home-verified">{% if ui_is_zh %}已验证{% else %}Verified{% endif %}</span>{% else %}{% if ui_is_zh %}未验证{% else %}Not verified{% endif %}{% endif %}</dd></div>
+                    <div><dt>{% if ui_is_zh %}注册日期{% else %}Member since{% endif %}</dt><dd>{{ user.created_at|date:'Y-m-d' }}</dd></div>
+                    <div><dt>{% if ui_is_zh %}最近登录{% else %}Last sign-in{% endif %}</dt><dd>{% if user.last_login %}{{ user.last_login|date:'Y-m-d H:i' }}{% else %}—{% endif %}</dd></div>
+                    <div><dt>{% if ui_is_zh %}我的工作区{% else %}My workspaces{% endif %}</dt><dd>{{ sidebar_workspaces|length }}</dd></div>
+                </dl>
+                <div class="home-panel-footer"><a class="home-link" href="{% url 'accounts:settings' %}">{% if ui_is_zh %}账号设置{% else %}Account settings{% endif %} →</a></div>
+            </section>
+            {% url 'billing:manage' as home_billing_url %}
+            {% if home_billing and home_billing_url %}
+            <section class="home-panel" data-home-billing>
+                <h2>{% if ui_is_zh %}团队订阅与积分{% else %}Team subscription &amp; credits{% endif %}</h2>
+                <dl class="home-data">
+                    <div><dt>{% if ui_is_zh %}当前套餐{% else %}Current plan{% endif %}</dt><dd>{% if home_billing.plan %}<code>{{ home_billing.plan.name }}</code>{% else %}{% if ui_is_zh %}暂无有效订阅{% else %}No active plan{% endif %}{% endif %}</dd></div>
+                    <div><dt>{% if ui_is_zh %}可用积分{% else %}Available credits{% endif %}</dt><dd>{{ home_billing.available }}</dd></div>
+                </dl>
+                <div class="home-panel-footer"><a class="home-link" href="{{ home_billing_url }}">{% if ui_is_zh %}管理订阅{% else %}Manage subscription{% endif %} →</a></div>
+            </section>
+            {% endif %}
+        </div>
     </div>
 </div>
+{% endtimezone %}
 {% endblock %}
