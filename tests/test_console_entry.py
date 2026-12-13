@@ -40,14 +40,35 @@ def _settings_sidebar(page):
     return page.content.decode().split('<nav class="sidebar-nav ', 1)[1].split("</nav>", 1)[0]
 
 
-def test_operator_home_links_to_operations_and_the_remembered_workspace(client, operator):
+def _assert_customer_page(page):
+    assert page.status_code == 200
+    body = page.content.decode()
+    assert "/operations/" not in body
+    assert 'data-member-nav="operations"' not in body
+    assert "会员运营后台" not in body and "Membership operations" not in body
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+@pytest.mark.parametrize("superuser", [False, True])
+def test_authorized_operators_see_only_customer_navigation(client, operator, lang, superuser):
+    if superuser:
+        operator.is_superuser = True
+        operator.save(update_fields=["is_superuser"])
     calendar = reverse("calendar:calendar", args=[operator.last_workspace_id])
     client.force_login(operator)
+    client.cookies["ui_lang"] = lang
     home = client.get("/")
-    assert home.status_code == 200 and b'href="/operations/"' in home.content
+    _assert_customer_page(home)
     assert calendar in home.content.decode()
+    for path in (calendar, reverse("referrals:home")):
+        page = client.get(path)
+        _assert_customer_page(page)
+        assert b'data-member-nav="referrals"' in page.content
+    _assert_customer_page(client.get(reverse("accounts:settings")))
     assert client.get("/operations/").status_code == 200
-    assert client.get(calendar).status_code == 200  # Explicit workspace navigation remains available.
+    if superuser:
+        admin = client.get(reverse("admin:index"))
+        assert admin.status_code == 200 and b'href="/operations/"' in admin.content
 
 
 @pytest.mark.parametrize(("staff", "grant"), [(False, False), (True, False), (False, True)])
@@ -65,18 +86,17 @@ def test_workspace_default_without_platform_access(client, user, view_grant, sta
 
 
 @pytest.mark.parametrize("route", ["api_keys:list", "workspaces:settings"])
-@pytest.mark.parametrize(("lang", "label"), [("zh", "会员运营后台"), ("en", "Membership operations")])
-def test_settings_sidebars_have_a_labelled_return_link_for_operators(client, operator, lang, label, route):
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_settings_sidebars_do_not_expose_operations(client, operator, lang, route):
     client.force_login(operator)
     client.cookies["ui_lang"] = lang
     path = reverse(route, args=[operator.last_workspace_id] if route == "workspaces:settings" else [])
-    sidebar = _settings_sidebar(client.get(path))
-    link = re.search(r'<a\b[^>]*href="/operations/"[^>]*>(.*?)</a>', sidebar, re.S)
-    assert link and strip_tags(link[1]).strip() == label
-    assert 'href="/referrals/"' not in sidebar  # Settings did not gain the entire member menu.
+    page = client.get(path)
+    _assert_customer_page(page)
+    assert 'href="/referrals/"' not in _settings_sidebar(page)
 
 
-def test_removing_group_grant_removes_both_operations_entry_points(client, user, view_grant):
+def test_group_grant_changes_console_access_not_customer_navigation(client, user, view_grant):
     group = Group.objects.create(name="Synthetic operations readers")
     group.permissions.add(view_grant)
     user.groups.add(group)
@@ -84,8 +104,9 @@ def test_removing_group_grant_removes_both_operations_entry_points(client, user,
     user.save(update_fields=["is_staff"])
     client.force_login(user)
     settings_url = reverse("api_keys:list")
-    assert b'href="/operations/"' in client.get("/").content
-    assert 'href="/operations/"' in _settings_sidebar(client.get(settings_url))
+    _assert_customer_page(client.get("/"))
+    _assert_customer_page(client.get(settings_url))
+    assert client.get("/operations/").status_code == 200
     group.permissions.remove(view_grant)
     home = client.get("/")
     assert home.status_code == 200 and b'href="/operations/"' not in home.content
@@ -94,7 +115,7 @@ def test_removing_group_grant_removes_both_operations_entry_points(client, user,
     assert client.get("/operations/").status_code == 403
 
 
-def test_first_operator_login_requires_terms_then_offers_operations(operator):
+def test_first_operator_login_requires_terms_then_opens_customer_home(operator):
     operator.tos_accepted_at = None
     operator.save(update_fields=["tos_accepted_at"])
     client = Client(enforce_csrf_checks=True, REMOTE_ADDR="192.0.2.30")
@@ -117,7 +138,7 @@ def test_first_operator_login_requires_terms_then_offers_operations(operator):
     operator.refresh_from_db()
     assert operator.tos_accepted_at is not None
     assert accepted.status_code == 200 and accepted.wsgi_request.path == "/"
-    assert b'href="/operations/"' in accepted.content
+    _assert_customer_page(accepted)
     assert client.get("/operations/").status_code == 200
 
 

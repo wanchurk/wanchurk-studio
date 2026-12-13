@@ -7,12 +7,3 @@
     <span class="sidebar-nav-label">{% trans 'Referral rewards' %}</span>
 </a>
 {% endif %}
-{% if user.is_active and user.is_staff and perms.platform_ops.view_operations %}
-{% url 'member_ops:dashboard' as member_ops_home %}
-{% if member_ops_home %}
-<a href="{{ member_ops_home }}" data-member-nav="operations" class="mb-1 sidebar-nav-item{% if request.resolver_match.app_name == 'member_ops' %} active{% endif %}"
-   title="{% trans 'Membership operations' %}" aria-label="{% trans 'Membership operations' %}"{% if request.resolver_match.app_name == 'member_ops' %} aria-current="page"{% endif %}>
-    <svg class="flex-shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/></svg>
-    <span class="sidebar-nav-label">{% trans 'Membership operations' %}</span>
-</a>
-{% endif %}{% endif %}

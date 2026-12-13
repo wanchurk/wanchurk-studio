@@ -69,7 +69,7 @@ def test_workspace_icons_link_home_independently_of_switcher(client, user):
     assert links.homes["sidebar"] == links.homes["compact"] == links.homes["navigation"] == "/"
 
 
-def test_operator_can_go_home_and_back(client, user):
+def test_console_logo_goes_to_a_customer_home_without_a_console_link(client, user):
     user.is_staff = user.is_superuser = True
     user.save(update_fields=["is_staff", "is_superuser"])
     client.force_login(user)
@@ -77,7 +77,8 @@ def test_operator_can_go_home_and_back(client, user):
     assert page.status_code == 200 and Links(page).homes["operations"] == "/"
     home = client.get("/")
     assert home.status_code == 200 and b"data-member-home" in home.content
-    assert b'href="/operations/"' in home.content and b"data-operations-console" not in home.content
+    assert b"/operations/" not in home.content and b"data-operations-console" not in home.content
+    assert b'data-member-nav="referrals"' in home.content
 
 
 def test_counts_follow_the_active_workspace_and_account_not_the_parent(client, user):

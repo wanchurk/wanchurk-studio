@@ -8,9 +8,6 @@
     <header class="home-header">
         <h1>{% if ui_is_zh %}我的主页{% else %}My home{% endif %}</h1>
         <div class="home-actions">
-            {% if user.is_active and user.is_staff and perms.platform_ops.view_operations %}
-            <a class="home-link" href="{% url 'member_ops:dashboard' %}">{% trans 'Membership operations' %} <span aria-hidden="true">↗</span></a>
-            {% endif %}
             {% if request.workspace %}
             <a class="home-action" href="{% url 'calendar:calendar' workspace_id=request.workspace.pk %}?mode=calendar">
                 <svg width="16" height="16" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="4" width="16" height="14" rx="2"/><path d="M6 2v4m8-4v4M2 9h16"/></svg>
