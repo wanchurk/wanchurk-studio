@@ -31,7 +31,11 @@ def sidebar_context(request):
         sidebar_channel_groups: accounts grouped by social network
         sidebar_connectable_platforms: platforms available to connect
     """
-    if not hasattr(request, "user") or not request.user.is_authenticated:
+    if (
+        getattr(request, "is_platform_console", False)
+        or not hasattr(request, "user")
+        or not request.user.is_authenticated
+    ):
         return {}
 
     from apps.members.decorators import membership_permissions

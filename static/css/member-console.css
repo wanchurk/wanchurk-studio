@@ -1,0 +1,27 @@
+/* The operator console is independent of the member workspace and needs no JavaScript. */
+[data-operations-console] { margin: 0; min-height: 100vh; color: #202a2c; background: #f6f7f5; font-family: var(--font-body, system-ui), sans-serif; }
+.mc-top { background: #243b3c; color: #fff; }
+.mc-top-inner { max-width: 89rem; min-height: 4rem; margin: 0 auto; padding: .65rem clamp(1rem, 2.6vw, 2.75rem); display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.mc-brand { display: inline-flex; align-items: center; gap: .65rem; color: #fff; text-decoration: none; font-weight: 700; font-size: 1.05rem; }
+.mc-brand svg { color: #a5d0bc; }
+.mc-tools { display: flex; align-items: center; gap: .2rem; }
+.mc-tool { padding: .5rem .65rem; border-radius: .3rem; background: transparent; color: #f3f8f5; cursor: pointer; font-size: .83rem; }
+.mc-tool:hover { background: #3b5353; }
+.mc-layout { display: grid; grid-template-columns: clamp(11rem, 15vw, 14.5rem) minmax(0, 1fr); align-items: start; gap: clamp(1.25rem, 2.8vw, 3rem); max-width: 89rem; margin: 0 auto; padding: 1.85rem clamp(1rem, 2.6vw, 2.75rem) 4rem; }
+.mc-aside { padding-block: .35rem; }
+#operations-navigation { display: grid; gap: .25rem; }
+#operations-navigation a { display: block; padding: .72rem .85rem; border-inline-start: .2rem solid transparent; border-radius: .28rem; color: #445357; text-decoration: none; font-size: .9rem; font-weight: 550; }
+#operations-navigation a:hover { color: #203e38; background: #e9efeb; }
+#operations-navigation [aria-current="page"] { color: #153f35; background: #e1ede6; border-inline-start-color: #2f6758; font-weight: 700; }
+.mc-main { min-width: 0; padding: clamp(1rem, 2.4vw, 2.2rem); border: 1px solid #dce1dc; border-radius: .65rem; background: var(--surface-0, white); }
+.mc-main .ops-module { margin: 0; width: 100%; }
+.mc-main .ops-panel + .ops-panel { margin-block-start: 1rem; }
+.mc-main .ops-module h1 { letter-spacing: -.024em; }
+.mc-main .ops-eyebrow { color: #42695b; }
+.mc-main .ops-module .btn-brand { background: #2d6253; color: white; }
+.mc-main .btn-brand:hover { background: #234f43; }
+.mc-skip { position: absolute; left: .75rem; top: .5rem; transform: translateY(-160%); background: white; color: #243b3c; padding: .4rem .75rem; z-index: 2; }
+.mc-skip:focus { transform: none; }
+[data-operations-console] :is(a,button,input,select):focus-visible { outline: 2px solid #3c7972; outline-offset: 2px; }
+.mc-top :is(a,button):focus-visible { outline-color: #b2e5d2; }
+@media (max-width: 48rem) { .mc-layout { display: block; padding-top: .7rem; } #operations-navigation { display: flex; gap: .2rem; flex-wrap: wrap; margin: 0 0 .5rem; } #operations-navigation a { padding: .45rem .6rem; } .mc-brand { font-size: .95rem; } }

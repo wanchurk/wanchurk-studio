@@ -1,0 +1,38 @@
+{% extends 'member_portal/base.html' %}
+{% load i18n %}
+{% block title %}{% trans 'Import verified receipts' %} · {{ brand_name }}{% endblock %}
+{% block content %}
+<section hx-history="false" class="ops-module member-ledger" aria-labelledby="import-title">
+  <header class="ops-module-header"><div><p class="ops-eyebrow"><a href="{% url 'member_ops:dashboard' %}">{% trans 'Membership operations' %}</a></p><h1 id="import-title">{% trans 'Import verified receipts' %}</h1><p>{% trans 'Use the payment time from the receipt, not the import date. An entire file is accepted or rejected together.' %}</p></div><a class="ops-secondary" href="{% url 'member_ops:csv_template' %}" download>{% trans 'Download blank CSV' %}</a></header>
+  {% if error %}<div class="ops-notice" role="alert"><strong>{% trans 'Nothing was imported' %}</strong><p>{% if error_row %}<span>{% trans 'CSV row' %}</span> {{ error_row }}{% if error_tx %} (<code>{{ error_tx }}</code>){% endif %}: {% endif %}<span>{{ error }}</span></p></div>{% endif %}
+  <section class="ops-panel ops-form-panel" id="receipt-review">
+    {% if business_only %}<p class="ops-footnote">{% trans 'You can reconcile members already shown on receipts or referrals. A new direct payer needs a reviewer with both import and directory access.' %}</p>{% endif %}
+    {% if review or file_review %}
+      <h2>{% trans 'Review before recording' %}</h2>
+      <p class="ops-footnote"><code>{{ file_name }}</code> · {% trans 'No changes have been saved.' %}</p>
+      {% if review %}<dl class="ops-metadata member-ledger-metrics"><div><dt>{% trans 'New entries' %}</dt><dd>{{ review.created }}</dd></div><div><dt>{% trans 'Already recorded' %}</dt><dd>{{ review.duplicates }}</dd></div></dl>{% endif %}
+      {% if file_totals %}<h3>{% trans 'Amounts in file, including repeated rows' %}</h3>
+      <div class="member-table-scroll"><table><thead><tr><th scope="col">{% trans 'Currency' %}</th><th scope="col">{% trans 'First-payment amount' %}</th><th scope="col">{% trans 'Renewal amount' %}</th><th scope="col">{% trans 'Refunded' %}</th></tr></thead><tbody>{% for row in file_totals %}<tr><th scope="row"><code>{{ row.currency }}</code></th><td>{{ row.first_payment }}</td><td>{{ row.renewal }}</td><td>{{ row.refund }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+      {% if needs_directory %}<p class="ops-notice" role="status">{% trans 'Have an operator with both receipt import and directory access review this file. Nothing was recorded.' %}</p><a class="ops-secondary" href="{% url 'member_ops:import_receipts' %}">{% trans 'Start over' %}</a>
+      {% else %}<form method="post" enctype="multipart/form-data" class="ops-form">{% csrf_token %}<input type="hidden" name="mode" value="confirm"><input type="hidden" name="ticket" value="{{ ticket }}">
+        <div class="ops-form-field"><label for="verified-file">{% trans 'Select the same file to confirm' %}</label><input id="verified-file" type="file" name="file" accept=".csv,text/csv" required></div>
+        <label><input type="checkbox" name="verified" required> {% trans 'I checked these entries against actual membership receipts or refunds.' %}</label>
+        <div class="ops-actions"><button class="btn-brand" type="submit">{% trans 'Confirm import' %}</button><a class="ops-secondary" href="{% url 'member_ops:import_receipts' %}">{% trans 'Start over' %}</a></div>
+      </form>{% endif %}
+    {% else %}
+      <h2>{% trans 'Preview a CSV file' %}</h2>
+      <form method="post" enctype="multipart/form-data" class="ops-form">{% csrf_token %}<input type="hidden" name="mode" value="preview">
+        <div class="ops-form-field"><label for="receipt-file">{% trans 'Verified membership receipts file' %}</label><input type="file" id="receipt-file" name="file" accept=".csv,text/csv" required></div>
+        <p class="ops-footnote">{% trans 'Use UTF-8 CSV. Use a distinct transaction ID and an explicit time zone for every receipt.' %}</p>
+        <p class="ops-footnote">{% trans 'USD or CNY; up to 500 data rows and 256 KiB per file.' %}</p>
+        <button class="btn-brand" type="submit">{% trans 'Preview file' %}</button>
+      </form>
+    {% endif %}
+  </section>
+  <section class="ops-panel ops-form-panel"><h2>{% trans 'How to classify entries' %}</h2><dl class="member-csv-legend">
+    <div><dt><code>first_payment</code></dt><dd>{% trans 'The member’s first actual payment, confirmed against their full payment history.' %}</dd></div>
+    <div><dt><code>renewal</code></dt><dd>{% trans 'A repeat payment. Record it as income; it never earns another referral reward.' %}</dd></div>
+    <div><dt><code>refund</code></dt><dd>{% trans 'Enter a positive refund amount and the original transaction ID. Use the same member and currency.' %} {% trans 'For a closed account, leave the refund email blank to use the original receipt.' %}</dd></div>
+  </dl></section>
+</section>
+{% endblock %}

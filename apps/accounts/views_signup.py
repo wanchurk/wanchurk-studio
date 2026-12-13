@@ -1,7 +1,10 @@
+from urllib.parse import urlsplit
+
 from allauth.account.views import LoginView, SignupView
 from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.socialaccount.views import SignupView as SocialSignupView
 from django.conf import settings
+from django.urls import Resolver404, resolve
 
 from .signup_links import custom_signup_url, pending_invite_email, signup_allowed
 
@@ -50,13 +53,28 @@ class SignupLinkLoginView(LoginView):
     """Login view whose "Sign up" link honors ``CUSTOM_SIGNUP_URL`` and ``SIGNUP_MODE``.
 
     allauth's ``signup_url`` (with its ``?next=`` passthrough) is kept when the
-    setting is empty or an invite is pending. The link is hidden only when it
-    would lead to the closed-signup notice: no custom URL, and this visitor may
-    not sign up.
+    setting is empty or an invite is pending. Operations bookmarks do not
+    advertise signup; their authentication and redirects still belong to allauth.
     """
+
+    def _is_operations_login(self):
+        # Use allauth's validated next (POST or GET), not the Referer or a query substring.
+        target = self.get_next_url()
+        if not target:
+            return False
+        url = urlsplit(target)
+        if url.netloc and url.netloc.lower() != self.request.get_host().lower():
+            return False
+        try:
+            return resolve(url.path).namespace == "member_ops"
+        except Resolver404:
+            return False
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        ctx["operations_login"] = self._is_operations_login()
         ctx["signup_url"] = custom_signup_url(self.request) or ctx.get("signup_url")
-        ctx["show_signup_link"] = bool(settings.CUSTOM_SIGNUP_URL) or signup_allowed(self.request)
+        ctx["show_signup_link"] = not ctx["operations_login"] and (
+            bool(settings.CUSTOM_SIGNUP_URL) or signup_allowed(self.request)
+        )
         return ctx

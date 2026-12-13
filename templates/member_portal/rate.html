@@ -1,0 +1,19 @@
+{% extends 'member_portal/base.html' %}
+{% load i18n tz %}
+{% block title %}{% trans 'Referral rate' %} · {{ brand_name }}{% endblock %}
+{% block content %}
+<section hx-history="false" class="ops-module member-ledger" aria-labelledby="rate-title">
+  <header class="ops-module-header"><div><p class="ops-eyebrow"><a href="{% url 'member_ops:dashboard' %}">{% trans 'Membership operations' %}</a></p><h1 id="rate-title">{% trans 'Referral rate' %}</h1><p>{% trans 'A rate applies to eligible first payments from its effective date. Renewals never earn rewards.' %}</p></div></header>
+  <section class="ops-panel ops-form-panel"><h2>{% trans 'Set a dated rate' %}</h2>
+    <form method="post" class="ops-form">{% csrf_token %}{{ form.non_field_errors }}
+      {% for field in form %}<div class="ops-form-field"><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}</div>{% endfor %}
+      <p class="ops-footnote">{% trans 'No default rate is assumed. An explicit zero is different from a missing rate.' %}</p>
+      <button class="btn-brand" type="submit">{% trans 'Save referral rate' %}</button>
+    </form>
+  </section>
+  <section class="ops-panel"><div class="ops-panel-heading"><h2>{% trans 'Rate history' %}</h2></div>
+    {% if history %}<div class="member-table-scroll"><table><thead><tr><th>{% trans 'Effective from (UTC)' %}</th><th>{% trans 'Referral percentage' %}</th></tr></thead><tbody>{% for r in history %}<tr><td>{{ r.effective_at|utc|date:'Y-m-d H:i' }}</td><td>{{ r.percent }}%</td></tr>{% endfor %}</tbody></table></div>{% include 'member_portal/_paginate.html' with page=history %}
+    {% else %}<p class="ops-list-empty">{% trans 'No rate has been set.' %}</p>{% endif %}
+  </section>
+</section>
+{% endblock %}

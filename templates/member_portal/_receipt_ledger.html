@@ -1,0 +1,38 @@
+{% load i18n tz %}
+<section class="ops-panel" aria-labelledby="ops-receipts">
+  <div class="ops-panel-heading"><h2 id="ops-receipts">{% trans 'Verified receipt ledger' %}</h2>
+    {% if standalone %}
+      <p class="ops-footnote">{% if ui_is_zh %}筛选只影响下方明细，上方汇总包含全部已核实流水。{% else %}Filters apply to the entries below. The summary includes all verified transactions.{% endif %}</p>
+      <form class="ops-filter" method="get" action="{% url 'member_ops:finance' %}">
+        <label for="receipt-kind">{% trans 'Entry type' %}</label>
+        <select id="receipt-kind" name="kind"><option value="">{% if ui_is_zh %}全部类型{% else %}All types{% endif %}</option>
+          {% for value, label in kinds %}<option value="{{ value }}"{% if value == selected_kind %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <label for="receipt-currency">{% trans 'Currency' %}</label>
+        <select id="receipt-currency" name="currency"><option value="">{% if ui_is_zh %}全部币种{% else %}All currencies{% endif %}</option>
+          {% for value in currencies %}<option value="{{ value }}"{% if value == selected_currency %} selected{% endif %}>{{ value }}</option>{% endfor %}
+        </select>
+        <button class="ops-secondary" type="submit">{% if ui_is_zh %}筛选{% else %}Apply filters{% endif %}</button>
+        {% if selected_kind or selected_currency %}<a class="ops-secondary" href="{% url 'member_ops:finance' %}">{% if ui_is_zh %}清除筛选{% else %}Clear filters{% endif %}</a>{% endif %}
+      </form>
+    {% endif %}
+  </div>
+  {% if receipts %}
+    <div class="member-table-scroll"><table aria-labelledby="ops-receipts">
+      <thead><tr><th scope="col">{% trans 'Payment time (UTC)' %}</th><th scope="col">{% trans 'Transaction ID' %}</th><th scope="col">{% trans 'Member' %}</th><th scope="col">{% trans 'Entry type' %}</th><th scope="col">{% trans 'Amount' %}</th></tr></thead>
+      <tbody>{% for entry in receipts %}<tr>
+        <td>{{ entry.paid_at|utc|date:'Y-m-d H:i' }}</td><td><code>{{ entry.transaction_id }}</code></td>
+        <td>{% if entry.member_id %}<code>{{ entry.member.email }}</code>{% else %}{% trans 'Closed account' %}{% endif %}</td>
+        <td>{% if entry.kind == 'first_payment' %}{% trans 'First payment' %}{% elif entry.kind == 'renewal' %}{% trans 'Renewal' %}{% else %}{% trans 'Refund' %}{% endif %}</td>
+        <td>{% if entry.kind == 'refund' %}−{% endif %}{{ entry.amount|floatformat:'2' }} <code>{{ entry.currency }}</code></td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% if standalone %}{% include 'member_portal/_paginate.html' with page=receipts %}
+    {% elif receipts.has_other_pages %}<nav class="ops-pagination" aria-label="{% trans 'Receipt pages' %}">
+      {% if receipts.has_previous %}<a href="{% querystring receipts=receipts.previous_page_number %}">{% trans 'Previous' %}</a>{% endif %}
+      <span>{{ receipts.number }} / {{ receipts.paginator.num_pages }}</span>
+      {% if receipts.has_next %}<a href="{% querystring receipts=receipts.next_page_number %}">{% trans 'Next' %}</a>{% endif %}
+    </nav>{% endif %}
+  {% elif selected_kind or selected_currency %}<p class="ops-list-empty">{% if ui_is_zh %}没有符合筛选条件的流水。{% else %}No transactions match these filters.{% endif %}</p>
+  {% else %}<p class="ops-list-empty">{% trans 'No verified transactions yet.' %}</p>{% endif %}
+</section>

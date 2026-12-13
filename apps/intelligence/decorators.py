@@ -1,18 +1,46 @@
-"""View decorators for the Intelligence integration.
-
-``@intelligence_subscription_required`` is layered on top of
-``@require_org_permission("use_intelligence")`` for tool endpoints,
-it ensures the org's ``IntelligenceSubscription`` is in ``status='active'``
-before letting the call hit Intelligence. Non-active states render an
-inline HTMX partial (or a full-page redirect) rather than a hard 4xx,
-because the user is allowed to BE here, just not to call tools yet.
-"""
+"""Choose the permitted funding source only AFTER the URL's organization RBAC check."""
 
 from __future__ import annotations
 
 import functools
 
+from django.conf import settings
+from django.core.exceptions import PermissionDenied
+from django.http import Http404
 from django.shortcuts import redirect, render
+from django.views.decorators.debug import sensitive_variables
+
+from apps.platform_ops.access import has_complimentary_access
+
+from .services.client import IntelligenceAPIClient
+
+
+def sponsored_api_key():
+    # The dedicated key does not opt a deployment into Intelligence.
+    if not settings.INTELLIGENCE_ENABLED:
+        raise Http404
+    return settings.INTELLIGENCE_OPERATOR_API_KEY.strip()
+
+
+def sponsored_unavailable(request):
+    return render(request, "intelligence/_sponsored_unavailable.html", status=503)
+
+
+def subscription_billing_only(view_func):
+    """After RBAC: these flows concern paid accounts, not the site sponsor."""
+
+    @functools.wraps(view_func)
+    def _wrapped(request, *args, **kwargs):
+        if has_complimentary_access(request.user):
+            if not settings.INTELLIGENCE_ENABLED:
+                raise Http404
+            if org_id := kwargs.get("org_id"):
+                return redirect("intelligence:playground", org_id=org_id)
+            # Do not resolve a Stripe session or pending activation for a sponsored user.
+            raise PermissionDenied
+        return view_func(request, *args, **kwargs)
+
+    return _wrapped
 
 
 def intelligence_subscription_required(view_func):
@@ -22,6 +50,7 @@ def intelligence_subscription_required(view_func):
 
     Status → response mapping:
 
+    - Sponsored account: only the site key can fund the call; missing key → 503.
     - ``active``    : view runs.
     - ``finalizing``: ``_provisioning_in_progress.html`` partial (HTMX) or
                       redirect to the playground (full-page).
@@ -29,7 +58,17 @@ def intelligence_subscription_required(view_func):
     """
 
     @functools.wraps(view_func)
+    @sensitive_variables()  # Keep bearer keys and provider headers out of Django exception reports.
     def _wrapped(request, *args, **kwargs):
+        if has_complimentary_access(request.user):
+            # Choose the funding source once, after the URL org membership check. A missing
+            # sponsor key MUST NOT fall through to a live tenant subscription.
+            key = sponsored_api_key()
+            if not key:
+                return sponsored_unavailable(request)
+            request._sponsored_intelligence_client = IntelligenceAPIClient(api_key=key)
+            return view_func(request, *args, **kwargs)
+
         org = getattr(request, "org", None)
         sub = getattr(org, "intelligence_subscription", None) if org else None
 

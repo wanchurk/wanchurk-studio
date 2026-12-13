@@ -3,7 +3,7 @@
     <div class="rounded-xl border border-stone-200 bg-white shadow-sm">
         <div class="flex items-center justify-between border-b border-stone-100 px-5 py-3.5">
             <h2 class="text-sm font-semibold text-stone-900">{% trans "Research content gaps" %}</h2>
-            <span class="inline-flex items-center rounded-md bg-stone-100 px-2 py-0.5 text-[11px] font-mono text-stone-600">5 credits</span>
+            {% if not site_sponsored %}<span class="inline-flex items-center rounded-md bg-stone-100 px-2 py-0.5 text-[11px] font-mono text-stone-600">5 credits</span>{% endif %}
         </div>
         <div class="p-5">
             <p class="text-xs text-stone-500 mb-5 leading-relaxed">
@@ -17,7 +17,7 @@
                 {% csrf_token %}
 
                 <div>
-                    <label for="cg-niche-trigger" class="intel-label">{% trans "Niche" %}</label>
+                    <label for="{% if content_gap_niches %}cg-niche-trigger{% else %}cg-niche{% endif %}" class="intel-label">{% trans "Niche" %}</label>
                     {% if content_gap_niches %}
                     {{ content_gap_niches|json_script:"cg-niche-data" }}
                     <div id="cg-niche-combobox" class="relative">
@@ -79,7 +79,11 @@
                            placeholder="ai_dev_tools"
                            class="intel-input">
                     <p class="intel-helper">
+                        {% if site_sponsored %}
+                        {% trans "Type a niche slug from the List niches tab." %}
+                        {% else %}
                         {% trans "Couldn't load the niche catalog right now. Type a slug directly, or use the" %} <strong>{% trans "List niches" %}</strong> {% trans "tab to browse." %}
+                        {% endif %}
                     </p>
                     {% endif %}
                 </div>

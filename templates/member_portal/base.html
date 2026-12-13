@@ -1,0 +1,36 @@
+{% load static i18n %}<!doctype html>
+<html lang="{% if ui_is_zh %}zh-CN{% else %}en{% endif %}">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block title %}{% trans 'Website administration' %} · {{ brand_name }}{% endblock %}</title>
+  <link rel="icon" href="{% static 'favicon/favicon.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'css/dist/styles.css' %}">
+  <link rel="stylesheet" href="{% static 'css/member-console.css' %}">
+</head>
+<body data-operations-console hx-history="false">
+<a class="mc-skip" href="#console-main">{% trans 'Skip to main content' %}</a>
+<header class="mc-top"><div class="mc-top-inner">
+  <a class="mc-brand" href="{% url 'member_ops:dashboard' %}"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18m4-12h5m-5 5h5"/></svg><span>{% trans 'Website administration' %}</span></a>
+  <div class="mc-tools">
+    <form method="post" action="{% url 'ui_zh:set_language' %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="mc-tool" name="lang" value="{% if ui_is_zh %}en{% else %}zh{% endif %}" type="submit" lang="{% if ui_is_zh %}en{% else %}zh{% endif %}">{% if ui_is_zh %}English{% else %}中文{% endif %}</button></form>
+    <form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}<input type="hidden" name="return_to" value="operations"><button class="mc-tool" type="submit">{% trans 'Sign out' %}</button></form>
+  </div>
+</div></header>
+{% with route=request.resolver_match.url_name %}
+<div class="mc-layout">
+  <aside class="mc-aside"><nav id="operations-navigation" aria-label="{% trans 'Administration navigation' %}">
+    <a href="{% url 'member_ops:dashboard' %}"{% if route == 'dashboard' %} aria-current="page"{% endif %}>{% trans 'Operations overview' %}</a>
+    <a href="{% url 'member_ops:finance' %}"{% if route == 'finance' or route == 'import_receipts' %} aria-current="page"{% endif %}>{% trans 'Finance ledger' %}</a>
+    <a href="{% url 'member_ops:referrals' %}"{% if route == 'referrals' or route == 'rate' or route == 'promoter' %} aria-current="page"{% endif %}>{% trans 'Referral management' %}</a>
+    {% if perms.accounts.view_user %}<a href="{% url 'member_ops:users' %}"{% if route == 'users' %} aria-current="page"{% endif %}>{% trans 'Site users' %}</a>{% endif %}
+    {% if user.is_superuser %}<a href="{% url 'member_ops:administrators' %}"{% if route == 'administrators' or route == 'create_operator' %} aria-current="page"{% endif %}>{% trans 'Administrator accounts' %}</a>{% endif %}
+  </nav></aside>
+  <main id="console-main" class="mc-main" tabindex="-1">
+    {% for message in messages %}<div class="ops-notice" role="status">{{ message }}</div>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% endwith %}
+</body>
+</html>

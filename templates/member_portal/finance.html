@@ -1,0 +1,15 @@
+{% extends 'member_portal/base.html' %}
+{% load i18n %}
+{% block title %}{% trans 'Finance ledger' %} · {{ brand_name }}{% endblock %}
+{% block content %}
+<section hx-history="false" class="ops-module member-ledger" aria-labelledby="finance-title">
+  <header class="ops-module-header">
+    <div><h1 id="finance-title">{% trans 'Finance ledger' %}</h1>
+      <p>{% if ui_is_zh %}首付和续费记为收款，退款从实收中扣除。注册本身不计收入。{% else %}First payments and renewals are receipts. Refunds reduce net receipts. A registration is not income.{% endif %}</p>
+    </div>
+    {% if can_import %}<a class="btn-brand" href="{% url 'member_ops:import_receipts' %}">{% trans 'Import verified receipts' %}</a>{% endif %}
+  </header>
+  {% include 'member_portal/_financial_summary.html' %}
+  {% include 'member_portal/_receipt_ledger.html' with standalone=True %}
+</section>
+{% endblock %}

@@ -1,0 +1,45 @@
+{% extends "member_portal/base.html" %}
+{% load i18n %}
+{% block title %}{% trans "Create an administrator" %} · {{ brand_name }}{% endblock %}
+{% block content %}
+<section hx-history="false" class="ops-module" aria-labelledby="operator-title">
+    <header class="ops-module-header">
+        <div>
+            <p class="ops-eyebrow"><a href="{% url 'member_ops:administrators' %}">{% trans "Administrator accounts" %}</a></p>
+            <h1 id="operator-title">{% trans "Create an administrator" %}</h1>
+            <p>{% trans "Complimentary access applies to this administrator only. This account cannot create other administrators." %}</p>
+        </div>
+    </header>
+    <div class="ops-panel ops-form-panel">
+        <form method="post" class="ops-form">
+            {% csrf_token %}
+            {% if form.non_field_errors %}<div role="alert">{{ form.non_field_errors }}</div>{% endif %}
+            {% for field in form %}
+                {% if field.field.widget.input_type != "checkbox" %}
+                <div class="ops-form-field">
+                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.help_text %}<div id="{{ field.auto_id }}_helptext" class="ops-footnote">{{ field.help_text }}</div>{% endif %}
+                    {% if field.errors %}<div role="alert">{{ field.errors }}</div>{% endif %}
+                </div>
+                {% endif %}
+            {% endfor %}
+            <fieldset class="space-y-2 border-t border-stone-200 py-2">
+                <legend class="font-semibold">{% trans "Optional finance permissions" %}</legend>
+                {% for field in form %}{% if field.field.widget.input_type == "checkbox" and field.name != "view_site_users" %}
+                <label class="flex items-center gap-2 text-sm" for="{{ field.id_for_label }}">{{ field }} <span>{{ field.label }}</span></label>
+                {% endif %}{% endfor %}
+            </fieldset>
+            <fieldset class="space-y-2 border-t border-stone-200 py-2">
+                <legend class="font-semibold">{% trans "Optional directory permission" %}</legend>
+                <label class="flex items-center gap-2 text-sm" for="{{ form.view_site_users.id_for_label }}">{{ form.view_site_users }} <span>{{ form.view_site_users.label }}</span></label>
+                <p class="ops-footnote">{% trans "Includes names and full email addresses of all registered users. Does not grant import or account editing rights." %}</p>
+            </fieldset>
+            <div class="ops-actions">
+                <button type="submit" class="btn-brand">{% trans "Create an administrator" %}</button>
+                <a href="{% url 'member_ops:administrators' %}" class="ops-secondary">{% trans "Cancel" %}</a>
+            </div>
+        </form>
+    </div>
+</section>
+{% endblock %}

@@ -1,22 +1,42 @@
 from django.contrib import admin
-from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.http import Http404
 
+from .middleware import can_use_technical_admin
 from .models import OAuthConnection, Session, User
 
 
 @admin.register(User)
-class UserAdmin(BaseUserAdmin):
-    list_display = ("email", "name", "is_active", "is_staff", "created_at")
-    list_filter = ("is_active", "is_staff", "totp_enabled")
-    search_fields = ("email", "name")
-    ordering = ("-created_at",)
-    fieldsets = (
-        (None, {"fields": ("email", "password")}),
-        ("Personal info", {"fields": ("name", "avatar")}),
-        ("Permissions", {"fields": ("is_active", "is_staff", "is_superuser")}),
-        ("2FA", {"fields": ("totp_enabled",)}),
-    )
-    add_fieldsets = ((None, {"classes": ("wide",), "fields": ("email", "password1", "password2")}),)
+class UserAdmin(admin.ModelAdmin):
+    """A directory, not an alternative to signup or audited operator issuance."""
+
+    fields = readonly_fields = list_display = search_fields = ("email", "name")
+    ordering = ("email",)
+    actions = None
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).only(*self.fields)
+
+    def lookup_allowed(self, lookup, value, request=None):
+        return lookup in self.search_fields
+
+    def has_module_permission(self, request):
+        return self.has_view_permission(request)
+
+    def has_view_permission(self, request, obj=None):
+        return can_use_technical_admin(request.user)
+
+    def history_view(self, request, object_id, extra_context=None):
+        # Issuance remains audited, but this directory only serves names and emails.
+        raise Http404
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(OAuthConnection)

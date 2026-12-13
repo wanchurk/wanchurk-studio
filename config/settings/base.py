@@ -53,6 +53,9 @@ LOCAL_APPS = [
     "apps.legal",
     "apps.common",
     "apps.accounts",
+    "apps.referrals",
+    "apps.member_finance",
+    "apps.platform_ops",
     "apps.organizations",
     "apps.workspaces",
     "apps.members",
@@ -748,6 +751,9 @@ INTELLIGENCE_PUBLIC_URL = env("INTELLIGENCE_PUBLIC_URL", default="")
 STUDIO_DEPLOYMENT_ID = env("STUDIO_DEPLOYMENT_ID", default="")
 STUDIO_SHARED_SECRET = env("STUDIO_SHARED_SECRET", default="")
 STUDIO_BASE_URL = env("STUDIO_BASE_URL", default="")
+# A separate site-funded public API key for explicitly sponsored operator accounts.
+# Optional even on enabled deployments; never use a tenant subscription as a fallback.
+INTELLIGENCE_OPERATOR_API_KEY = env("INTELLIGENCE_OPERATOR_API_KEY", default="").strip()
 
 INTELLIGENCE_ENABLED = all(
     [

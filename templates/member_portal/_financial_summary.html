@@ -1,0 +1,15 @@
+{% load i18n %}
+<section class="ops-panel" aria-labelledby="ops-money">
+  <div class="ops-panel-heading"><h2 id="ops-money">{% trans 'Financial summary by currency' %}</h2>
+    <p class="ops-footnote">{% trans 'Net receipts exclude refunds. Rewards shown are accrued, not paid out.' %}</p>
+    <p class="ops-footnote">{% trans 'A payment by a complimentary member counts as money received, but not toward the first-payment count.' %}</p>
+  </div>
+  {% if totals %}<div class="member-table-scroll"><table aria-labelledby="ops-money">
+    <thead><tr><th scope="col">{% trans 'Currency' %}</th><th scope="col">{% trans 'Received' %}</th><th scope="col">{% trans 'Refunded' %}</th><th scope="col">{% trans 'Net receipts' %}</th><th scope="col">{% trans 'First-payment count' %}</th><th scope="col">{% trans 'Renewal count' %}</th><th scope="col">{% trans 'Accrued rewards' %}</th><th scope="col">{% trans 'Awaiting a rate' %}</th></tr></thead>
+    <tbody>{% for row in totals %}<tr>
+      <th scope="row"><code>{{ row.currency }}</code></th>
+      <td>{{ row.received|floatformat:'2' }}</td><td>{{ row.refunded|floatformat:'2' }}</td><td>{{ row.net|floatformat:'2' }}</td>
+      <td>{{ row.first_payments }}</td><td>{{ row.renewals }}</td><td>{% include 'member_portal/_reward_amount.html' %}</td><td>{{ row.pending_rate }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>{% else %}<p class="ops-list-empty">{% trans 'No verified receipts in this view. Registrations alone do not count as income.' %}</p>{% endif %}
+</section>

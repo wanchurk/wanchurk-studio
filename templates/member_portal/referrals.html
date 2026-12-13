@@ -1,0 +1,28 @@
+{% extends 'member_portal/base.html' %}
+{% load i18n %}
+{% block title %}{% trans 'Referral management' %} · {{ brand_name }}{% endblock %}
+{% block content %}
+<section hx-history="false" class="ops-module member-ledger" aria-labelledby="referrals-title">
+  <header class="ops-module-header">
+    <div><h1 id="referrals-title">{% trans 'Referral management' %}</h1>
+      <p>{% if ui_is_zh %}查看全站推荐注册和有效首付。只有经核实的推荐首付才计提返利；续费不返，首付退款会冲减应计金额。{% else %}Review referred signups and first payments across the site. Only verified, referred first payments earn rewards. Renewals earn none, and refunds against the first payment reduce its reward.{% endif %}</p>
+    </div>
+    {% if can_set_rate %}<a class="ops-secondary" href="{% url 'member_ops:rate' %}">{% trans 'Referral rate' %}</a>{% endif %}
+  </header>
+  <dl class="ops-metadata member-ledger-metrics">
+    <div><dt>{% trans 'Referred signups' %}</dt><dd>{{ people.paginator.count }}</dd></div>
+    <div><dt>{% if ui_is_zh %}推荐首付人数{% else %}Referred first payments{% endif %}</dt><dd>{{ conversions }}</dd></div>
+    <div><dt>{% trans 'Current referral rate' %}</dt><dd>{% if current_rate %}{{ current_rate.percent }}%{% else %}{% trans 'Not set' %}{% endif %}</dd></div>
+  </dl>
+  <section class="ops-panel" aria-labelledby="ops-commissions">
+    <div class="ops-panel-heading"><h2 id="ops-commissions">{% trans 'Commission by currency' %}</h2>
+      <p class="ops-footnote">{% trans 'Amounts are accrued, not paid out. First payments without an applicable rate are not included.' %}</p>
+    </div>
+    {% if balances %}<div class="member-table-scroll"><table aria-labelledby="ops-commissions">
+      <thead><tr><th scope="col">{% trans 'Currency' %}</th><th scope="col">{% if ui_is_zh %}推荐首付人数{% else %}Referred first payments{% endif %}</th><th scope="col">{% trans 'Accrued rewards' %}</th><th scope="col">{% trans 'First payments awaiting a rate' %}</th></tr></thead>
+      <tbody>{% for row in balances %}<tr><th scope="row"><code>{{ row.currency }}</code></th><td>{{ row.referred_firsts }}</td><td>{% include 'member_portal/_reward_amount.html' %}</td><td>{{ row.pending_rate }}</td></tr>{% endfor %}</tbody>
+    </table></div>{% else %}<p class="ops-list-empty">{% trans 'No commission activity yet.' %}</p>{% endif %}
+  </section>
+  {% include 'member_portal/_registrations.html' with standalone=True %}
+</section>
+{% endblock %}

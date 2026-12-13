@@ -16,6 +16,8 @@ logger = logging.getLogger(__name__)
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("health/", health_check, name="health_check"),
+    path("operations/", include("apps.member_portal.urls")),
+    path("", include("apps.referrals.urls")),
     # UI language switcher (per-visitor cookie, no auth required).
     path("i18n/", include("apps.ui_zh.urls")),
     path("accounts/", include("apps.accounts.urls")),

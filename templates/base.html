@@ -776,6 +776,7 @@
                 {% include "partials/_workspace_navigation.html" %}
                 {% endif %}
 
+                {% include 'partials/_membership_navigation.html' %}
                 <a href="{% url 'notifications:list' %}" class="mb-1 sidebar-nav-item {% if request.resolver_match.url_name == 'list' and request.resolver_match.app_name == 'notifications' %}active{% endif %}"
                    title="{% trans 'Notifications' %}" aria-label="{% trans 'Notifications' %}"{% if request.resolver_match.app_name == 'notifications' %} aria-current="page"{% endif %}>
                     <svg class="flex-shrink-0" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
@@ -1013,7 +1014,7 @@
                 <div class="w-9"></div>
             </div>
             <!-- Main content -->
-            <main class="lg:border lg:border-stone-200 lg:m-2.5 bg-white lg:rounded-xl flex-1 p-3 sm:p-4 lg:p-6 overflow-y-auto flex flex-col">
+            <main{% if request.resolver_match.app_name == 'member_ops' or request.resolver_match.app_name == 'referrals' %} hx-history="false"{% endif %} class="lg:border lg:border-stone-200 lg:m-2.5 bg-white lg:rounded-xl flex-1 p-3 sm:p-4 lg:p-6 overflow-y-auto flex flex-col">
                 {% block page_header %}{% endblock %}
                 {% if messages %}
                 <div class="mb-4 space-y-2">

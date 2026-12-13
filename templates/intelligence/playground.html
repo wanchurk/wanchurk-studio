@@ -12,7 +12,9 @@
         </p>
     </div>
 
-    {% if subscription and subscription.status == "active" %}
+    {% if site_sponsored %}
+    <p class="rounded-full border border-stone-200 bg-stone-50 px-4 py-2 text-xs font-semibold text-stone-700">{% trans "Site-sponsored access" %}</p>
+    {% elif subscription and subscription.status == "active" %}
     <div class="flex items-center gap-4 px-4 py-2 bg-stone-50 rounded-full border border-stone-200">
         <div class="text-xs">
             <div class="text-stone-500">{% trans "Plan" %}</div>
@@ -53,10 +55,13 @@
   needs to know something is wrong with the active sub.
 {% endcomment %}
 
+{% if sponsor_unavailable %}
+    {% include "intelligence/_sponsored_unavailable.html" %}
+{% else %}
 <div class="relative">
 
     {% comment %} Inline preview banner for the not-subscribed cases {% endcomment %}
-    {% if not subscription %}
+    {% if not subscription and not site_sponsored %}
         {% if pending_activation and can_manage_billing %}
             {% include "intelligence/_overlay_pending_activation.html" with pending=pending_activation %}
         {% elif can_manage_billing %}
@@ -133,6 +138,7 @@
         {% endif %}
     {% endif %}
 </div>
+{% endif %}
 {% endblock %}
 
 {% block extra_head %}

@@ -40,7 +40,10 @@ class RBACMiddleware:
         request.workspace = None
         request.workspace_membership = None
 
-        if request.path.startswith(CONTEXT_FREE_PATH_PREFIXES):
+        # The platform console checks platform grants in its own views. It must
+        # neither enter a tenant workspace nor load that tenant's sidebar data.
+        request.is_platform_console = getattr(request, "path_info", request.path).startswith("/operations/")
+        if request.is_platform_console or request.path.startswith(CONTEXT_FREE_PATH_PREFIXES):
             return self.get_response(request)
 
         # Resolve org and workspace context early.

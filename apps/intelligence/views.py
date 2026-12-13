@@ -39,8 +39,14 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.members.decorators import require_org_permission
 from apps.members.models import OrgMembership, has_org_permission
+from apps.platform_ops.access import has_complimentary_access
 
-from .decorators import intelligence_subscription_required
+from .decorators import (
+    intelligence_subscription_required,
+    sponsored_api_key,
+    sponsored_unavailable,
+    subscription_billing_only,
+)
 from .models import (
     IntelligenceSubscription,
     IntelligenceUsageEvent,
@@ -146,10 +152,21 @@ def _record_usage(*, organization, user, endpoint, status_code, credits_charged=
     )
 
 
-def _render_tool_error(request, exc: IntelligenceClientError, *, organization):
+def _render_tool_error(request, exc: IntelligenceClientError, *, status, sponsored):
     """Map a typed client error to the right HTMX result partial."""
-    context = {"organization": organization, "code": exc.code, "message": str(exc)}
-    status = exc.status_code or 500
+    if sponsored and status in (401, 402, 403):
+        # Upstream key/credit problems belong to the site, never to the member.
+        return sponsored_unavailable(request)
+    context = {"organization": request.org}
+    if not sponsored:
+        context.update(code=exc.code, message=str(exc))
+    elif status == 502:
+        context["message"] = gettext("The hosted service returned an unreadable result. Try again later.")
+    else:
+        # Never expose raw errors about the site's provider account (or a suggested upsell).
+        context["message"] = gettext(
+            "Check your inputs and try again. If the problem continues, contact the site administrator."
+        )
     if isinstance(exc, InsufficientCredits):
         template = "intelligence/_tool_error_no_credits.html"
     elif isinstance(exc, RateLimited):
@@ -170,7 +187,17 @@ def _render_tool_error(request, exc: IntelligenceClientError, *, organization):
 @require_org_permission("use_intelligence")
 def playground(request, org_id):
     """Single Intelligence UI surface. Always renders the playground
-    layout; overlays / disabled state reflect ``IntelligenceSubscription``."""
+    layout; overlays / disabled state reflect the caller's funding source."""
+    if has_complimentary_access(request.user):
+        # No /me, billed catalog prefetch, preview fixtures, billing recovery or
+        # background refresh. The live tools call the site sponsor only on submission.
+        configured = bool(sponsored_api_key())
+        return render(
+            request,
+            "intelligence/playground.html",
+            {"organization": request.org, "site_sponsored": True, "sponsor_unavailable": not configured},
+            status=200 if configured else 503,
+        )
     sub = getattr(request.org, "intelligence_subscription", None)
     me = _me_for(request, org_id, sub)
 
@@ -245,6 +272,7 @@ def playground(request, org_id):
 
 
 @require_org_permission("manage_intelligence_billing")
+@subscription_billing_only
 def subscribe(request, org_id):
     """Plan picker + billing-contact form. Performs a local eligibility
     survey first so a user with an existing pending/active sub is routed
@@ -329,6 +357,7 @@ def subscribe(request, org_id):
 
 @require_POST
 @require_org_permission("manage_intelligence_billing")
+@subscription_billing_only
 def checkout(request, org_id):
     """Two-transaction checkout-session creation.
 
@@ -452,6 +481,7 @@ def checkout(request, org_id):
 
 @require_POST
 @require_org_permission("manage_intelligence_billing")
+@subscription_billing_only
 def discard_checkout(request, org_id):
     """Cancel an in-progress checkout attempt.
 
@@ -561,6 +591,7 @@ def discard_checkout(request, org_id):
 
 @login_required
 @require_GET
+@subscription_billing_only
 def activate(request):
     """Two-phase activation handler.
 
@@ -886,6 +917,7 @@ def _finalize_local_subscription(request, *, attempt, expected_org, commit_resp)
 
 @require_POST
 @require_org_permission("manage_intelligence_billing")
+@subscription_billing_only
 def recover(request, org_id):
     """Closed-tab recovery flow.
 
@@ -975,6 +1007,8 @@ def status_fragment(request, org_id):
     """HTMX polling fragment for the playground overlay. Returns 204 when
     nothing has changed (HTMX leaves the existing partial in place);
     returns an OOB swap fragment when the state transitions to active."""
+    if has_complimentary_access(request.user):
+        return HttpResponse(status=204)
     sub = getattr(request.org, "intelligence_subscription", None)
     if sub is None:
         return HttpResponse(status=204)
@@ -993,6 +1027,7 @@ def status_fragment(request, org_id):
 
 @login_required
 @require_GET
+@subscription_billing_only
 def finalizing(request):
     """User-scoped finalizing page shown when sync activation transient-failed
     before we could resolve an org. Polls the user-scoped fragment below."""
@@ -1006,6 +1041,7 @@ def finalizing(request):
 
 @login_required
 @require_GET
+@subscription_billing_only
 def finalizing_status(request):
     """HTMX polling fragment for the user-scoped finalizing page."""
     pending = PendingActivation.objects.filter(user=request.user).order_by("-created_at").first()
@@ -1043,6 +1079,7 @@ def finalizing_status(request):
 
 @require_POST
 @require_org_permission("manage_intelligence_billing")
+@subscription_billing_only
 def portal(request, org_id):
     """Mint a Stripe Customer Portal URL via Intelligence + 302."""
     try:
@@ -1059,6 +1096,7 @@ def portal(request, org_id):
 
 @require_GET
 @require_org_permission("manage_intelligence_billing")
+@subscription_billing_only
 def billing_settings(request, org_id):
     sub = getattr(request.org, "intelligence_subscription", None)
     # Fresh "scheduled cancel" lookup. Stripe keeps status='active' until
@@ -1114,6 +1152,7 @@ def billing_settings(request, org_id):
 
 @require_POST
 @require_org_permission("manage_intelligence_billing")
+@subscription_billing_only
 def update_billing_contact(request, org_id):
     billing_email = (request.POST.get("billing_email") or "").strip()
     if not billing_email:
@@ -1170,24 +1209,54 @@ def update_billing_contact(request, org_id):
 # ---------------------------------------------------------------------------
 
 
+# The result partials otherwise render a convincing empty state even on a malformed 2xx.
+_TOOL_RESULT_FIELDS = {
+    "score_packaging": ("percentile", (int, float)),
+    "score_video_hook": ("overall_score", (int, float)),
+    "benchmark_channel": ("channel", dict),
+    "benchmark_video": ("video", dict),
+    "research_content_gaps": ("gaps", list),
+    "list_niches": ("niches", list),
+}
+
+
+def _has_tool_result(method_name, result):
+    """Do not display or record an HTTP 200 with an error envelope or unusable result as success."""
+    field, expected_type = _TOOL_RESULT_FIELDS[method_name]
+    value = result.get(field) if isinstance(result, dict) else None
+    if isinstance(value, bool) or not isinstance(value, expected_type):
+        return False
+    if isinstance(value, list):
+        return all(isinstance(row, dict) and row for row in value)
+    return bool(value) if isinstance(value, dict) else True
+
+
 def _call_tool(request, method_name: str, *, body: dict, template: str, endpoint_path: str):
-    """Shared tool-call shim: dispatch to the per-org IntelligenceAPIClient
-    method, render the result partial, and log a usage event."""
-    sub = request.org.intelligence_subscription
-    api = _api_client_for(sub)
+    """Call the funded client and audit the credits charged to this org (zero when sponsored)."""
+    api = getattr(request, "_sponsored_intelligence_client", None)
+    sponsored = api is not None
+    if not sponsored:
+        api = _api_client_for(request.org.intelligence_subscription)
+        if api is None:
+            return render(request, "intelligence/_tool_error_unavailable.html", status=503)
     start = time.monotonic()
     try:
         result = getattr(api, method_name)(**body)
+        if not _has_tool_result(method_name, result):
+            raise IntelligenceClientError(
+                "The hosted service returned an unreadable result. Try again later.", status_code=502
+            )
     except IntelligenceClientError as exc:
+        status = exc.status_code or (503 if isinstance(exc, ServiceUnavailable) else 500)
         latency = int((time.monotonic() - start) * 1000)
         _record_usage(
             organization=request.org,
             user=request.user,
             endpoint=endpoint_path,
-            status_code=exc.status_code or 500,
+            status_code=status,
             latency_ms=latency,
         )
-        return _render_tool_error(request, exc, organization=request.org)
+        return _render_tool_error(request, exc, status=status, sponsored=sponsored)
 
     latency = int((time.monotonic() - start) * 1000)
     _record_usage(
@@ -1196,7 +1265,7 @@ def _call_tool(request, method_name: str, *, body: dict, template: str, endpoint
         endpoint=endpoint_path,
         status_code=200,
         latency_ms=latency,
-        credits_charged=_credits_for(endpoint_path),
+        credits_charged=0 if sponsored else _credits_for(endpoint_path),
     )
     return render(
         request,

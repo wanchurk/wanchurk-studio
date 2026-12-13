@@ -1,6 +1,10 @@
 def unread_notification_count(request):
     """Add unread notification count to all template contexts."""
-    if hasattr(request, "user") and request.user.is_authenticated:
+    if (
+        not getattr(request, "is_platform_console", False)
+        and hasattr(request, "user")
+        and request.user.is_authenticated
+    ):
         from .models import Notification
 
         count = Notification.objects.filter(user=request.user, is_read=False).count()

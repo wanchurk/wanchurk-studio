@@ -1,0 +1,12 @@
+{% extends 'member_portal/base.html' %}
+{% load i18n tz %}
+{% block title %}{% trans 'Administrator accounts' %} · {{ brand_name }}{% endblock %}
+{% block content %}
+<section hx-history="false" class="ops-module member-ledger" aria-labelledby="admins-title">
+  <header class="ops-module-header"><div><p class="ops-eyebrow"><a href="{% url 'member_ops:dashboard' %}">{% trans 'Membership operations' %}</a></p><h1 id="admins-title">{% trans 'Administrator accounts' %}</h1><p>{% trans 'Open administrator accounts here. Regular members register on the website.' %}</p></div><a class="btn-brand" href="{% url 'member_ops:create_operator' %}">{% trans 'Create an administrator' %}</a></header>
+  <section class="ops-panel"><div class="ops-panel-heading"><h2>{% trans 'Platform administrators' %}</h2></div>
+  <div class="member-table-scroll"><table><thead><tr><th>{% trans 'Email' %}</th><th>{% trans 'Name' %}</th><th>{% trans 'Status' %}</th><th>{% trans 'Membership access' %}</th><th>{% trans 'Created (UTC)' %}</th></tr></thead><tbody>
+  {% for staff in staff_page %}<tr><th scope="row"><code>{{ staff.email }}</code></th><td><code>{{ staff.name|default:'—' }}</code></td><td>{% if staff.is_active %}{% trans 'Active' %}{% else %}{% trans 'Inactive' %}{% endif %}</td><td>{% if staff.is_active and staff.operator_entitlement %}{% trans 'Administrator complimentary access' %}{% else %}{% trans 'No complimentary grant' %}{% endif %}</td><td>{{ staff.created_at|utc|date:'Y-m-d H:i' }}</td></tr>{% endfor %}
+  </tbody></table></div>{% include 'member_portal/_paginate.html' with page=staff_page %}</section>
+</section>
+{% endblock %}

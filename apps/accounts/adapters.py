@@ -1,10 +1,14 @@
+from allauth.account import app_settings as account_settings
 from allauth.account.adapter import DefaultAccountAdapter
+from allauth.account.internal.flows.signup import prevent_enumeration
 from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from allauth.utils import build_absolute_uri
 from django.conf import settings
-from django.db import transaction
+from django.contrib import messages
+from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext
 
 from apps.accounts.models import OAuthConnection
 from apps.accounts.signup_links import custom_signup_url, mark_invite_lapsed, signup_allowed
@@ -97,9 +101,26 @@ class AccountAdapter(DefaultAccountAdapter):
     def save_user(self, request, user, form, commit=True):
         if not commit:
             return super().save_user(request, user, form, commit=False)
-        return create_account_under_invitation(
-            request, lambda: super(AccountAdapter, self).save_user(request, user, form)
-        )
+        # Another request may acquire the unique email after allauth validates the form.
+        # The savepoint also covers the user post_save signal's private org and workspace.
+        try:
+            with transaction.atomic():
+                return create_account_under_invitation(
+                    request, lambda: super(AccountAdapter, self).save_user(request, user, form)
+                )
+        except IntegrityError as exc:
+            if getattr(getattr(exc.__cause__, "diag", None), "constraint_name", None) != "accounts_user_email_key":
+                raise
+        # Never return or authenticate the winning account. Under mandatory verification use
+        # allauth's normal account-already-exists flow, without disclosing the existing address.
+        if account_settings.PREVENT_ENUMERATION and account_settings.EMAIL_VERIFICATION == "mandatory":
+            response = prevent_enumeration(request, email=user.email)
+        else:
+            self.add_message(
+                request, messages.ERROR, message=gettext("Unable to complete signup. Try again or sign in.")
+            )
+            response = redirect("account_signup")
+        raise ImmediateHttpResponse(response)
 
     def render_mail(self, template_prefix, email, context, headers=None):
         from apps.common.branding import resolve_brand_name

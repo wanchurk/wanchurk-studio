@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}My referrals · {{ brand_name }}{% endblock %}
+
+{% block content %}
+<article class="ops-module member-ledger" hx-history="false">
+    <header class="ops-module-header">
+        <div>
+            <h1>My referrals</h1>
+            <p>Share this link with someone who has not signed up yet. It does not invite them to your organization.</p>
+        </div>
+    </header>
+
+    <section class="ops-panel p-4" aria-labelledby="referral-link-heading">
+        <h2 id="referral-link-heading"><label for="referral-link">Personal referral link</label></h2>
+        <div class="ops-form">
+            <div class="flex flex-wrap items-center gap-2">
+                <input id="referral-link" type="text" readonly class="min-w-0 flex-1" value="{{ referral_url }}">
+                <button id="copy-referral-link" type="button" class="ops-secondary" hidden>Copy link</button>
+            </div>
+            <div class="ops-footnote" role="status">
+                <span id="referral-copy-success" hidden>Link copied.</span>
+                <span id="referral-copy-manual" hidden>Select the link and copy it manually.</span>
+                <noscript>Select the link and copy it manually.</noscript>
+            </div>
+        </div>
+    </section>
+
+    <section aria-labelledby="referral-activity-heading">
+        <h2 id="referral-activity-heading">Referral activity</h2>
+        <dl class="ops-metadata member-ledger-metrics">
+            <div>
+                <dt>Referred registrations</dt>
+                <dd>{{ registrations }}</dd>
+            </div>
+            <div>
+                <dt>Paid conversions</dt>
+                <dd>{{ conversions }}</dd>
+            </div>
+            <div>
+                <dt>Current referral rate</dt>
+                <dd>{% if current_rate is not None %}{{ current_rate|floatformat:"-2" }}%{% else %}Not configured{% endif %}</dd>
+            </div>
+        </dl>
+    </section>
+
+    <section class="ops-panel" aria-labelledby="commission-heading">
+        <div class="ops-panel-heading">
+            <h2 id="commission-heading">Commission by currency</h2>
+            <p class="ops-footnote">Amounts are accrued, not paid out. First payments without an applicable rate are not included.</p>
+        </div>
+        {% if balances %}
+        <div class="member-table-scroll">
+            <table aria-labelledby="commission-heading">
+                <thead><tr>
+                    <th scope="col">Currency</th>
+                    <th scope="col">Accrued commission</th>
+                    <th scope="col">First payments awaiting a rate</th>
+                </tr></thead>
+                <tbody>
+                    {% for row in balances %}
+                    <tr>
+                        <th scope="row"><code>{{ row.currency }}</code></th>
+                        <td>
+                            {% if row.pending_rate and row.pending_rate == row.first_payments %}
+                                Rate pending
+                            {% else %}
+                                {{ row.commission|floatformat:"2" }}
+                                {% if row.pending_rate %}<span class="ops-footnote">Partial amount</span>{% endif %}
+                            {% endif %}
+                        </td>
+                        <td>{{ row.pending_rate }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="ops-list-empty">No commission activity yet.</p>
+        {% endif %}
+    </section>
+</article>
+{% endblock %}
+
+{% block extra_js %}
+<script nonce="{{ request.csp_nonce }}">
+(() => {
+    const field = document.getElementById('referral-link');
+    const button = document.getElementById('copy-referral-link');
+    const success = document.getElementById('referral-copy-success');
+    const manual = document.getElementById('referral-copy-manual');
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+        success.hidden = manual.hidden = true;
+        try {
+            await navigator.clipboard.writeText(field.value);
+            success.hidden = false;
+        } catch {
+            field.focus();
+            field.select();
+            manual.hidden = false;
+        }
+    });
+})();
+</script>
+{% endblock %}

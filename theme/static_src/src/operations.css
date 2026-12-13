@@ -81,6 +81,20 @@
   .sidebar-workspace-chevron { transition: none; }
 }
 
+/* Account-level membership ledger, separate from workspace inboxes. */
+.member-ledger > .ops-panel { margin-bottom: 1.1rem; }
+.member-ledger-metrics { gap: 1.2rem 3rem; margin: .25rem 0 1.3rem; }
+.member-ledger-metrics dd { font-size: 1.45rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.member-table-scroll { max-width: 100%; overflow-x: auto; }
+.member-table-scroll table { width: 100%; border-collapse: collapse; font-size: .82rem; font-variant-numeric: tabular-nums; text-align: start; }
+.member-table-scroll :is(td,th) { padding: .65rem .85rem; text-align: start; border-bottom: 1px solid var(--border); font-weight: 400; }
+.member-table-scroll thead th { font-weight: 650; color: var(--text-secondary); background: var(--surface-1); white-space: nowrap; }
+.member-table-scroll tbody tr:last-child > * { border-bottom: 0; }
+.member-table-scroll td code { overflow-wrap: anywhere; }
+.member-csv-legend div { display: grid; grid-template-columns: minmax(6rem, 8rem) 1fr; padding-block: .35rem; gap: .5rem; font-size: .82rem; }
+.member-csv-legend dt { font-weight: 650; }
+.member-csv-legend dd { color: var(--text-secondary); }
+
 /* Operations pages share surfaces and controls, not customer records. */
 .ops-module { width: min(100%, 74rem); margin-inline: auto; color: var(--text-primary); }
 .ops-module-header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .75rem 1.5rem; padding-block: .5rem 1.2rem; }

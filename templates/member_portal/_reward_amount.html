@@ -1,0 +1,6 @@
+{% load i18n %}
+{% if row.pending_rate and row.pending_rate == row.referred_firsts and not row.commission %}
+  {% trans 'Rate pending' %}
+{% else %}
+  {{ row.commission|floatformat:'2' }}{% if row.pending_rate %} <span class="ops-footnote">{% trans 'Partial amount' %}</span>{% endif %}
+{% endif %}

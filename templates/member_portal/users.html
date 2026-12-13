@@ -1,0 +1,36 @@
+{% extends 'member_portal/base.html' %}
+{% load i18n tz %}
+{% block title %}{% trans 'Site users' %} · {{ brand_name }}{% endblock %}
+{% block content %}
+<section hx-history="false" class="ops-module member-ledger" aria-labelledby="users-title">
+  <header class="ops-module-header"><div>
+    <h1 id="users-title">{% trans 'Site users' %}</h1>
+    <p>{% if ui_is_zh %}只读账号目录，包含未付款或未经推荐自行注册的会员，以及平台管理员。{% else %}This read-only directory includes members with no payments or referrals, as well as platform administrators.{% endif %}</p>
+  </div></header>
+  <section class="ops-panel" aria-labelledby="users-directory">
+    <div class="ops-panel-heading"><h2 id="users-directory">{% if ui_is_zh %}账号目录{% else %}Account directory{% endif %}</h2>
+      <form class="ops-form" role="search" method="get" action="{% url 'member_ops:users' %}">
+        <div class="ops-form-field"><label for="user-query">{% if ui_is_zh %}按邮箱或姓名搜索{% else %}Search by email or name{% endif %}</label>
+          <input id="user-query" type="search" name="q" value="{{ q }}" maxlength="255" autocomplete="off">
+        </div>
+        <div class="ops-actions"><button type="submit" class="ops-secondary">{% trans 'Search' %}</button>
+          {% if q %}<a class="ops-secondary" href="{% url 'member_ops:users' %}">{% trans 'Clear search' %}</a>{% endif %}
+        </div>
+      </form>
+    </div>
+    {% if accounts %}
+      <div class="member-table-scroll"><table aria-labelledby="users-directory">
+        <thead><tr><th scope="col">{% trans 'Email' %}</th><th scope="col">{% trans 'Name' %}</th><th scope="col">{% trans 'Role' %}</th><th scope="col">{% trans 'Status' %}</th><th scope="col">{% trans 'Registration time (UTC)' %}</th></tr></thead>
+        <tbody>{% for account in accounts %}<tr>
+          <th scope="row"><code>{{ account.email }}</code></th>
+          <td><code>{{ account.name|default:'—' }}</code></td>
+          <td>{% if account.is_superuser %}{% if ui_is_zh %}超级管理员{% else %}Super administrator{% endif %}{% elif account.is_staff %}{% if ui_is_zh %}管理员{% else %}Administrator{% endif %}{% else %}{% if ui_is_zh %}普通会员{% else %}Member{% endif %}{% endif %}</td>
+          <td>{% if account.is_active %}{% if ui_is_zh %}启用{% else %}Active{% endif %}{% else %}{% if ui_is_zh %}停用{% else %}Inactive{% endif %}{% endif %}</td>
+          <td>{{ account.created_at|utc|date:'Y-m-d H:i' }}</td>
+        </tr>{% endfor %}</tbody>
+      </table></div>
+      {% include 'member_portal/_paginate.html' with page=accounts %}
+    {% else %}<p class="ops-list-empty">{% if ui_is_zh %}没有符合条件的账号。{% else %}No matching accounts.{% endif %}</p>{% endif %}
+  </section>
+</section>
+{% endblock %}

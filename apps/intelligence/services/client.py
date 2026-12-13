@@ -372,7 +372,10 @@ class InternalClient:
             body = resp.json()
         except Exception:  # noqa: BLE001
             body = {"raw": resp.text}
-        code = (body or {}).get("code", "")
+        if not isinstance(body, dict):
+            # A proxy may return a JSON string or array; keep classifying by HTTP status.
+            body = {}
+        code = body.get("code", "")
         # Intelligence's /internal/v1/ endpoints normally respond with
         # ``{"code": "..."}`` on errors, but DRF's AuthenticationFailed
         # is rendered through the global ``api_exception_handler`` as

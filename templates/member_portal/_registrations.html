@@ -1,0 +1,26 @@
+{% load i18n tz %}
+<section class="ops-panel" aria-labelledby="ops-signups">
+  <div class="ops-panel-heading"><h2 id="ops-signups">{% trans 'Referral registrations' %}</h2>
+    <p class="ops-footnote">{% trans 'Select a referrer to see just their registrations and financial totals.' %}</p>
+  </div>
+  {% if people %}
+    <div class="member-table-scroll"><table aria-labelledby="ops-signups">
+      <thead><tr><th scope="col">{% trans 'Registration time (UTC)' %}</th><th scope="col">{% trans 'Referrer' %}</th><th scope="col">{% trans 'Referred member' %}</th>{% if standalone %}<th scope="col">{% if ui_is_zh %}首付状态{% else %}First-payment status{% endif %}</th>{% endif %}</tr></thead>
+      <tbody>{% for item in people %}<tr>
+        <td>{{ item.created_at|utc|date:'Y-m-d H:i' }}</td>
+        <td>
+          {% if item.referrer_subject_id %}<a class="underline" href="{% url 'member_ops:promoter' item.referrer_subject_id %}">{% if item.referrer_id %}<code>{{ item.referrer.email }}</code>{% else %}{% trans 'Closed account' %}{% endif %}</a>{% else %}{% trans 'Closed account' %}{% endif %}
+          {% if not item.referrer_id and not item.referrer_closed_at %}<small>{% if ui_is_zh %}请人工核对历史推荐归属{% else %}Review historical attribution{% endif %}</small>{% endif %}
+        </td>
+        <td>{% if item.member_id %}<code>{{ item.member.email }}</code>{% else %}{% trans 'Closed account' %}{% endif %}</td>
+        {% if standalone %}<td>{% if item.pk in paid_registrations %}{% if ui_is_zh %}已核实有效首付{% else %}Verified first payment{% endif %}{% else %}{% if ui_is_zh %}未核实有效首付{% else %}No qualifying first payment{% endif %}{% endif %}</td>{% endif %}
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% if standalone %}{% include 'member_portal/_paginate.html' with page=people %}
+    {% elif people.has_other_pages %}<nav class="ops-pagination" aria-label="{% trans 'Registration pages' %}">
+      {% if people.has_previous %}<a href="{% querystring people=people.previous_page_number %}">{% trans 'Previous' %}</a>{% endif %}
+      <span>{{ people.number }} / {{ people.paginator.num_pages }}</span>
+      {% if people.has_next %}<a href="{% querystring people=people.next_page_number %}">{% trans 'Next' %}</a>{% endif %}
+    </nav>{% endif %}
+  {% else %}<p class="ops-list-empty">{% trans 'No new accounts have registered through a referral link yet.' %}</p>{% endif %}
+</section>

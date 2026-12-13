@@ -15,10 +15,13 @@ def health_check(request):
 
 @login_required
 def dashboard(request):
-    """Main dashboard - redirects to last used workspace or shows org overview."""
+    """Use the operations home for its staff, otherwise the member's workspace."""
     from apps.members.models import WorkspaceMembership
+    from apps.platform_ops.access import VIEW_OPERATIONS, allowed
 
     user = request.user
+    if allowed(user, VIEW_OPERATIONS):
+        return redirect("member_ops:dashboard")
 
     # Only trust last_workspace_id if the user still has an active membership
     # in that workspace. Otherwise the org may have been deleted out from under
@@ -230,15 +233,20 @@ def _handle_account_deletion(request, user):
     return redirect("account_login")
 
 
+def terms_checkbox_checked(data):
+    """The consent form submits one 'on' when checked and nothing when unchecked."""
+    return data.getlist("agree") == ["on"]
+
+
 @login_required
 @require_http_methods(["GET", "POST"])
 def accept_terms(request):
-    """Terms of Service acceptance page for social signup users."""
+    """Record the signed-in user's own first acceptance of the terms."""
     if request.user.tos_accepted_at is not None:
         return redirect("/")
 
     if request.method == "POST":
-        if request.POST.get("agree"):
+        if terms_checkbox_checked(request.POST):
             request.user.tos_accepted_at = timezone.now()
             request.user.save(update_fields=["tos_accepted_at"])
             return redirect("/")
@@ -249,6 +257,9 @@ def accept_terms(request):
 
 def logout_view(request):
     logout(request)
+    if request.method == "POST" and request.POST.get("return_to") == "operations":
+        # Let the protected bookmark produce allauth's normal login URL and fixed next.
+        return redirect("member_ops:dashboard")
     return redirect("account_login")
 
 

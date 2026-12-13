@@ -1,0 +1,26 @@
+{% extends 'member_portal/base.html' %}
+{% load i18n %}
+{% block title %}{% if promoter_id %}{% if ui_is_zh %}推荐人明细{% else %}Referrer report{% endif %}{% else %}{% trans 'Membership operations' %}{% endif %} · {{ brand_name }}{% endblock %}
+{% block content %}
+<section hx-history="false" class="ops-module member-ledger" aria-labelledby="member-ops-title">
+  <header class="ops-module-header">
+    <div><p class="ops-eyebrow">{% trans 'Operations desk' %}</p>
+      <h1 id="member-ops-title">{% if promoter_id %}{% if ui_is_zh %}推荐人明细{% else %}Referrer report{% endif %}{% else %}{% trans 'Membership operations' %}{% endif %}</h1>
+      <p>{% trans 'Verified membership payments, refunds and first-payment referral rewards.' %}</p></div>
+    <nav class="ops-actions" aria-label="{% trans 'Operations actions' %}">
+      {% if can_import %}<a class="btn-brand" href="{% url 'member_ops:import_receipts' %}">{% trans 'Import verified receipts' %}</a>{% endif %}
+      {% if can_set_rate %}<a class="ops-secondary" href="{% url 'member_ops:rate' %}">{% trans 'Referral rate' %}</a>{% endif %}
+      {% if user.is_superuser %}<a class="ops-secondary" href="{% url 'member_ops:administrators' %}">{% trans 'Administrator accounts' %}</a>{% endif %}
+    </nav>
+  </header>
+  {% if promoter_id %}<p class="ops-notice"><strong>{% trans 'Referrer' %}: {% if promoter %}<code>{{ promoter.email }}</code>{% else %}{% trans 'Closed account' %} · <code>{{ promoter_id }}</code>{% endif %}</strong> · <a href="{% url 'member_ops:dashboard' %}" class="underline">{% trans 'Show all referrers' %}</a></p>{% endif %}
+  <dl class="ops-metadata member-ledger-metrics">
+    <div><dt>{% trans 'Referred signups' %}</dt><dd>{{ people.paginator.count }}</dd></div>
+    <div><dt>{% trans 'Verified entries' %}</dt><dd>{{ receipts.paginator.count }}</dd></div>
+    <div><dt>{% trans 'Current referral rate' %}</dt><dd>{% if current_rate %}{{ current_rate.percent }}%{% else %}{% trans 'Not set' %}{% endif %}</dd></div>
+  </dl>
+  {% include 'member_portal/_financial_summary.html' %}
+  {% include 'member_portal/_receipt_ledger.html' %}
+  {% include 'member_portal/_registrations.html' %}
+</section>
+{% endblock %}
