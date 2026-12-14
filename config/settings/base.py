@@ -447,7 +447,7 @@ CSP_IMG_SRC = ("'self'", "data:", "blob:", "https:")
 CSP_FONT_SRC = ("'self'",)
 CSP_CONNECT_SRC = ("'self'", "https://cdn.jsdelivr.net")
 CSP_MEDIA_SRC = ("'self'", "blob:", "https:")
-CSP_FORM_ACTION = (
+CSP_FORM_ACTION: tuple[str, ...] = (
     "'self'",
     "https://accounts.google.com",
     "https://checkout.stripe.com",
@@ -536,6 +536,9 @@ if SENTRY_DSN:
 # Platform credentials env vars (cloud version)
 PLATFORM_INSTAGRAM_FACEBOOK_DM_SCOPES_ENABLED = env.bool("PLATFORM_INSTAGRAM_FACEBOOK_DM_SCOPES_ENABLED", default=True)
 PLATFORM_INSTAGRAM_UNIFIED_CONFIG_ID = env("PLATFORM_INSTAGRAM_UNIFIED_CONFIG_ID", default="")
+# Chrome checks form-action on the second redirect from the Meta login dialog as well.
+if PLATFORM_INSTAGRAM_UNIFIED_CONFIG_ID.strip().isascii() and PLATFORM_INSTAGRAM_UNIFIED_CONFIG_ID.strip().isdigit():
+    CSP_FORM_ACTION = (*CSP_FORM_ACTION, "https://business.facebook.com")
 _META_CREDENTIALS = {
     "app_id": env("PLATFORM_FACEBOOK_APP_ID", default=""),
     "app_secret": env("PLATFORM_FACEBOOK_APP_SECRET", default=""),

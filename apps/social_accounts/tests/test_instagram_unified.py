@@ -349,3 +349,18 @@ def test_unified_reply_service_keeps_message_restrictions(launch, monkeypatch):
     with pytest.raises(MessagingError):
         send_reply(message=msg, body="Expired")
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_unified_login_form_action_redirect_chain(enabled, monkeypatch):
+    """Meta redirects the form through its business domain after the first OAuth hop."""
+    import os
+    import subprocess
+    import sys
+
+    monkeypatch.setenv("PLATFORM_INSTAGRAM_UNIFIED_CONFIG_ID", "703301" if enabled else "")
+    code = "from config.settings.base import CSP_FORM_ACTION; print(' '.join(CSP_FORM_ACTION))"
+    origins = subprocess.check_output([sys.executable, "-c", code], env=os.environ.copy(), text=True).split()
+    assert "https://www.facebook.com" in origins
+    assert ("https://business.facebook.com" in origins) is enabled
+    assert "https:" not in origins and "*" not in origins and "https://*.facebook.com" not in origins
