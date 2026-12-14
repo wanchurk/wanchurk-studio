@@ -23,7 +23,7 @@ Tab switching is HTMX partial swaps only - no full page reload.
             </button>
             <button class="publish-tab" :class="activeTab === 'sent' && 'active'"
                     @click="switchTab('sent')">
-                {% trans "Sent" %} <span id="tabcount-sent">{% include "calendar/partials/_tab_count_badge.html" with count=sent_count %}</span>
+                {% if ui_is_zh %}发布记录{% else %}Publishing history{% endif %} <span id="tabcount-sent">{% include "calendar/partials/_tab_count_badge.html" with count=sent_count %}</span>
             </button>
         </div>
 

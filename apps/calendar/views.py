@@ -12,6 +12,7 @@ from django.db.models import QuerySet
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
+from django.views.decorators.vary import vary_on_headers
 
 from apps.common.validators import is_valid_hex_color
 from apps.composer.models import ContentCategory, PlatformPost, Post
@@ -308,6 +309,13 @@ _APPROVAL_TAB_STATUSES = [
 ]
 
 
+def _sent_statuses(request):
+    # A history drill-down must not filter unrelated tabs (e.g. drafts).
+    sent = (PlatformPost.Status.PUBLISHED, PlatformPost.Status.FAILED)
+    outcome = request.GET.get("outcome")
+    return (outcome,) if outcome in sent else sent
+
+
 def _publish_tab_counts(workspace, request):
     """The four Publish tab-bar badge counts (queue / drafts / approvals / sent).
 
@@ -338,7 +346,7 @@ def _publish_tab_counts(workspace, request):
         "queue_count": _pp(status="scheduled"),
         "drafts_count": _pp(status="draft"),
         "approvals_count": approvals.distinct().count(),
-        "sent_count": _pp(status__in=["published", "failed"]),
+        "sent_count": _pp(status__in=_sent_statuses(request)),
     }
 
 
@@ -347,6 +355,7 @@ def _get_publish_context(workspace, request):
     # Channels that have posts in this workspace
     channels_with_posts = (
         SocialAccount.objects.filter(
+            workspace=workspace,
             platform_posts__post__workspace=workspace,
         )
         .distinct()
@@ -399,6 +408,7 @@ def _get_publish_context(workspace, request):
 
 def _apply_pp_publish_filters(qs, request, workspace):
     """Use the same child-row filters in badges, lists and calendar grids."""
+    qs = qs.filter(social_account__workspace=workspace)
     # Status filter — editorial status now lives on the PlatformPost itself,
     # so each chip can stand on its own per-account state.
     statuses = request.GET.getlist("status")
@@ -479,6 +489,23 @@ def _coerce_timezone(*candidates: str | None) -> str:
     return "UTC"
 
 
+# Keep approval pills, post-action refreshes and list pagination on the same
+# filter set. An outcome narrows history, never the approval rows themselves.
+_PUBLISH_FILTERS = (
+    "channel",
+    "tag",
+    "author",
+    "platform",
+    "status",
+    "outcome",
+    "category",
+    "tz",
+    "start_date",
+    "end_date",
+    "holidays",
+)
+
+
 def _tab_page(request, workspace, tab, queryset):
     from django.core.paginator import Paginator
     from django.urls import reverse
@@ -487,12 +514,17 @@ def _tab_page(request, workspace, tab, queryset):
 
     def page_url(number):
         params = request.GET.copy()
-        params.pop("_switch_mode", None)
-        params["mode"], params["tab"], params["page"] = "list", tab, str(number)
+        for key in list(params):
+            if key not in (*_PUBLISH_FILTERS, "view", "date", "approval_status"):
+                params.pop(key)
+        params["mode"], params["tab"] = "list", tab
+        if number > 1:
+            params["page"] = str(number)
         return reverse("calendar:calendar", args=[workspace.pk]) + "?" + params.urlencode()
 
     return {
         "publish_page": page,
+        "current_page_url": page_url(page.number),
         "prev_page_url": page_url(page.previous_page_number()) if page.has_previous() else "",
         "next_page_url": page_url(page.next_page_number()) if page.has_next() else "",
     }
@@ -549,10 +581,13 @@ def _get_tab_context(request, workspace, tab: str) -> dict:
         return {**base_ctx, **page_ctx, "platform_posts": page_ctx["publish_page"].object_list}
 
     if tab == "sent":
+        statuses = _sent_statuses(request)
+        if len(statuses) == 1:
+            base_ctx["sent_outcome"] = statuses[0]
         platform_posts = (
             PlatformPost.objects.filter(
                 post__workspace_id=workspace.id,
-                status__in=["published", "failed"],
+                status__in=statuses,
             )
             .select_related("post__author", "social_account")
             .prefetch_related("post__media_attachments__media_asset")
@@ -635,13 +670,7 @@ def _get_tab_context(request, workspace, tab: str) -> dict:
 
     # Preserve the active channel/tag/timezone filters across status pills and the
     # post-action self-refresh (otherwise acting on a post drops the filter).
-    filter_qs = urlencode(
-        [
-            (key, value)
-            for key in ("channel", "tag", "author", "platform", "status", "category", "tz", "start_date", "end_date")
-            for value in request.GET.getlist(key)
-        ]
-    )
+    filter_qs = urlencode([(key, value) for key in _PUBLISH_FILTERS for value in request.GET.getlist(key)])
 
     return {
         **base_ctx,
@@ -737,8 +766,10 @@ def calendar_view(request, workspace_id, *, mode=None, tab=None):
 
     publish_query = request.GET.copy()
     publish_query.pop("_switch_mode", None)
+    if "tab" in publish_query:
+        publish_query["tab"] = active_tab
     nav_filters = publish_query.copy()
-    for key in ("mode", "view", "date", "tab", "approval_status", "page"):
+    for key in ("mode", "view", "date", "approval_status", "page"):
         nav_filters.pop(key, None)
     context = {
         "workspace": workspace,
@@ -770,7 +801,7 @@ def calendar_view(request, workspace_id, *, mode=None, tab=None):
     # HTMX partial: switching between list and calendar mode
     # Only intercept when the toggle buttons explicitly request a mode switch
     is_htmx = getattr(request, "htmx", False)
-    if is_htmx and request.GET.get("_switch_mode"):
+    if is_htmx and not is_htmx.history_restore_request and not is_htmx.boosted and request.GET.get("_switch_mode"):
         if mode == "list":
             return render(request, "calendar/partials/publish_list_shell.html", context)
         else:
@@ -1094,43 +1125,46 @@ def _list_view(request, workspace, target_date, context):
 # ---------------------------------------------------------------------------
 
 
-def _render_tab(request, workspace, tab):
-    """Shared HTMX-tab renderer used by the four `publish_tab_*` endpoints."""
+@vary_on_headers("HX-Request", "HX-History-Restore-Request", "HX-Boosted")
+def _render_tab(request, workspace_id, tab):
+    """Only live tab swaps need a fragment; bookmarks need the entire shell."""
+    if not request.htmx or request.htmx.history_restore_request or request.htmx.boosted:
+        return calendar_view(request, workspace_id, mode="list", tab=tab)
+    workspace = _get_workspace(request, workspace_id)
     ctx = _get_tab_context(request, workspace, tab)
     ctx["is_htmx"] = True
     # Refresh all four tab-bar badges out-of-band so counts stay in sync when a
     # tab is switched or reloaded (they live outside the swapped #tab-content).
     ctx.update(_publish_tab_counts(workspace, request))
     ctx["render_tab_counts_oob"] = True
-    return render(request, _TAB_TEMPLATES[tab], ctx)
+    response = render(request, _TAB_TEMPLATES[tab], ctx)
+    # Refresh should re-open the last successful list, never the HTMX endpoint.
+    response["HX-Replace-Url"] = ctx["current_page_url"]
+    return response
 
 
 @login_required
 def publish_tab_queue(request, workspace_id):
     """HTMX partial: Queue tab content - shows all scheduled platform posts."""
-    workspace = _get_workspace(request, workspace_id)
-    return _render_tab(request, workspace, "queue")
+    return _render_tab(request, workspace_id, "queue")
 
 
 @login_required
 def publish_tab_drafts(request, workspace_id):
     """HTMX partial: Drafts tab content for the publish page."""
-    workspace = _get_workspace(request, workspace_id)
-    return _render_tab(request, workspace, "drafts")
+    return _render_tab(request, workspace_id, "drafts")
 
 
 @login_required
 def publish_tab_approvals(request, workspace_id):
     """HTMX partial: Approvals tab content for the publish page."""
-    workspace = _get_workspace(request, workspace_id)
-    return _render_tab(request, workspace, "approvals")
+    return _render_tab(request, workspace_id, "approvals")
 
 
 @login_required
 def publish_tab_sent(request, workspace_id):
     """HTMX partial: Sent tab content for the publish page."""
-    workspace = _get_workspace(request, workspace_id)
-    return _render_tab(request, workspace, "sent")
+    return _render_tab(request, workspace_id, "sent")
 
 
 @login_required

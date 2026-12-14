@@ -20,6 +20,7 @@
         <div class="home-stack">
             {% if request.workspace %}
             {% with ws=request.workspace %}
+            {% url 'calendar:calendar' workspace_id=ws.id as publish_url %}
             <section class="home-panel" aria-labelledby="home-workspace">
                 <div class="home-line">
                     <span class="home-note">{% if ui_is_zh %}当前工作区{% else %}Current workspace{% endif %}</span>
@@ -31,15 +32,21 @@
                     {% if sidebar_can_manage_channels %}<a href="{% url 'social_accounts:list' workspace_id=ws.id %}">{% else %}<div>{% endif %}
                         <span>{% trans 'Connected accounts' %}</span><strong data-home-metric="connected">{{ connected }}</strong>
                     {% if sidebar_can_manage_channels %}</a>{% else %}</div>{% endif %}
-                    <a href="{% url 'calendar:publish_tab_drafts' workspace_id=ws.id %}"><span>{% if ui_is_zh %}草稿{% else %}Drafts{% endif %}</span><strong data-home-metric="draft">{{ counts.draft }}</strong></a>
-                    <a href="{% url 'calendar:publish_tab_queue' workspace_id=ws.id %}"><span>{% trans 'Scheduled' %}</span><strong data-home-metric="scheduled">{{ counts.scheduled }}</strong></a>
-                    <a href="{% url 'calendar:publish_tab_sent' workspace_id=ws.id %}"><span>{% trans 'Published' %}</span><strong data-home-metric="published">{{ counts.published }}</strong></a>
+                    <a href="{{ publish_url }}?mode=list&amp;tab=drafts"><span>{% if ui_is_zh %}草稿{% else %}Drafts{% endif %}</span><strong data-home-metric="draft">{{ counts.draft }}</strong></a>
+                    <a href="{{ publish_url }}?mode=list&amp;tab=queue"><span>{% trans 'Scheduled' %}</span><strong data-home-metric="scheduled">{{ counts.scheduled }}</strong></a>
+                    <a href="{{ publish_url }}?mode=list&amp;tab=sent&amp;outcome=published"><span>{% trans 'Published' %}</span><strong data-home-metric="published">{{ counts.published }}</strong></a>
                 </div>
                 <p class="home-note">{% if ui_is_zh %}同一条内容发往多个账号时，每个账号单独计数。{% else %}Each destination account counts separately, even for the same post.{% endif %}</p>
-                {% if counts.failed %}<a class="home-alert" href="{% url 'calendar:publish_tab_sent' workspace_id=ws.id %}"><span>{% if ui_is_zh %}发布失败{% else %}Failed to publish{% endif %} · <b data-home-metric="failed">{{ counts.failed }}</b></span><span>{% if ui_is_zh %}查看记录{% else %}View history{% endif %} →</span></a>{% endif %}
+                {% if sidebar_can_manage_channels and expired_count %}
+                <a class="home-alert" href="{% url 'social_accounts:list' workspace_id=ws.id %}?health=expired">
+                    <span>{% if ui_is_zh %}授权已过期{% else %}Expired connections{% endif %} · <b data-home-metric="expired">{{ expired_count }}</b></span>
+                    <span>{% if ui_is_zh %}查看并重连{% else %}Review accounts{% endif %} →</span>
+                </a>
+                {% endif %}
+                {% if counts.failed %}<a class="home-alert" href="{{ publish_url }}?mode=list&amp;tab=sent&amp;outcome=failed"><span>{% if ui_is_zh %}发布失败{% else %}Failed to publish{% endif %} · <b data-home-metric="failed">{{ counts.failed }}</b></span><span>{% if ui_is_zh %}查看记录{% else %}View history{% endif %} →</span></a>{% endif %}
             </section>
             <section class="home-panel" aria-labelledby="home-queue">
-                <div class="home-line"><h2 id="home-queue">{% if ui_is_zh %}即将发布{% else %}Up next{% endif %}</h2><a class="home-link" href="{% url 'calendar:publish_tab_queue' workspace_id=ws.id %}">{% if ui_is_zh %}全部排期{% else %}Full queue{% endif %} →</a></div>
+                <div class="home-line"><h2 id="home-queue">{% if ui_is_zh %}即将发布{% else %}Up next{% endif %}</h2><a class="home-link" href="{{ publish_url }}?mode=list&amp;tab=queue">{% if ui_is_zh %}全部排期{% else %}Full queue{% endif %} →</a></div>
                 {% if upcoming %}
                 <div class="home-slot-list">
                 {% for item in upcoming %}

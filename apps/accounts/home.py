@@ -69,6 +69,8 @@ def home_context(request):
     except (ValueError, ZoneInfoNotFoundError):
         zone = ZoneInfo("UTC")
     channels = SocialAccount.objects.for_workspace(workspace.pk)
+    if membership.effective_permissions.get("manage_social_accounts"):
+        ctx["expired_count"] = SocialAccount.expired_connections(workspace.pk).count()
     deliveries = PlatformPost.objects.filter(post__workspace=workspace, social_account__workspace=workspace)
     status = PlatformPost.Status
     # A single post can have a different state on each connected account.

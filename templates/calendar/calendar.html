@@ -458,7 +458,7 @@ function replaceFilter(params, key, values) {
 }
 function filteredPublishURL(path, currentQuery) {
     const url = new URL(path, location.href), current = new URLSearchParams(currentQuery);
-    for (const key of ['channel', 'platform', 'author', 'category', 'tag', 'status', 'tz', 'holidays', 'start_date', 'end_date']) {
+    for (const key of ['channel', 'platform', 'author', 'category', 'tag', 'status', 'outcome', 'tab', 'tz', 'holidays', 'start_date', 'end_date']) {
         replaceFilter(url.searchParams, key, current.getAll(key));
     }
     return url.pathname + url.search;
@@ -469,7 +469,8 @@ document.body.addEventListener('htmx:configRequest', e => {
     const shell = document.querySelector('#publish-body [data-publish-query]');
     if (!shell) return;
     const next = new URL(filteredPublishURL(e.detail.path, shell.dataset.publishQuery), location.href);
-    if (next.searchParams.get('mode') === 'list' && shell.dataset.tab) next.searchParams.set('tab', shell.dataset.tab);
+    const tab = shell.dataset.tab || new URLSearchParams(shell.dataset.publishQuery).get('tab');
+    if (tab) next.searchParams.set('tab', tab);
     e.detail.path = next.pathname + next.search;
     next.searchParams.delete('_switch_mode');
     button.setAttribute('hx-push-url', next.pathname + next.search);

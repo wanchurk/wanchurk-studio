@@ -37,7 +37,7 @@ def _check_social_account_health(account_id: str):
     """
     from providers import get_provider
 
-    from .error_messages import friendly_health_check_error, quota_blocked_message
+    from .error_messages import friendly_health_check_error, profile_check_error, quota_blocked_message
     from .models import SocialAccount
 
     try:
@@ -155,7 +155,7 @@ def _check_social_account_health(account_id: str):
         except Exception as e:
             logger.warning("Health check: profile fetch failed for %s: %s", account, e)
             account.connection_status = SocialAccount.ConnectionStatus.ERROR
-            account.last_error = friendly_health_check_error(e)
+            account.last_error = profile_check_error(e, account.platform)
 
     account.last_health_check_at = timezone.now()
     fields = [

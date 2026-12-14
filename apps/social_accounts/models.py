@@ -289,6 +289,15 @@ class SocialAccount(models.Model):
 
         return self.token_expires_within(timedelta(days=7))
 
+    @classmethod
+    def expired_connections(cls, workspace_id):
+        """Only confirmed reconnect errors, not throttling, outages or a stale timestamp."""
+        from .error_messages import RECONNECT_MESSAGE
+
+        return cls.objects.for_workspace(workspace_id).filter(
+            connection_status=cls.ConnectionStatus.ERROR, last_error=RECONNECT_MESSAGE
+        )
+
     @property
     def needs_reconnect(self) -> bool:
         return self.connection_status in (

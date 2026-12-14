@@ -16,7 +16,16 @@
         </a>
     </div>
 
-    {% if accounts %}
+    {% url 'social_accounts:list' workspace_id=workspace_id as accounts_url %}
+    {% if expired_count or expired_only %}
+    <nav class="flex flex-wrap items-center gap-4 mb-4 text-sm text-stone-700" aria-label="{% if ui_is_zh %}账号状态{% else %}Connection status{% endif %}">
+        <a href="{{ accounts_url }}" class="{% if not expired_only %}font-semibold{% else %}underline{% endif %}"{% if not expired_only %} aria-current="page"{% endif %}>{% if ui_is_zh %}全部账号{% else %}All accounts{% endif %}</a>
+        <a href="{{ accounts_url }}?health=expired" class="{% if expired_only and not selected_source %}font-semibold{% else %}underline{% endif %}"{% if expired_only and not selected_source %} aria-current="page"{% endif %}>{% if ui_is_zh %}授权已过期{% else %}Expired connections{% endif %} ({{ expired_count }})</a>
+    </nav>
+    {% endif %}
+    {% if expired_only %}
+        {% include "social_accounts/partials/_expired_connections.html" %}
+    {% elif accounts %}
     <!-- Connected accounts grid -->
     <div class="space-y-3" id="accounts-list">
         {% for account in accounts %}
@@ -26,9 +35,8 @@
 
     <!-- Summary footer -->
     <div class="mt-6 pt-4 border-t border-stone-200">
-        <p class="text-xs text-stone-400">
-            {{ accounts|length }} account{{ accounts|length|pluralize }} connected.
-            Health checks run automatically every 6 hours.
+        <p class="text-xs text-stone-600">
+            {% if ui_is_zh %}共 {{ accounts|length }} 个账号。每 6 小时自动检查一次连接状态。{% else %}{{ accounts|length }} account{{ accounts|length|pluralize }} in this workspace. Health checks run automatically every 6 hours.{% endif %}
         </p>
     </div>
 

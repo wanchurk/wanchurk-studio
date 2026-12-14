@@ -15,6 +15,7 @@ from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.translation import gettext
@@ -174,10 +175,47 @@ def _resolve_mastodon_extra_creds(session_data):
 # ------------------------------------------------------------------
 
 
+def _expired_groups(accounts, source):
+    # Instagram via Facebook uses Facebook Login. Direct Instagram is a
+    # separate grant. Never infer a common grant owner from these groups.
+    platform = PlatformCredential.Platform
+    if source and source not in platform.values:
+        raise Http404
+    groups = {}
+    for account in accounts:
+        key = platform.FACEBOOK if account.platform == platform.INSTAGRAM else account.platform
+        groups.setdefault(key, []).append(account)
+    labels = dict(platform.choices)
+    return [
+        {"source": key, "label": labels.get(key, key), "accounts": rows, "shown": not source or key == source}
+        for key, rows in groups.items()
+    ]
+
+
 @login_required
 @require_permission("manage_social_accounts")
 def account_list(request, workspace_id):
-    """List connected social accounts for a workspace."""
+    """List workspace accounts, or just the authorizations that need attention."""
+    expired = SocialAccount.expired_connections(workspace_id)
+    if request.GET.get("health") == "expired":
+        source = request.GET.get("source", "")
+        rows = expired.only("platform", "account_name", "account_handle", "account_platform_id").order_by(
+            "platform", "account_name", "pk"
+        )
+        groups = _expired_groups(rows, source)
+        return render(
+            request,
+            "social_accounts/list.html",
+            {
+                "workspace_id": workspace_id,
+                "settings_active": "social_accounts",
+                "expired_only": True,
+                "expired_count": len(rows),
+                "sources": groups,
+                "selected_source": source,
+                "visible_groups": [group for group in groups if group["shown"]],
+            },
+        )
     accounts = (
         SocialAccount.objects.for_workspace(workspace_id)
         .prefetch_related("posting_slots")
@@ -190,6 +228,7 @@ def account_list(request, workspace_id):
         "social_accounts/list.html",
         {
             "accounts": accounts,
+            "expired_count": expired.count(),
             "workspace_id": workspace_id,
             "configured_platforms": configured_platforms,
             "platform_choices": PlatformCredential.Platform.choices,
@@ -351,15 +390,7 @@ def oauth_callback(request, platform):
 
     workspace_id = state_data["workspace_id"]
 
-    # Re-check workspace membership - user may have lost access during OAuth
-    from apps.members.models import WorkspaceMembership
-
-    ws_membership = WorkspaceMembership.objects.filter(user=request.user, workspace_id=workspace_id).first()
-    if not ws_membership:
-        raise PermissionDenied("You no longer have access to this workspace.")
-    perms = ws_membership.effective_permissions
-    if not perms.get("manage_social_accounts", False):
-        raise PermissionDenied("You no longer have permission to manage social accounts.")
+    _require_channel_manager(request.user, workspace_id)
 
     try:
         # For Mastodon, we need instance-specific credentials from session + registration
@@ -482,6 +513,21 @@ def oauth_callback(request, platform):
 # ------------------------------------------------------------------
 
 
+def _require_channel_manager(user, workspace_id):
+    """Recheck the grant workspace, not the user's last active workspace."""
+    from apps.members.models import WorkspaceMembership
+
+    membership = (
+        WorkspaceMembership.objects.filter(user=user, workspace_id=workspace_id, workspace__is_archived=False)
+        .select_related("custom_role")
+        .first()
+    )
+    if not membership:
+        raise PermissionDenied("You no longer have access to this workspace.")
+    if not membership.effective_permissions.get("manage_social_accounts"):
+        raise PermissionDenied("You no longer have permission to manage social accounts.")
+
+
 @login_required
 def select_account(request):
     """Show page/account selection after multi-page OAuth."""
@@ -491,6 +537,7 @@ def select_account(request):
         return redirect("dashboard")
 
     workspace_id = page_data["workspace_id"]
+    _require_channel_manager(request.user, workspace_id)
 
     def _render_picker():
         # Resolve publishability here rather than in the template: Django

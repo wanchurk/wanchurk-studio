@@ -246,6 +246,20 @@ def _friendly(exc: Exception, copy: dict[str, str], fallback: str) -> str:
     return text
 
 
+def profile_check_error(exc: Exception, platform: str) -> str:
+    """Persist a precise profile-check result without changing publish retry rules."""
+    if isinstance(exc, APIError):
+        if platform in {"facebook", "instagram", "instagram_login", "threads", "whatsapp"}:
+            error = exc.raw_response.get("error") if isinstance(exc.raw_response, dict) else None
+            if isinstance(error, dict) and error.get("code") in (190, "190"):
+                return RECONNECT_MESSAGE
+        # A generic forbidden response can be a missing permission or throttling.
+        # Reconnect advice alone must not put this account in the expired list.
+        if exc.status_code == 403 and not is_credential_rejection(exc):
+            return GENERIC_MESSAGE
+    return friendly_health_check_error(exc)
+
+
 def friendly_health_check_error(exc: Exception) -> str:
     """Map a provider exception to a short, user-facing message."""
     return _friendly(
