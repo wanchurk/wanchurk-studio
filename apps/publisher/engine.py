@@ -109,6 +109,7 @@ def _resolve_publish_credentials(account):
         credentials["ig_user_id"] = account.account_platform_id
         if platform == "instagram":
             credentials["page_id"] = account.webhook_target_id
+            credentials["instagram_unified"] = bool(getattr(account, "instagram_business_id", None))
             credentials["missing_scopes"] = account.missing_scopes
             credentials["messaging_access"] = account.messaging_access
         # The comment poll and the first-comment reconciliation both match our

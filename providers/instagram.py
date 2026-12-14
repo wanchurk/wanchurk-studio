@@ -598,7 +598,7 @@ class InstagramProvider(SocialProvider):
         return messages
 
     def _fetch_direct_messages(self, access_token: str, since: datetime | None = None) -> list[InboxMessage]:
-        page_id = self.credentials.get("page_id")
+        page_id = self.credentials.get("ig_user_id" if self.credentials.get("instagram_unified") else "page_id")
         # Legacy comment-only connections can still sync their comments.
         if not page_id or self.credentials.get("messaging_access") is False:
             return []
@@ -617,7 +617,7 @@ class InstagramProvider(SocialProvider):
     def reply_to_message(
         self, access_token: str, message_id: str, text: str, extra: dict | None = None, *, human_agent: bool = False
     ) -> ReplyResult:
-        page_id = self.credentials.get("page_id")
+        page_id = self.credentials.get("ig_user_id" if self.credentials.get("instagram_unified") else "page_id")
         recipient_id = resolve_recipient_id(extra)
         if not page_id:
             raise MessagingError(
@@ -770,12 +770,17 @@ class InstagramProvider(SocialProvider):
         """
         failures = []
         needs_reconnect = False
+        fields = list(INSTAGRAM_WEBHOOK_FIELDS)
+        if self.credentials.get("instagram_unified") and "instagram_manage_messages" not in self.credentials.get(
+            "missing_scopes", []
+        ):
+            fields.append("messages")
         try:
             resp = self._request(
                 "POST",
                 f"{BASE_URL}/{account_id}/subscribed_apps",
                 access_token=access_token,
-                params={"subscribed_fields": ",".join(INSTAGRAM_WEBHOOK_FIELDS)},
+                params={"subscribed_fields": ",".join(fields)},
             )
             if not resp.json().get("success"):
                 failures.append("Comment/mention notifications were not enabled.")

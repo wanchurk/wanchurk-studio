@@ -80,6 +80,8 @@ def grant_details(account, provider):
     details = details if isinstance(details, dict) else {}
     if details.get("is_valid") is False:
         scopes = None
+    elif getattr(account, "instagram_business_id", None):
+        scopes = set(details["scopes"]) if isinstance(details.get("scopes"), list) else None
     elif account.oauth_facebook_user_access_token or details.get("type") == "USER":
         scopes = provider.get_user_granted_scopes(token)
     elif details.get("user_id"):

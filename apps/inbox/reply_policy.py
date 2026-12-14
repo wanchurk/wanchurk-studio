@@ -64,7 +64,11 @@ def reply_eligibility(message, *, origin=PROGRAMMATIC, actor=None, credentials=N
     }[account.platform]
     if scope in account.missing_scopes:
         return blocked("Reconnect this account and grant its messaging permission.")
-    if account.platform == "instagram" and not account.webhook_target_id:
+    if (
+        account.platform == "instagram"
+        and not account.webhook_target_id
+        and not getattr(account, "instagram_business_id", None)
+    ):
         return blocked("Reconnect Instagram to obtain its linked Page and Page token.")
     recipient = recipient_id(message)
     if not recipient:

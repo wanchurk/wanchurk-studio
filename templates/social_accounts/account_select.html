@@ -18,6 +18,7 @@
 
     <form method="post" action="{% url 'social_accounts:select_account' %}" x-data="{ selectedPages: [] }">
         {% csrf_token %}
+        {% if grant_nonce %}<input type="hidden" name="grant_nonce" value="{{ grant_nonce }}">{% endif %}
 
         {% include "components/_picker_controls.html" with group="oauth-pages" selected="selectedPages" select_label="Select all publishable" only %}
 

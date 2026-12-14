@@ -35,6 +35,7 @@ def _account_provider(account, **overrides):
     if account.platform == "instagram":
         extra = {
             "page_id": account.webhook_target_id,
+            "instagram_unified": bool(getattr(account, "instagram_business_id", None)),
             "ig_user_id": account.account_platform_id,
             "missing_scopes": account.missing_scopes,
             "messaging_access": account.messaging_access,
@@ -149,6 +150,7 @@ def subscribe_account_webhooks(account) -> bool:
         subscribed
         and account.platform == "instagram"
         and not account.webhook_target_id
+        and not getattr(account, "instagram_business_id", None)
         and not account.instagram_dm_permission_request_disabled
     ):
         record_subscription_result(
@@ -346,7 +348,9 @@ def record_missing_scopes(account) -> list[str]:
         return []
 
     missing = sorted(set(provider.required_scopes) - granted)
-    if account.platform == "instagram":
+    if account.platform == "instagram" and getattr(account, "instagram_business_id", None):
+        missing = [scope for scope in missing if not scope.startswith("pages_")]
+    elif account.platform == "instagram":
         from apps.analytics.instagram_access import INSIGHTS_SCOPE, grant_details
 
         missing = [scope for scope in missing if scope != INSIGHTS_SCOPE]

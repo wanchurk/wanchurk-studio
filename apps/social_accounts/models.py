@@ -69,6 +69,9 @@ class SocialAccount(models.Model):
     analytics_checked_at = models.DateTimeField(blank=True, null=True)
     analytics_credentials_version = models.PositiveIntegerField(default=0)
 
+    # Set only for Instagram Unified Login. This is the owning business, not the IG user or a Page.
+    instagram_business_id = models.CharField(max_length=64, null=True, blank=True, editable=False)
+
     # Instance URL for Mastodon and Bluesky PDS
     instance_url = models.URLField(max_length=500, blank=True, default="")
 

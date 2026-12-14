@@ -22,9 +22,11 @@ from django.utils.translation import gettext
 from django.views.decorators.http import require_GET, require_POST
 from django_ratelimit.decorators import ratelimit
 
+from apps.common.encryption import decrypt_value, encrypt_value
 from apps.common.validators import is_safe_url as _is_safe_url
 from apps.credentials.models import PlatformCredential, derive_is_configured
 from apps.members.decorators import membership_permissions, require_permission
+from providers import instagram_unified
 from providers.exceptions import QuotaExceededError
 
 from .error_messages import quota_connect_error
@@ -276,6 +278,11 @@ def connect_platform(request, workspace_id):
     """GET: show platform grid. POST: initiate OAuth flow."""
     configured_platforms = _get_configured_platforms(request.org.id)
     visible_platform_choices = _get_visible_platform_choices()
+    unified_available = bool(instagram_unified.config_id()) and "instagram" in dict(visible_platform_choices)
+    if unified_available and "instagram_login" not in configured_platforms:
+        visible_platform_choices = [
+            (value, label) for value, label in visible_platform_choices if value != "instagram_login"
+        ]
 
     if request.method == "GET":
         return render(
@@ -284,6 +291,7 @@ def connect_platform(request, workspace_id):
             {
                 "workspace_id": workspace_id,
                 "platform_choices": visible_platform_choices,
+                "unified_available": unified_available,
                 "configured_platforms": configured_platforms,
             },
         )
@@ -311,7 +319,11 @@ def connect_platform(request, workspace_id):
     if platform == PlatformCredential.Platform.WHATSAPP:
         return redirect("social_accounts:connect_whatsapp", workspace_id=workspace_id)
 
-    # Standard OAuth flow
+    # Do not modify the credentials shared by the original Facebook / Page flows.
+    unified = request.POST.get("login_method") == "unified"
+    if unified and (platform != "instagram" or not unified_available):
+        messages.error(request, gettext("This platform is not available."))
+        return redirect("social_accounts:connect", workspace_id=workspace_id)
     provider = _get_provider_for_platform(platform, request.org.id)
     apply_analytics_scope_flag(provider, platform)
     nonce = secrets.token_urlsafe(32)
@@ -329,6 +341,10 @@ def connect_platform(request, workspace_id):
     }
 
     redirect_uri = _build_redirect_uri(request, platform)
+    if unified:
+        request.session.pop("oauth_page_select", None)
+        request.session[OAUTH_SESSION_KEY]["instagram_config"] = instagram_unified.config_id()
+        return redirect(instagram_unified.login_url(provider.credentials["client_id"], redirect_uri, state))
     auth_url = provider.get_auth_url(redirect_uri, state, **pkce_kwargs(code_verifier))
     return redirect(auth_url)
 
@@ -398,6 +414,13 @@ def oauth_callback(request, platform):
         if platform == PlatformCredential.Platform.MASTODON:
             extra_creds = _resolve_mastodon_extra_creds(session_data)
 
+        unified = session_data.get("instagram_config")
+        if unified and (
+            platform != "instagram"
+            or unified != instagram_unified.config_id()
+            or session_data.get("workspace_id") != workspace_id
+        ):
+            raise PermissionDenied("Instagram connection changed. Please start again.")
         provider = _get_provider_for_platform(platform, request.org.id, **extra_creds)
         redirect_uri = redirect_uri_from_request(request)
         tokens = provider.exchange_code(code, redirect_uri, **pkce_kwargs(session_data.get("code_verifier")))
@@ -408,8 +431,23 @@ def oauth_callback(request, platform):
             PlatformCredential.Platform.INSTAGRAM,
             PlatformCredential.Platform.LINKEDIN_COMPANY,
         ) and hasattr(provider, "get_user_pages"):
-            tokens, promoted = promote_meta_user_token(provider, platform, tokens)
-            pages = provider.get_user_pages(tokens.access_token)
+            if unified:
+                # A system-user grant must not be exchanged for a Facebook user token.
+                business, pages = instagram_unified.assigned_accounts(provider, tokens.access_token)
+                if target := session_data.get("instagram_target"):
+                    pages = [p for p in pages if p["id"] == target]
+                if not pages:
+                    messages.warning(
+                        request,
+                        gettext(
+                            "No matching Instagram professional account was shared. Check the business portfolio and try again."
+                        ),
+                    )
+                    return redirect("social_accounts:connect", workspace_id=workspace_id)
+                promoted = False
+            else:
+                tokens, promoted = promote_meta_user_token(provider, platform, tokens)
+                pages = provider.get_user_pages(tokens.access_token)
             if pages:
                 # Filtered by workspace only: that set is bounded by what this
                 # workspace has connected, while the page list is bounded only
@@ -443,6 +481,23 @@ def oauth_callback(request, platform):
                     },
                     "pages": pages,
                 }
+                if unified:
+                    selection = request.session["oauth_page_select"]
+                    selection.update(
+                        {
+                            "instagram_business_id": business,
+                            "grant_nonce": secrets.token_urlsafe(32),
+                            "user_id": str(request.user.pk),
+                            "config": unified,
+                            "valid_until": timezone.now().timestamp() + OAUTH_STATE_MAX_AGE,
+                        }
+                    )
+                    selection["user_tokens"] = {
+                        "sealed": encrypt_value(tokens.access_token),
+                        "expires_at": timezone.now().timestamp() + int(tokens.expires_in)
+                        if tokens.expires_in
+                        else None,
+                    }
                 return redirect("social_accounts:select_account")
             else:
                 if platform == PlatformCredential.Platform.LINKEDIN_COMPANY:
@@ -538,6 +593,24 @@ def select_account(request):
 
     workspace_id = page_data["workspace_id"]
     _require_channel_manager(request.user, workspace_id)
+    business_id = page_data.get("instagram_business_id")
+    grant_nonce = page_data.get("grant_nonce", "")
+    # A second tab can replace the picker, even for the same IG ID in another workspace.
+    if (
+        request.method == "POST"
+        and (business_id or grant_nonce or "grant_nonce" in request.POST)
+        and (not grant_nonce or request.POST.getlist("grant_nonce") != [grant_nonce])
+    ):
+        raise PermissionDenied("Account selection changed. Use the latest authorization.")
+    if business_id and (
+        page_data["platform"] != "instagram"
+        or page_data.get("user_id") != str(request.user.pk)
+        or page_data.get("config") != instagram_unified.config_id()
+        or page_data["valid_until"] <= timezone.now().timestamp()
+    ):
+        request.session.pop("oauth_page_select", None)
+        messages.error(request, gettext("Invalid or expired OAuth state. Please try again."))
+        return redirect("social_accounts:connect", workspace_id=workspace_id)
 
     def _render_picker():
         # Resolve publishability here rather than in the template: Django
@@ -552,6 +625,7 @@ def select_account(request):
                 "pages": rows,
                 "platform": page_data["platform"],
                 "workspace_id": workspace_id,
+                "grant_nonce": grant_nonce,
             },
         )
 
@@ -568,6 +642,16 @@ def select_account(request):
 
     platform = page_data["platform"]
     user_tokens = page_data["user_tokens"]
+    if business_id:
+        expires = user_tokens.get("expires_at")
+        left = int(expires - timezone.now().timestamp()) if expires is not None else None
+        if left is not None and left <= 0:
+            request.session.pop("oauth_page_select", None)
+            messages.error(request, gettext("Invalid or expired OAuth state. Please try again."))
+            return redirect("social_accounts:connect", workspace_id=workspace_id)
+        if not set(selected_ids).issubset({p["id"] for p in page_data["pages"]}):
+            raise PermissionDenied("Account not included in this grant")
+        user_tokens = {"access_token": decrypt_value(user_tokens["sealed"]), "expires_in": left}
     connected = []
 
     for page in page_data["pages"]:
@@ -604,13 +688,16 @@ def select_account(request):
                 access_token=access_token,
                 refresh_token=user_tokens.get("refresh_token"),
                 expires_in=user_tokens.get("expires_in"),
-                facebook_user_access_token=user_tokens.get("access_token", "") if platform == "instagram" else None,
+                instagram_business_id=business_id,
+                facebook_user_access_token=user_tokens.get("access_token", "")
+                if platform == "instagram" and not business_id
+                else None,
                 facebook_user_token_expires_at=user_tokens.get("user_expires_at"),
                 # Instagram-via-Facebook receives its webhooks through the
                 # linked Page, so remember which Page to subscribe.
                 webhook_target_id=page.get("page_id", ""),
                 messaging_access=False
-                if platform == "instagram" and not page.get("access_token")
+                if platform == "instagram" and not business_id and not page.get("access_token")
                 else page.get("can_message"),
             )
             connected.append(page["name"])
@@ -912,6 +999,16 @@ def reconnect(request, workspace_id, account_id):
     }
 
     redirect_uri = _build_redirect_uri(request, platform)
+    if platform == "instagram" and account.instagram_business_id:
+        config = instagram_unified.config_id()
+        if not config:
+            messages.error(request, gettext("This platform is not available."))
+            return redirect("social_accounts:connect", workspace_id=workspace_id)
+        request.session.pop("oauth_page_select", None)
+        request.session[OAUTH_SESSION_KEY].update(
+            {"instagram_config": config, "instagram_target": account.account_platform_id}
+        )
+        return redirect(instagram_unified.login_url(provider.credentials["client_id"], redirect_uri, state))
     auth_url = provider.get_auth_url(redirect_uri, state, **pkce_kwargs(code_verifier))
     return redirect(auth_url)
 
@@ -1138,6 +1235,7 @@ def _create_or_update_account(
     instance_url="",
     webhook_target_id="",
     facebook_user_access_token=None,
+    instagram_business_id=None,
     facebook_user_token_expires_at=None,
     messaging_access=None,
     authorizing_user=None,
@@ -1160,6 +1258,14 @@ def _create_or_update_account(
         }
         if authorizing_user is not None:
             analytics_defaults["youtube_authorized_by"] = authorizing_user
+    if platform == "instagram" and instagram_business_id:
+        analytics_defaults = {
+            "oauth_facebook_user_access_token": "",
+            "facebook_user_token_expires_at": None,
+            "analytics_status": SocialAccount.AnalyticsStatus.CHECKING,
+            "instagram_dm_poll_state": {},
+            "missing_scopes": [],
+        }
     if platform == "instagram" and facebook_user_access_token is not None:
         from django.utils.dateparse import parse_datetime
 
@@ -1185,6 +1291,7 @@ def _create_or_update_account(
             "oauth_refresh_token": refresh_token or "",
             "token_expires_at": token_expires_at,
             "instance_url": instance_url,
+            "instagram_business_id": instagram_business_id,
             "webhook_target_id": webhook_target_id or "",
             "messaging_access": messaging_access,
             "connection_status": SocialAccount.ConnectionStatus.CONNECTED,
