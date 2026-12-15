@@ -5,10 +5,13 @@ from allauth.account.adapter import DefaultAccountAdapter
 from allauth.account.internal.flows.signup import prevent_enumeration
 from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
+from allauth.socialaccount.models import SocialApp
 from allauth.utils import build_absolute_uri
 from django.conf import settings
 from django.contrib import messages
+from django.core.exceptions import MultipleObjectsReturned
 from django.db import IntegrityError, transaction
+from django.http import Http404
 from django.shortcuts import redirect, render
 from django.utils.translation import gettext
 
@@ -154,6 +157,52 @@ class AccountAdapter(DefaultAccountAdapter):
 class SocialAccountAdapter(DefaultSocialAccountAdapter):
     """Custom adapter that syncs Google social logins to OAuthConnection."""
 
+    def list_apps(self, request, provider=None, client_id=None):
+        # allauth combines database rows and settings. Only the explicitly
+        # configured, unsaved website app may resolve as the Google provider.
+        apps = super().list_apps(request, provider=provider, client_id=client_id)
+        web = settings.SOCIALACCOUNT_PROVIDERS.get("google", {}).get("APP", {})
+        result = []
+        for app in apps:
+            if "google" not in (app.provider, app.provider_id) or (
+                app.pk is None
+                and app.provider == "google"
+                and (app.client_id or "").strip()
+                and (app.secret or "").strip()
+                and app.client_id == web.get("client_id")
+                and app.secret == web.get("secret")
+            ):
+                result.append(app)
+        return result
+
+    def can_authenticate_by_email(self, login, email):
+        if login.account.provider == "google":
+            return False
+        return super().can_authenticate_by_email(login, email)
+
+    def get_provider(self, request, provider, client_id=None):
+        try:
+            return super().get_provider(request, provider, client_id=client_id)
+        except (SocialApp.DoesNotExist, MultipleObjectsReturned) as exc:
+            if provider == "google":
+                raise Http404 from exc
+            raise
+
+    def on_authentication_error(self, request, provider, error=None, exception=None, extra_context=None):
+        if provider.id == "google":
+            from apps.accounts.google_login import notice
+
+            if error == "cancelled":
+                raise ImmediateHttpResponse(notice(request, "Google sign-in cancelled.", "已取消 Google 登录。"))
+            raise ImmediateHttpResponse(
+                notice(
+                    request,
+                    "Google sign-in failed. Try again or use your email.",
+                    "Google 登录失败，请重试或使用邮箱登录。",
+                )
+            )
+        return super().on_authentication_error(request, provider, error, exception, extra_context)
+
     def populate_user(self, request, sociallogin, data):
         """Set user.name from Google profile (custom User model has 'name', not first/last)."""
         user = super().populate_user(request, sociallogin, data)
@@ -164,6 +213,7 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
             user.name = full_name
         return user
 
+    @transaction.atomic
     def save_user(self, request, sociallogin, form=None):
         """Create OAuthConnection after saving a new social signup."""
         user = create_account_under_invitation(
@@ -173,8 +223,12 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         return user
 
     def pre_social_login(self, request, sociallogin):
-        """Sync OAuthConnection for returning users and auto-connected accounts."""
+        """Check the Google identity before allowing a login or syncing any link."""
         super().pre_social_login(request, sociallogin)
+        if sociallogin.account.provider == "google":
+            from apps.accounts.google_login import check_login
+
+            check_login(request, sociallogin)
         if sociallogin.is_existing:
             self._sync_oauth_connection(sociallogin.user, sociallogin)
 

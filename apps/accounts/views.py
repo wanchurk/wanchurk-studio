@@ -45,7 +45,7 @@ def account_settings(request):
 
         return redirect("accounts:settings")
 
-    # Fetch the user's organization membership for role display
+    from apps.accounts.google_login import profile_status
     from apps.members.models import OrgMembership
 
     org_membership = OrgMembership.objects.filter(user=user).select_related("organization").first()
@@ -55,6 +55,7 @@ def account_settings(request):
         "accounts/settings.html",
         {
             "settings_active": settings_active,
+            "google_link": profile_status(request),
             "org_membership": org_membership,
         },
     )

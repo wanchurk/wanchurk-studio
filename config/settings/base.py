@@ -377,14 +377,15 @@ SOCIALACCOUNT_PROVIDERS = {
             "client_id": GOOGLE_AUTH_CLIENT_ID,
             "secret": GOOGLE_AUTH_CLIENT_SECRET,
         },
-        "SCOPE": ["profile", "email"],
+        "SCOPE": ["openid", "profile", "email"],
         "AUTH_PARAMS": {"access_type": "online"},
-        "VERIFIED_EMAIL": True,
+        "OAUTH_PKCE_ENABLED": True,
     },
 }
 
-SOCIALACCOUNT_EMAIL_AUTHENTICATION = True
-SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = True
+# Only a previously linked subject authenticates an existing local account.
+SOCIALACCOUNT_EMAIL_AUTHENTICATION = False
+SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = False
 SOCIALACCOUNT_AUTO_SIGNUP = True
 SOCIALACCOUNT_LOGIN_ON_GET = False
 ACCOUNT_ADAPTER = "apps.accounts.adapters.AccountAdapter"

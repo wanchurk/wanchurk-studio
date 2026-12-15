@@ -80,6 +80,31 @@
         </div>
     </div>
 
+    {% if google_link %}
+    <div class="flex items-center justify-between gap-4 mb-10" data-google-login>
+        <div>
+            <p class="text-sm font-semibold" style="color: var(--text-primary);">{% if ui_is_zh %}Google 登录{% else %}Google sign-in{% endif %}</p>
+            <p class="text-sm mt-1" style="color: var(--text-secondary);">
+                {% if google_link == 'linked' %}
+                    {% if ui_is_zh %}已关联{% else %}Linked{% endif %}
+                {% elif google_link == 'password' %}
+                    {% if ui_is_zh %}请退出后使用邮箱和密码重新登录，再关联 Google。{% else %}Sign out and sign in with your password before linking Google.{% endif %}
+                {% else %}
+                    {% if ui_is_zh %}请使用与主邮箱相同的 Google 账号。{% else %}Use the Google account matching your primary email.{% endif %}
+                {% endif %}
+            </p>
+        </div>
+        {% if google_link == 'verify' %}
+            <a class="text-sm font-medium underline whitespace-nowrap" style="color: var(--text-primary);" href="{% url 'account_email' %}">{% if ui_is_zh %}验证邮箱{% else %}Verify email{% endif %}</a>
+        {% elif google_link == 'ready' %}
+            <form method="post" action="{% url 'google_login' %}?process=connect">
+                {% csrf_token %}
+                <button type="submit" class="btn-neutral px-5 py-2 text-sm font-medium rounded-full whitespace-nowrap" style="background: var(--neutral-100); color: var(--text-primary);">{% if ui_is_zh %}关联 Google{% else %}Link Google{% endif %}</button>
+            </form>
+        {% endif %}
+    </div>
+    {% endif %}
+
     <!-- Password section -->
     <form method="POST" class="mb-10">
         {% csrf_token %}

@@ -55,7 +55,7 @@ def invitation(db):
     )
 
 
-def _google_callback(email, session=None):
+def _google_callback(email, session=None, *, uid=None):
     """Run allauth's provider-callback flow for a verified Google email."""
     request = RequestFactory().get("/accounts/google/login/callback/")
     SessionMiddleware(lambda r: None).process_request(request)
@@ -64,7 +64,7 @@ def _google_callback(email, session=None):
     for key, value in (session or {}).items():
         request.session[key] = value
 
-    account = SocialAccount(provider="google", uid=f"uid-{uuid.uuid4()}", extra_data={"email": email})
+    account = SocialAccount(provider="google", uid=uid or f"uid-{uuid.uuid4()}", extra_data={"email": email})
     sociallogin = SocialLogin(
         user=User(email=email),
         account=account,
@@ -116,11 +116,17 @@ class TestRedirectsWhenSignupNotAllowed:
         settings.SIGNUP_MODE = mode
         user = User.objects.create_user(email="existing@gmail.com", password="pw-for-tests-only")
 
+        # Signup mode must not block an already linked subject. A matching
+        # email from another Google identity must NOT create the first link.
         response = _google_callback("existing@gmail.com")
+        assert response.status_code == 302 and response.url == reverse("account_login")
+        assert not SocialAccount.objects.filter(user=user).exists()
+        linked = SocialAccount.objects.create(user=user, provider="google", uid="original-subject")
+        response = _google_callback("existing@gmail.com", uid=linked.uid)
 
         assert response.status_code == 302
-        assert response.url != CUSTOM
-        assert SocialAccount.objects.filter(user=user, provider="google").exists()
+        assert response.url != CUSTOM and response.url != reverse("account_login")
+        assert SocialAccount.objects.get(user=user, provider="google").pk == linked.pk
 
     def test_login_link_points_at_custom_url(self, settings, client, custom_signup_url, mode):
         settings.SIGNUP_MODE = mode

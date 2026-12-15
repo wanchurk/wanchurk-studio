@@ -106,7 +106,10 @@ class TestSyncOAuthConnection:
         assert not OAuthConnection.objects.exists()
 
     def test_pre_social_login_syncs_for_existing_user(self, adapter, user, google_sociallogin, request_factory):
+        from django.contrib.auth.models import AnonymousUser
+
         request = request_factory.get("/")
+        request.user = AnonymousUser()
         # user is already saved to DB, so sociallogin.is_existing is True
         assert google_sociallogin.is_existing
 
@@ -116,9 +119,14 @@ class TestSyncOAuthConnection:
 
     def test_pre_social_login_skips_new_user(self, adapter, request_factory):
         request = request_factory.get("/")
-        # Unsaved user makes sociallogin.is_existing False
+        from allauth.account.models import EmailAddress
+        from django.contrib.auth.models import AnonymousUser
+
+        request.user = AnonymousUser()
+        # Unsaved user with a verified Google identity, not a missing-email callback.
         account = AllAuthSocialAccount(provider="google", uid="google-uid-new")
-        sociallogin = SocialLogin(user=User(), account=account)
+        email = EmailAddress(email="new-member@gmail.com", primary=True, verified=True)
+        sociallogin = SocialLogin(user=User(email=email.email), account=account, email_addresses=[email])
         assert not sociallogin.is_existing
 
         adapter.pre_social_login(request, sociallogin)
