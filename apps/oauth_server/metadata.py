@@ -20,6 +20,7 @@ def authorization_server_metadata() -> dict:
     issuer = settings.MCP_OAUTH_ISSUER_URL
     return {
         "issuer": issuer,
+        "authorization_response_iss_parameter_supported": True,
         "authorization_endpoint": f"{issuer}/oauth/authorize/",
         "token_endpoint": f"{issuer}/oauth/token/",
         "registration_endpoint": f"{issuer}/oauth/register",

@@ -149,13 +149,14 @@ class ApiKeyAuth(HttpBearer):
 
     def __call__(self, request: HttpRequest):
         actor = super().__call__(request)
-        if actor is not None:
+        if actor is not None or "HTTP_AUTHORIZATION" in request.META:
             return actor
-        token = request.GET.get(self.QUERY_PARAM)
-        if not token:
+        # This compatibility path is only for Studio API keys. McpAuth shares
+        # this method but OAuth access tokens must never be read from URLs.
+        values = request.GET.getlist(self.QUERY_PARAM)
+        if len(values) != 1 or not is_api_key_token(values[0].strip()):
             return None
-        LOG.info("Bearer auth accepted a key from the %s query parameter.", self.QUERY_PARAM)
-        return self.authenticate(request, token.strip())
+        return self.authenticate(request, values[0].strip())
 
     def authenticate(self, request: HttpRequest, token: str) -> ApiKey | None:
         if self._pre_auth_reject(request):
