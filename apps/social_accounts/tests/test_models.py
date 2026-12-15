@@ -135,6 +135,11 @@ class TestDisconnectRevocation:
         any session anyway."""
         from providers import PROVIDER_REGISTRY
 
+        if platform in ("linkedin_personal", "linkedin_company"):
+            assert platform not in PROVIDER_REGISTRY
+            assert not SocialAccount(platform=platform).revokes_platform_grant_on_disconnect
+            return
+
         provider = PROVIDER_REGISTRY[platform](
             {
                 "client_id": "id",

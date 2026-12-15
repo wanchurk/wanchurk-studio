@@ -1,0 +1,82 @@
+{% load analytics_extras i18n %}
+<details class="analytics-picker" style="color:var(--text-primary)">
+    <summary class="inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm font-semibold cursor-pointer" style="background:var(--surface-0);border-color:var(--border)">
+        {% if chosen %}{% if ui_is_zh %}修改已选账号{% else %}Edit selection{% endif %}{% else %}{% trans "Combine accounts" %}{% endif %}
+        <span aria-hidden="true">⌄</span>
+    </summary>
+    <form method="get" action="{% url 'analytics:combined' workspace_id=workspace.id %}" data-account-picker
+          class="mt-2 flex flex-col gap-3 rounded-lg border p-4 text-sm" style="background:var(--surface-0);border-color:var(--border);max-width:32rem">
+        <input type="hidden" name="range" value="{{ days }}">
+        <input type="search" data-search-accounts class="rounded-lg px-3 py-2 border" style="background:var(--surface-1);color:var(--text-primary);border-color:var(--border)" aria-label="{% if ui_is_zh %}搜索账号{% else %}Search accounts{% endif %}" placeholder="{% if ui_is_zh %}搜索名称、平台、账号或编号{% else %}Search by name, platform, handle or ID{% endif %}">
+        {% if picker_groups %}
+        <select data-picker-group class="rounded-lg border px-3 py-2" style="background:var(--surface-1);color:var(--text-primary);border-color:var(--border)" aria-label="{% if ui_is_zh %}账号分组{% else %}Account group{% endif %}">
+            <option value="">{% if ui_is_zh %}全部分组{% else %}All groups{% endif %}</option>
+            {% for group in picker_groups %}<option translate="no" value="{{ group.id }}" data-ids="{{ group.account_ids|join:',' }}">{{ group.name }}</option>{% endfor %}
+        </select>
+        {% endif %}
+        <div class="flex flex-wrap gap-3 items-center border-b pb-2 text-xs font-semibold" style="border-color:var(--border)">
+            <button type="button" data-picker-action="all" class="hover:underline">{% trans "Select all shown" %}</button>
+            <button type="button" data-picker-action="invert" class="hover:underline">{% trans "Invert shown" %}</button>
+            <button type="button" data-picker-action="none" class="hover:underline">{% trans "Clear shown" %}</button>
+            <span data-picker-count data-label="{% if ui_is_zh %}项已选{% else %}selected{% endif %}" role="status" class="ml-auto tabular-nums"></span>
+        </div>
+        <div data-picker-list class="flex flex-col gap-2 max-h-80 overflow-y-auto">
+            {% for acc in accounts %}
+            <label class="cursor-pointer py-1" style="color:var(--text-primary)">
+                <input type="checkbox" name="accounts" value="{{ acc.id }}" {% if acc == active_account or acc in chosen %}checked{% endif %}>
+                <span translate="no">{{ acc.account_name|default:acc.account_handle }}</span>
+                <small style="color:var(--text-secondary)">{{ acc.get_platform_display }} · {% if acc.account_handle %}<span translate="no">@{{ acc.account_handle|strip_leading_at }}</span>{% endif %} · <code>{{ acc.pk|stringformat:"s"|slice:":8" }}</code></small>
+            </label>
+            {% endfor %}
+        </div>
+        <p data-no-match hidden>{% if ui_is_zh %}没有匹配的账号。更换筛选条件不会取消已选账号。{% else %}No matches. Your other selections are preserved.{% endif %}</p>
+        <button type="submit" class="rounded-lg px-4 py-2 font-semibold disabled:cursor-not-allowed" style="background:var(--neutral-900);color:var(--surface-0)">{% trans "Show combined" %}</button>
+    </form>
+    <script nonce="{{ request.csp_nonce }}">
+    (function () {
+        const form = document.currentScript.previousElementSibling;
+        const boxes = Array.from(form.querySelectorAll('input[name="accounts"]'));
+        const search = form.querySelector('[data-search-accounts]');
+        const group = form.querySelector('[data-picker-group]');
+        const counter = form.querySelector('[data-picker-count]');
+        const ranges = form.closest('.analytics-shell')?.querySelectorAll('[data-combined-range]') || [];
+        function sync() {
+            const query = search.value.trim().toLowerCase();
+            const ids = group && group.value ? new Set(group.selectedOptions[0].dataset.ids.split(',')) : null;
+            boxes.forEach(box => {
+                const row = box.closest('label');
+                row.hidden = !!((ids && !ids.has(box.value)) || !row.textContent.toLowerCase().includes(query));
+            });
+            const selected = boxes.filter(box => box.checked);
+            const picked = selected.length;
+            ranges.forEach(link => {
+                if (!picked) {
+                    link.removeAttribute('href');
+                    link.setAttribute('aria-disabled', 'true');
+                    return;
+                }
+                const params = new URLSearchParams({range: link.dataset.combinedRange});
+                selected.forEach(box => params.append('accounts', box.value));
+                link.href = form.action + '?' + params.toString();
+                link.removeAttribute('aria-disabled');
+            });
+            counter.textContent = picked + '/' + boxes.length + ' ' + counter.dataset.label;
+            form.querySelector('[data-no-match]').hidden = boxes.some(box => !box.closest('label').hidden);
+            form.querySelector('[type="submit"]').disabled = picked === 0;
+        }
+        form.addEventListener('click', event => {
+            const button = event.target.closest('[data-picker-action]');
+            if (!button) return;
+            const action = button.dataset.pickerAction;
+            boxes.filter(box => !box.closest('label').hidden).forEach(box => {
+                box.checked = action === 'invert' ? !box.checked : action === 'all';
+            });
+            sync();
+        });
+        form.addEventListener('change', sync);
+        search.addEventListener('input', sync);
+        window.addEventListener('pageshow', sync);
+        sync();
+    })();
+    </script>
+</details>

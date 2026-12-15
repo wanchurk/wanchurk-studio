@@ -27,7 +27,7 @@ def get_checklist_items(workspace):
         {
             "key": "connect_accounts",
             "title": _("Connect social accounts"),
-            "description": _("Link your Instagram, LinkedIn, or other platforms"),
+            "description": _("Link your Instagram, TikTok, or other platforms"),
             "completed": SocialAccount.objects.for_workspace(workspace_id).exists(),
             "url": reverse(
                 "social_accounts:connect",

@@ -16,8 +16,6 @@ from .google_business import GoogleBusinessProvider
 from .instagram import InstagramProvider
 from .instagram_login import InstagramLoginProvider
 from .linkedin import LINKEDIN_RESERVED_CHARS
-from .linkedin_company import LinkedInCompanyProvider
-from .linkedin_personal import LinkedInPersonalProvider
 from .mastodon import MastodonProvider
 from .pinterest import PinterestProvider
 from .threads import ThreadsProvider
@@ -33,8 +31,6 @@ PROVIDER_REGISTRY: dict[str, type[SocialProvider]] = {
     "facebook": FacebookProvider,
     "instagram": InstagramProvider,
     "instagram_login": InstagramLoginProvider,
-    "linkedin_personal": LinkedInPersonalProvider,
-    "linkedin_company": LinkedInCompanyProvider,
     "tiktok": TikTokProvider,
     "youtube": YouTubeProvider,
     "pinterest": PinterestProvider,

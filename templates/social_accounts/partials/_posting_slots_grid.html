@@ -18,7 +18,7 @@ Context: account (with prefetched posting_slots), workspace_id.
                 <tr class="border-b border-stone-200">
                     {% for day in days %}
                     <th class="px-2 py-2.5 text-center min-w-[100px]">
-                        <div class="text-xs font-semibold text-stone-500 mb-2">{{ day.short_name }}</div>
+                        <div class="text-xs font-semibold text-stone-500 mb-2">{% if ui_is_zh %}{% if day.value == 0 %}周一{% elif day.value == 1 %}周二{% elif day.value == 2 %}周三{% elif day.value == 3 %}周四{% elif day.value == 4 %}周五{% elif day.value == 5 %}周六{% else %}周日{% endif %}{% else %}{{ day.short_name }}{% endif %}</div>
                         {% if day.has_slots %}
                         <form hx-post="{% url 'calendar:toggle_posting_slot_day' workspace_id=workspace_id %}"
                               hx-swap="none" class="inline">

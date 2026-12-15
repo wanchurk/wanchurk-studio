@@ -48,6 +48,15 @@ ATTR_RE = re.compile(r"(?<=\s)(" + "|".join(TEXT_ATTRS) + r')="([^"]*)"', re.I)
 
 TAG_SPLIT = re.compile(r"(<[^>]+>)")
 
+# Plain, auto-escaped names are data even if they happen to be UI terms.
+# Only shield the text node, never an arbitrary subtree or its attributes.
+LITERAL_NAME = re.compile(r'(<(?:span|option)\b[^>]*\stranslate="no"[^>]*>)([^<]*)(</(?:span|option)>)', re.I)
+
+LITERAL_ALT = re.compile(r'(<img\b[^>]*\stranslate="no"\s+alt=")([^"]*)(")', re.I)
+
+# The confirmation's action is translated; its existing <strong> is the name.
+CONFIRM_NAME = re.compile(r"(<p\b[^>]*\sdata-account-confirm>[^<]*<strong>)([^<]*)(</strong>)", re.I)
+
 # <option> inner text is data (IANA names, codes), never copy.
 OPTION_BLOCK = re.compile(r"(<option\b[^>]*>)(.*?)(</option>)", re.I | re.S)
 HAS_LATIN = re.compile(r"[A-Za-z]")
@@ -218,6 +227,9 @@ def translate_html(html: str, translate: bool = True) -> str:
         return f"{match.group(1)}\x00{len(protected) - 1}\x00{match.group(3)}"
 
     html = TEXTAREA_INNER.sub(stash_inner, html)
+    html = LITERAL_NAME.sub(stash_inner, html)
+    html = LITERAL_ALT.sub(stash_inner, html)
+    html = CONFIRM_NAME.sub(stash_inner, html)
 
     # Option labels are mixed: sort dropdowns hold copy ("Newest first") while
     # timezone selects hold data (America/New_York). Data must survive verbatim —

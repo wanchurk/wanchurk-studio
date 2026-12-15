@@ -1,3 +1,5 @@
+import logging
+
 from allauth.account import app_settings as account_settings
 from allauth.account.adapter import DefaultAccountAdapter
 from allauth.account.internal.flows.signup import prevent_enumeration
@@ -121,6 +123,16 @@ class AccountAdapter(DefaultAccountAdapter):
             )
             response = redirect("account_signup")
         raise ImmediateHttpResponse(response)
+
+    def send_mail(self, template_prefix, email, context):
+        # Allauth uses different templates for known and unknown addresses. A
+        # transport failure must not turn one branch into a public error oracle.
+        try:
+            super().send_mail(template_prefix, email, context)
+        except OSError as exc:
+            # Includes SMTPException, DNS, TLS and socket failures. Never log a
+            # provider reply, recipient, template, reset link or failure context.
+            logging.getLogger(__name__).error("Account email delivery failed (%s)", type(exc).__name__)
 
     def render_mail(self, template_prefix, email, context, headers=None):
         from apps.common.branding import resolve_brand_name

@@ -186,7 +186,7 @@ def _group_channels(channels, active_channel_id):
 # Display order for the sidebar's connect shortcuts, most-asked-for first.
 # The template shows only the first three, and ``Platform.choices`` is ordered
 # for the publish pipeline — leaving it to decide would put Facebook, Instagram
-# and Instagram (Direct) in all three slots and push LinkedIn/TikTok/YouTube
+# and Instagram (Direct) in all three slots and push TikTok/YouTube
 # out of sight.
 #
 # Unlike the hand-maintained list this replaced, this is a *ranking*, not the
@@ -194,11 +194,9 @@ def _group_channels(channels, active_channel_id):
 # platform can never be silently hidden from the sidebar again.
 _CONNECT_SUGGESTION_ORDER: tuple[str, ...] = (
     "instagram",
-    "linkedin_company",
     "tiktok",
     "youtube",
     "facebook",
-    "linkedin_personal",
     "threads",
     "pinterest",
     "instagram_login",

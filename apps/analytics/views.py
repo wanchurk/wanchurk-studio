@@ -71,6 +71,16 @@ def _analytics_accounts(workspace, enabled_platforms):
     return accounts
 
 
+def _picker_groups(request, workspace, accounts):
+    from apps.composer.account_groups import groups_for
+
+    membership = getattr(request, "workspace_membership", None)
+    if not membership or membership.workspace_id != workspace.pk or membership.user_id != request.user.pk:
+        return []
+    visible = SocialAccount.objects.filter(workspace=workspace, pk__in=[a.pk for a in accounts])
+    return groups_for(request, visible)["groups"]
+
+
 def _preferred_account(accounts):
     """The account to land on: the first with working analytics, else the first.
 
@@ -178,6 +188,7 @@ def analytics_account(request: HttpRequest, workspace_id, account_id) -> HttpRes
     context: dict = {
         "workspace": workspace,
         "active_account": account,
+        "picker_groups": _picker_groups(request, workspace, accounts),
         "accounts": accounts,
         "days": days,
         "range_choices": RANGE_CHOICES,
@@ -288,7 +299,10 @@ def analytics_combined(request: HttpRequest, workspace_id) -> HttpResponse:
     if len(chosen) < 2:
         # One account is not a combined view; send the reader to that page.
         target = chosen[0] if chosen else _preferred_account(accounts)
-        return redirect("analytics:account", workspace_id=workspace.id, account_id=target.id)
+        response = redirect("analytics:account", workspace_id=workspace.id, account_id=target.id)
+        if "range" in request.GET:
+            response["Location"] += f"?range={_parse_range(request.GET.get('range'))}"
+        return response
 
     days = _parse_range(request.GET.get("range"))
     return render(
@@ -298,6 +312,8 @@ def analytics_combined(request: HttpRequest, workspace_id) -> HttpResponse:
             "workspace": workspace,
             "accounts": accounts,
             "chosen": chosen,
+            "range_choices": RANGE_CHOICES,
+            "picker_groups": _picker_groups(request, workspace, accounts),
             "totals": services.combined_totals(chosen, days),
             "days": days,
             "primary_color": "var(--primary)",

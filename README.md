@@ -28,7 +28,7 @@ wanchurk-studio is a self-hosted multi-platform social media operations platform
 **Core principles**
 
 - **Direct to official APIs** — Publishing and data reads go straight to each platform's first-party API, with no third-party aggregation layer, so you own every request path and failure reason.
-- **One place for every channel** — Facebook, Instagram, LinkedIn, TikTok, YouTube, Pinterest, Threads, Bluesky, Mastodon, Google Business Profile, and DEV.to.
+- **One place for every channel** — Facebook, Instagram, TikTok, YouTube, Pinterest, Threads, Bluesky, Mastodon, Google Business Profile, and DEV.to.
 - **Team and client collaboration** — Three-level permissions (organization → workspace → member). External clients can be given an approval link without creating an account.
 - **Localized UI, white-label deployment** — The interface language and brand can be replaced, which suits self-owned brands and agency setups.
 
@@ -44,7 +44,7 @@ wanchurk-studio is a self-hosted multi-platform social media operations platform
 |---|---|
 | **Post composer** — per-platform caption and media overrides, live preview, templates, and character counters.<br><img src=".github/assets/studio-post-editor.webp" alt="Post composer"> | **Idea board** — a Kanban flow to capture and plan content before it becomes a post.<br><img src=".github/assets/studio-idea-board.webp" alt="Idea board"> |
 | **Unified inbox** — comments, mentions, DMs and reviews from every channel in one queue, with saved replies.<br><img src=".github/assets/studio-social-inbox.webp" alt="Social inbox"> | **Analytics** — per-post and per-channel KPIs, trend charts and engagement breakdowns.<br><img src=".github/assets/studio-analytics.webp" alt="Analytics"> |
-| **Media library** — folders, tags, type filters and a picker shared across every workspace.<br><img src=".github/assets/studio-media-library.webp" alt="Media library"> | **Connect platforms** — 14 first-party integrations, each using your own developer credentials.<br><img src=".github/assets/studio-connect-channels.webp" alt="Connect a platform"> |
+| **Media library** — folders, tags, type filters and a picker shared across every workspace.<br><img src=".github/assets/studio-media-library.webp" alt="Media library"> | **Connect platforms** — Available integrations, each using your own developer credentials.<br><img src=".github/assets/studio-connect-channels.webp" alt="Connect a platform"> |
 | **Connected accounts** — connection health, scopes, token expiry and per-account status.<br><img src=".github/assets/studio-connected-accounts.webp" alt="Connected accounts"> | **Team members** — org → workspace → member roles, invitations and a separate Client role.<br><img src=".github/assets/studio-members.webp" alt="Team members"> |
 
 **Notifications** — per-event preferences and a workspace-wide activity feed.
@@ -88,8 +88,6 @@ wanchurk-studio is a self-hosted multi-platform social media operations platform
 | <img src="https://cdn.simpleicons.org/facebook" width="16" height="16"> Facebook | ✓ | ✓ | ✓ | ✓ |
 | <img src="https://cdn.simpleicons.org/instagram" width="16" height="16"> Instagram | ✓ | ✓ | ✓ | ✓ |
 | <img src="https://cdn.simpleicons.org/instagram" width="16" height="16"> Instagram (Direct) | ✓ | ✓ | ✓ | ✓ |
-| <img src="https://api.iconify.design/logos/linkedin-icon.svg" width="16" height="16"> LinkedIn (Personal) | ✓ | ✓ | — | ✓ |
-| <img src="https://api.iconify.design/logos/linkedin-icon.svg" width="16" height="16"> LinkedIn (Company) | ✓ | ✓ | — | ✓ |
 | <img src="https://cdn.simpleicons.org/tiktok" width="16" height="16"> TikTok | ✓ | — | — | ✓ |
 | <img src="https://cdn.simpleicons.org/youtube" width="16" height="16"> YouTube | ✓ | ✓ | — | ✓ |
 | <img src="https://cdn.simpleicons.org/pinterest" width="16" height="16"> Pinterest | ✓ | — | — | ✓ |
@@ -168,7 +166,7 @@ cp .env.example .env
 Edit `.env` - change `DATABASE_URL` to point to the Docker service name:
 
 ```
-DATABASE_URL=postgres://postgres:postgres@postgres:5432/wanchurk_studio
+DATABASE_URL=postgres://postgres:***@postgres:5432/wanchurk_studio
 ```
 
 Then start everything:
@@ -318,7 +316,7 @@ cp .env.example .env
 #   DEBUG=false
 #   ALLOWED_HOSTS=yourdomain.com
 #   APP_URL=https://yourdomain.com
-#   DATABASE_URL=postgres://postgres:<strong-password>@postgres:5432/wanchurk_studio
+#   DATABASE_URL=postgres://postgres:***@postgres:5432/wanchurk_studio
 
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 docker compose exec app python manage.py createsuperuser
@@ -619,55 +617,6 @@ The Instagram (Direct) connector uses the **Instagram API with Instagram Login**
    INSTAGRAM_LOGIN_WEBHOOK_VERIFY_TOKEN=your-random-verify-token
    ```
 
-### LinkedIn
-
-wanchurk-studio supports two LinkedIn paths. Pick whichever your LinkedIn dev app can obtain - or both, on separate apps.
-
-**Path A - Personal-only (any individual developer can do this):**
-
-1. Go to the [LinkedIn Developer Portal](https://developer.linkedin.com/) and create a new app (no Company Page verification required).
-2. Under **Products**, request access to (both auto-approved):
-   - **Sign In with LinkedIn using OpenID Connect**
-   - **Share on LinkedIn**
-3. Under **Auth**, add the redirect URI:
-   ```
-   {APP_URL}/social-accounts/callback/linkedin_personal/
-   ```
-4. Scopes: `openid`, `profile`, `email`, `w_member_social`.
-5. Set the environment variables:
-   ```
-   PLATFORM_LINKEDIN_PERSONAL_CLIENT_ID=your-client-id
-   PLATFORM_LINKEDIN_PERSONAL_CLIENT_SECRET=your-client-secret
-   ```
-
-> **Limitations of Path A:** access tokens last ~60 days and LinkedIn does not issue refresh tokens for these scopes - users must manually reconnect every ~60 days. Inbox / comment-reading is not available for personal accounts on this path.
-
-**Path B - Company Pages (also enables full Personal features):**
-
-1. Go to the [LinkedIn Developer Portal](https://developer.linkedin.com/) and create a new app.
-2. Verify the app's association with a LinkedIn Company Page.
-3. Under **Products**, request access to:
-   - **Community Management API** *(restricted - requires LinkedIn review)*
-4. Under **Auth**, add **both** redirect URIs:
-   ```
-   {APP_URL}/social-accounts/callback/linkedin_personal/
-   {APP_URL}/social-accounts/callback/linkedin_company/
-   ```
-5. Scopes:
-   - **Personal:** `r_basicprofile`, `w_member_social`, `r_member_social`
-   - **Company:** `r_basicprofile`, `w_member_social`, `w_organization_social`, `r_organization_social`, `rw_organization_admin`
-6. Set the environment variables:
-   ```
-   PLATFORM_LINKEDIN_COMPANY_CLIENT_ID=your-client-id
-   PLATFORM_LINKEDIN_COMPANY_CLIENT_SECRET=your-client-secret
-   ```
-
-If you set only the Path B (Company) credentials, wanchurk-studio automatically reuses them for personal connections too - refresh tokens (365-day) and inbox both work. You only need Path A vars if you have a separate Personal-only app.
-
-> **Note:** "Sign In with LinkedIn using OpenID Connect" / "Share on LinkedIn" and "Community Management API" are **mutually exclusive** on a single LinkedIn app. You need separate apps for Path A and Path B.
-
-> **Backwards compatibility:** the legacy `PLATFORM_LINKEDIN_CLIENT_ID` / `PLATFORM_LINKEDIN_CLIENT_SECRET` env vars are still honored as a fallback for both `linkedin_personal` and `linkedin_company` - existing self-hosters keep working without changes. The legacy credentials are assumed to be CM-approved; if your legacy app is OIDC-only, migrate it to `PLATFORM_LINKEDIN_PERSONAL_*`.
-
 ### TikTok
 
 1. Go to the [TikTok Developer Portal](https://developers.tiktok.com/) and create a new app
@@ -788,7 +737,7 @@ python manage.py backfill_inbox --days 7
 
 Options:
 - `--days N` - Number of days to backfill (default: 7)
-- `--platform NAME` - Only backfill a specific platform (e.g., `facebook`, `youtube`, `linkedin`, `tiktok`)
+- `--platform NAME` - Only backfill a specific platform (e.g., `facebook`, `youtube`, `tiktok`)
 - `--account-id UUID` - Only backfill a specific account
 
 For Facebook this recovers comments on the Page's posts from the last 30 days — useful after fixing a webhook that was never delivering, since comments missed while it was broken are otherwise invisible:
@@ -828,7 +777,7 @@ The header is the documented path. Tools that can only build a URL — Bubble's 
 Bear in mind that a key in a URL lands in server access logs, browser history and the calling tool's request history. Prefer the header wherever the client can set one, and revoke anything that leaks.
 
 ```
-Authorization: Bearer bb_studio_...
+Authorization: Bearer ***
 ```
 
 Also send a `User-Agent` header naming your client (e.g. `User-Agent: my-agent/1.0`). Cloudflare's Browser Integrity Check, which is on by default on the hosted service, rejects Python's standard-library default (`Python-urllib/3.x`) with `403` and a plain-text `error code: 1010` body before the request reaches the app. Any value of your own gets through; `requests`, `httpx`, curl, and Node clients already send one that does.
@@ -908,11 +857,11 @@ The server is at `{APP_URL}/api/v1/mcp` and supports two authentication modes �
 
 **Claude Desktop (and other native OAuth connectors).** In Claude Desktop open **Settings → Connectors → Add custom connector**, name it, and enter the server URL `{APP_URL}/api/v1/mcp`. Claude registers itself (Dynamic Client Registration) and opens a browser to log in to wanchurk-studio and approve access — **no API key required**. Any workspace user can connect; the connection acts with **their own** workspace permissions (read-only roles get the read tools, while posting/scheduling/uploading require the matching permission), operating on their last-active workspace. Requires Studio to be served over a public **https** URL.
 
-**Claude Code, Cursor, custom agents (static API key).** Point the client at the same URL and send an API key as a Bearer token (`Authorization: Bearer bb_studio_...`). For Claude Code:
+**Claude Code, Cursor, custom agents (static API key).** Point the client at the same URL and send an API key as a Bearer token (`Authorization: Bearer *** For Claude Code:
 
 ```bash
 claude mcp add --transport http wanchurk-studio {APP_URL}/api/v1/mcp \
-  --header "Authorization: Bearer bb_studio_..."
+  --header "Authorization: Bearer ***"
 ```
 
 ### Pre-built agent skill

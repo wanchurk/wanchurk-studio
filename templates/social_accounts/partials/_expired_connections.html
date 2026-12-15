@@ -21,10 +21,14 @@
                 <a class="font-semibold text-stone-900 underline" href="{% url 'social_accounts:detail' workspace_id=workspace_id account_id=account.pk %}"><code>{{ account.display_label|default:account.get_platform_display }}</code></a>
                 <p class="text-xs text-stone-600">{{ account.get_platform_display }} · ID <code>{{ account.account_platform_id }}</code></p>
             </div>
+            {% if account.can_reconnect %}
             <form method="post" action="{% url 'social_accounts:reconnect' workspace_id=workspace_id account_id=account.pk %}">
                 {% csrf_token %}
                 <button type="submit" class="px-3 py-1.5 text-sm font-semibold text-orange-700 bg-orange-50 rounded-full hover:bg-orange-100" aria-describedby="identity-{{ account.pk }}">{% trans "Reconnect" %}</button>
             </form>
+            {% else %}
+            <span class="text-xs text-stone-600">{% if ui_is_zh %}已停止接入{% else %}Integration retired{% endif %}</span>
+            {% endif %}
         </li>
         {% endfor %}
     </ul>

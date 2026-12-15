@@ -8,6 +8,7 @@ from django.db.models import Count, Q
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from apps.calendar.delivery_history import history_filter, history_period
 from apps.composer.models import PlatformPost
 from apps.members.models import has_org_permission
 from apps.social_accounts.models import SocialAccount
@@ -72,13 +73,15 @@ def home_context(request):
     if membership.effective_permissions.get("manage_social_accounts"):
         ctx["expired_count"] = SocialAccount.expired_connections(workspace.pk).count()
     deliveries = PlatformPost.objects.filter(post__workspace=workspace, social_account__workspace=workspace)
+    period = history_period(request)
+    history = history_filter(period, zone)
     status = PlatformPost.Status
     # A single post can have a different state on each connected account.
     counts = deliveries.aggregate(
         draft=Count("pk", filter=Q(status=status.DRAFT)),
         scheduled=Count("pk", filter=Q(status=status.SCHEDULED)),
-        published=Count("pk", filter=Q(status=status.PUBLISHED)),
-        failed=Count("pk", filter=Q(status=status.FAILED)),
+        published=Count("pk", filter=Q(status=status.PUBLISHED) & history),
+        failed=Count("pk", filter=Q(status=status.FAILED) & history),
     )
     upcoming = (
         deliveries.filter(status=status.SCHEDULED)
@@ -95,6 +98,7 @@ def home_context(request):
         "home_custom_role": membership.custom_role,
         "connected": channels.filter(connection_status=SocialAccount.ConnectionStatus.CONNECTED).count(),
         "counts": counts,
+        "history_period": period,
         "upcoming": upcoming,
         "home_billing": _billing_summary(request),
     }

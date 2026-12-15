@@ -170,6 +170,7 @@ def _import(
             subject = live = charges[entry.original]
         else:
             raise entry.error("a refund without member_email must identify its verified original payment.")
+        entry.check_subject(subject)
         bindings.add((entry.tx, subject))
         row = Receipt(
             transaction_id=entry.tx,

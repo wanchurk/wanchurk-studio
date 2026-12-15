@@ -7,6 +7,7 @@ def bulk_publishable(pp):
     """States a reviewed Publish action may queue (or pull forward)."""
     return (
         pp.is_bulk_selectable
+        and not getattr(pp, "requires_platform_check", False)
         and (pp.status == "scheduled" or pp.can_transition_to("scheduled"))
         and not pp.social_account.needs_reconnect
         and pp.social_account.workspace_id == pp.post.workspace_id

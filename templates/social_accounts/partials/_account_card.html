@@ -2,13 +2,13 @@
 Single connected account card - HTMX-swappable.
 Usage: {% include "social_accounts/partials/_account_card.html" with account=account workspace_id=workspace_id %}
 {% endcomment %}
-{% load social_accounts_tags i18n %}
+{% load social_accounts_tags analytics_extras i18n %}
 <div id="account-{{ account.id }}" class="group relative bg-white rounded-xl border border-stone-200 p-5 transition-all duration-200 hover:shadow">
     <div class="flex items-start gap-4">
         <!-- Avatar -->
         <div class="flex-shrink-0">
             {% if account.avatar_url %}
-            <img src="{{ account.avatar_url }}" alt="{{ account.account_name|default:account.account_handle }}" class="w-11 h-11 rounded-full object-cover ring-2 ring-stone-100">
+            <img src="{{ account.avatar_url }}" translate="no" alt="{{ account.account_name|default:account.account_handle }}" class="w-11 h-11 rounded-full object-cover ring-2 ring-stone-100">
             {% else %}
             <div class="w-11 h-11 rounded-full bg-stone-100 flex items-center justify-center text-stone-400">
                 {% if account.platform == "youtube" %}<span class="font-semibold">{{ account.account_name|default:account.account_handle|make_list|first|upper }}</span>{% else %}{% include "social_accounts/partials/_platform_icon.html" with platform=account.platform size="5" %}{% endif %}
@@ -19,23 +19,27 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
         <!-- Info -->
         <div class="flex-1 min-w-0">
             <div class="flex items-center gap-2 mb-1">
-                <h3 class="text-sm font-semibold text-stone-900 truncate">{{ account.account_name|default:account.account_handle }}</h3>
+                <h3 class="text-sm font-semibold text-stone-900 truncate"><span translate="no">{{ account.account_name|default:account.account_handle }}</span></h3><code class="text-xs text-stone-600">{{ account.pk|stringformat:"s"|slice:":8" }}</code>
                 <span class="flex-shrink-0 text-stone-400">
                     {% if account.platform == "youtube" %}<a href="https://www.youtube.com/channel/{{ account.account_platform_id|urlencode }}" target="_blank" rel="noopener noreferrer" class="text-xs font-medium text-stone-500 underline underline-offset-2">YouTube</a>{% else %}{% include "social_accounts/partials/_platform_icon.html" with platform=account.platform size="4" %}{% endif %}
                 </span>
             </div>
             {% if account.account_handle %}
-            <p class="text-xs text-stone-500 truncate">@{{ account.account_handle|cut:"@" }}</p>
+            <p class="text-xs text-stone-500 truncate"><span translate="no">@{{ account.account_handle|strip_leading_at }}</span></p>
             {% endif %}
             <div class="flex items-center gap-3 mt-2">
+                {% if account.can_reconnect %}
                 {% include "social_accounts/partials/_status_badge.html" with status=account.connection_status error=account.last_error %}
+                {% endif %}
                 <a href="{% url 'social_accounts:detail' workspace_id=workspace_id account_id=account.id %}" class="text-xs font-medium text-stone-700 underline underline-offset-2">{% trans "View account profile" %}</a>
             </div>
         </div>
 
         <!-- Actions -->
         <div class="flex items-center gap-2" x-data="{ confirmDisconnect: false }">
-            {% if account.needs_reconnect %}
+            {% if not account.can_reconnect %}
+            <span class="text-xs text-stone-600">{% if ui_is_zh %}已停止接入{% else %}Integration retired{% endif %}</span>
+            {% elif account.needs_reconnect %}
             <form method="post" action="{% url 'social_accounts:reconnect' workspace_id=workspace_id account_id=account.id %}">
                 {% csrf_token %}
                 <button type="submit" class="inline-flex items-center px-3 py-1.5 text-xs font-semibold text-orange-700 bg-orange-50 rounded-full hover:bg-orange-100 transition-colors">
@@ -55,8 +59,8 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
 
             <!-- Disconnect confirmation -->
             <div x-show="confirmDisconnect" x-cloak @click.away="confirmDisconnect = false"
-                 class="absolute right-4 top-12 z-10 w-72 bg-white rounded-xl shadow-xl border border-stone-200 p-4">
-                <p class="text-sm text-stone-700 mb-2">{% trans "Disconnect" %} <strong>{{ account.account_name|default:account.account_handle }}</strong>?</p>
+                 class="absolute right-4 top-12 w-72 bg-white rounded-xl shadow-xl border border-stone-200 p-4" style="z-index:60">
+                <p class="text-sm text-stone-700 mb-2" data-account-confirm>{% trans "Disconnect" %} <strong>{{ account.account_name|default:account.account_handle }}</strong>?</p>
                 {% comment %}
                 Say what disconnect really does; the privacy policy promises it
                 and platform reviewers read this against the policy. Only claim
@@ -94,7 +98,8 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
                         {% csrf_token %}
                         <button type="submit" :disabled="disconnecting" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-red-500 rounded-full hover:bg-red-600 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
                             <svg x-show="disconnecting" class="animate-spin h-3 w-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
-                            <span x-text="disconnecting ? gettext('Disconnecting…') : gettext('Disconnect')">{% trans "Disconnect" %}</span>
+                            <span x-show="!disconnecting">{% trans "Disconnect" %}</span>
+                            <span x-show="disconnecting" x-cloak>{% if ui_is_zh %}正在断开连接…{% else %}{% trans "Disconnecting…" %}{% endif %}</span>
                         </button>
                     </form>
                 </div>
@@ -102,6 +107,7 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
         </div>
     </div>
 
+    {% if account.can_reconnect %}
     {% comment %}
     Meta drops permissions it has not approved, or that the user declined,
     without failing the grant — so the connection reports healthy and only
@@ -190,12 +196,14 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
 
     <!-- Posting Schedule -->
     {% if account.connection_status == "connected" %}
-    <div class="border-t border-stone-100 mt-4 pt-4">
-        <div class="mb-3">
-            <h4 class="text-xs font-semibold text-stone-700 uppercase tracking-wider">{% trans "Posting Schedule" %}</h4>
-            <p class="text-xs text-stone-400 mt-0.5">{% trans "Set recurring time slots for when queued posts are automatically published." %}</p>
+    <details class="border-t border-stone-100 mt-4 pt-4" data-slot-loader>
+        <summary class="cursor-pointer text-sm font-semibold text-stone-700">{% trans "Posting Schedule" %}</summary>
+        <p class="text-xs text-stone-600 mt-1 mb-3">{% trans "Set recurring time slots for when queued posts are automatically published." %}</p>
+        <div hx-get="{% url 'calendar:account_slots_partial' workspace_id=workspace_id %}?social_account_id={{ account.id }}"
+             hx-trigger="toggle from:closest details, click from:find button" hx-swap="outerHTML" hx-sync="this:drop">
+            <button type="button" class="underline text-sm">{% if ui_is_zh %}加载排期{% else %}Load schedule{% endif %}</button>
         </div>
-        {% include "social_accounts/partials/_posting_slots_grid.html" with account=account workspace_id=workspace_id %}
-    </div>
+    </details>
+    {% endif %}
     {% endif %}
 </div>

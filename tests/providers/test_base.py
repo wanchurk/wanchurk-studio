@@ -21,8 +21,6 @@ class TestProviderRegistry:
             "facebook",
             "instagram",
             "instagram_login",
-            "linkedin_personal",
-            "linkedin_company",
             "tiktok",
             "youtube",
             "pinterest",
@@ -142,12 +140,18 @@ class TestProviderMetadata:
         assert p.max_caption_length == 2200
 
     def test_linkedin_personal_max_caption(self):
-        p = get_provider("linkedin_personal")
-        assert p.max_caption_length == 3000
+        from apps.social_accounts.models import SocialAccount
+
+        with pytest.raises(ValueError, match="No provider registered"):
+            get_provider("linkedin_personal")
+        assert SocialAccount.PLATFORM_CHAR_LIMITS["linkedin_personal"] == 3000
 
     def test_linkedin_company_max_caption(self):
-        p = get_provider("linkedin_company")
-        assert p.max_caption_length == 3000
+        from apps.social_accounts.models import SocialAccount
+
+        with pytest.raises(ValueError, match="No provider registered"):
+            get_provider("linkedin_company")
+        assert SocialAccount.PLATFORM_CHAR_LIMITS["linkedin_company"] == 3000
 
     def test_bluesky_max_caption(self):
         p = get_provider("bluesky")

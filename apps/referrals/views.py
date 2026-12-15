@@ -10,16 +10,21 @@ from .attribution import SESSION_KEY, capture_first_touch
 from .models import Referral, ReferralCode
 
 
-def current_rate_percent():
+def _effective_rate():
     from apps.member_finance.models import ReferralRate
 
     # Only the currently effective public percentage, never the actor or history.
     return (
         ReferralRate.objects.filter(effective_at__lte=timezone.now())
         .order_by("-effective_at")
-        .values_list("percent", flat=True)
+        .values("percent", "effective_at")
         .first()
     )
+
+
+def current_rate_percent():
+    rate = _effective_rate()
+    return rate["percent"] if rate else None
 
 
 @never_cache
@@ -31,6 +36,7 @@ def home(request):
     personal_code, _ = ReferralCode.objects.get_or_create(user=request.user)
     visit_path = reverse("referrals:visit", kwargs={"code": personal_code.code})
     balances = finance_summary(referrer=request.user)
+    rate = _effective_rate()
     return render(
         request,
         "referrals/home.html",
@@ -38,7 +44,9 @@ def home(request):
             "referral_url": request.build_absolute_uri(visit_path),
             "registrations": Referral.objects.filter(referrer=request.user).count(),
             "conversions": sum(row["first_payments"] for row in balances),
-            "current_rate": current_rate_percent(),
+            "current_rate": rate["percent"] if rate else None,
+            "rate_start": rate["effective_at"] if rate else None,
+            "rate_label": format(rate["percent"], ".2f").rstrip("0").rstrip(".") if rate else "",
             "balances": balances,
         },
     )

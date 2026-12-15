@@ -458,7 +458,7 @@ function replaceFilter(params, key, values) {
 }
 function filteredPublishURL(path, currentQuery) {
     const url = new URL(path, location.href), current = new URLSearchParams(currentQuery);
-    for (const key of ['channel', 'platform', 'author', 'category', 'tag', 'status', 'outcome', 'tab', 'tz', 'holidays', 'start_date', 'end_date']) {
+    for (const key of ['channel', 'platform', 'author', 'category', 'tag', 'status', 'outcome', 'period', 'tab', 'tz', 'holidays', 'start_date', 'end_date']) {
         replaceFilter(url.searchParams, key, current.getAll(key));
     }
     return url.pathname + url.search;

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load tz %}
 {% block title %}My referrals · {{ brand_name }}{% endblock %}
 
 {% block content %}
@@ -10,6 +11,18 @@
         </div>
     </header>
 
+    <section class="ops-panel p-4" data-referral-terms data-offer="{% if current_rate == None %}pending{% elif current_rate == 0 %}zero{% else %}active{% endif %}">
+        {% if current_rate == None %}
+            <h2>{% if ui_is_zh %}返利活动尚未开放{% else %}Commission is not active yet{% endif %}</h2>
+            <p>{% if ui_is_zh %}目前仅记录推荐关系。尚未设定比例，不承诺返利。{% else %}Only referrals are tracked. No rate is set and no reward is promised.{% endif %}</p>
+        {% elif current_rate == 0 %}
+            <h2>{% if ui_is_zh %}当前返利为 0%，仅记录推荐关系。{% else %}Rate set to 0%. Only referrals are tracked.{% endif %}</h2>
+        {% else %}
+            <h2>{% if ui_is_zh %}首付返利{% else %}First payment commission{% endif %} · {{ rate_label }}%</h2>
+            <p>{% if ui_is_zh %}仅核实后的有效首付款按付款时的费率计提。续费不计，退款按原单冲减。应计金额不代表已打款。{% else %}Only verified first payments qualify at the rate in effect when paid. Later subscription payments do not qualify. A refund reduces the original commission. Accruals are not payouts.{% endif %}</p>
+        {% endif %}
+        {% if rate_start %}<p class="ops-footnote">{% if ui_is_zh %}生效时间{% else %}Effective{% endif %} · {{ rate_start|utc|date:"Y-m-d H:i" }} UTC</p>{% endif %}
+    </section>
     <section class="ops-panel p-4" aria-labelledby="referral-link-heading">
         <h2 id="referral-link-heading"><label for="referral-link">Personal referral link</label></h2>
         <div class="ops-form">

@@ -8,76 +8,14 @@
         </div>
     </div>
 
-    {# Several accounts at once #}
-    <details style="position: relative;">
-        <summary style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; background: #fff; border: 1px solid var(--border); border-radius: var(--radius-full); font-size: 0.8125rem; font-weight: 600; color: var(--text-secondary); cursor: pointer; list-style: none;">
-            {% trans "Combine accounts" %}
-        </summary>
-        <form method="get" action="{% url 'analytics:combined' workspace_id=workspace.id %}" data-account-picker
-              style="margin-top: 8px; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: #fff; border: 1px solid var(--border); border-radius: var(--radius-lg); min-width: 260px; max-width: 340px;">
-            <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 6px; border-bottom: 1px solid var(--neutral-100);">
-                <button type="button" data-picker-action="all" style="font-size: .75rem; font-weight: 600; color: var(--primary); background: none; border: none; padding: 0; cursor: pointer;">{% trans "Select all shown" %}</button>
-                <button type="button" data-picker-action="invert" style="font-size: .75rem; font-weight: 600; color: var(--text-secondary); background: none; border: none; padding: 0; cursor: pointer;">{% trans "Invert shown" %}</button>
-                <button type="button" data-picker-action="none" style="font-size: .75rem; font-weight: 600; color: var(--text-secondary); background: none; border: none; padding: 0; cursor: pointer;">{% trans "Clear shown" %}</button>
-                <span data-picker-count data-label="{% trans 'selected' %}" role="status" style="margin-left: auto; font-size: .6875rem; color: var(--text-tertiary); font-variant-numeric: tabular-nums;"></span>
-            </div>
-            <div data-picker-list style="display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; padding-right: 2px;">
-                {% for acc in accounts %}
-                <label style="display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; color: var(--text-secondary);">
-                    <input type="checkbox" name="accounts" value="{{ acc.id }}" {% if acc.id == active_account.id %}checked{% endif %}>
-                    {{ acc.account_name|default:acc.account_handle }}
-                </label>
-                {% endfor %}
-            </div>
-            <button type="submit" class="btn-brand" style="width: auto; padding: 6px 14px; font-size: 0.8125rem;">{% trans "Show combined" %}</button>
-        </form>
-        <script nonce="{{ request.csp_nonce }}">
-            // Select all / invert / clear for the combine-accounts form. Plain DOM
-            // on purpose: this list is a normal GET form, not an Alpine collection.
-            // The nonce is required — the app's CSP has no 'unsafe-inline'.
-            (function () {
-                if (window.__studioAccountPicker) { return; }
-                window.__studioAccountPicker = true;
-                function boxes(form) {
-                    return Array.prototype.slice.call(form.querySelectorAll('input[name="accounts"]'));
-                }
-                function sync(form) {
-                    var all = boxes(form);
-                    var picked = all.filter(function (box) { return box.checked; }).length;
-                    var counter = form.querySelector('[data-picker-count]');
-                    if (!counter) { return; }
-                    counter.textContent = picked + '/' + all.length + ' ' + (counter.dataset.label || '');
-                }
-                document.addEventListener('click', function (event) {
-                    var button = event.target.closest('[data-picker-action]');
-                    if (!button) { return; }
-                    var form = button.closest('form[data-account-picker]');
-                    if (!form) { return; }
-                    event.preventDefault();
-                    var action = button.getAttribute('data-picker-action');
-                    boxes(form).forEach(function (box) {
-                        if (action === 'all') { box.checked = true; }
-                        else if (action === 'none') { box.checked = false; }
-                        else { box.checked = !box.checked; }
-                    });
-                    sync(form);
-                });
-                document.addEventListener('change', function (event) {
-                    if (!event.target.matches('input[name="accounts"]')) { return; }
-                    var form = event.target.closest('form[data-account-picker]');
-                    if (form) { sync(form); }
-                });
-                Array.prototype.forEach.call(document.querySelectorAll('form[data-account-picker]'), sync);
-            })();
-        </script>
-    </details>
+    {% include "analytics/_account_picker.html" %}
 
     {# Control row #}
     <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--neutral-100);">
         <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
             {# Account switcher #}
             <div x-data="{ open: false }" style="position: relative;">
-                <button type="button" @click="open = !open" style="display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 8px; background: #fff; border: 1px solid var(--border); border-radius: var(--radius-full); cursor: pointer;">
+                <button type="button" @click="open = !open" style="display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 8px; background: var(--surface-0); border: 1px solid var(--border); border-radius: var(--radius-full); cursor: pointer;">
                     <div class="relative flex-shrink-0">
                         {% if active_account.avatar_url %}
                             <img src="{{ active_account.avatar_url }}" alt="" style="width: 32px; height: 32px; border-radius: 50%; object-fit: cover;">
@@ -89,16 +27,16 @@
                         </div>{% endif %}
                     </div>
                     <span style="text-align: left;">
-                        <span style="display: block; font-size: 0.875rem; font-weight: 600; color: var(--neutral-900); line-height: 1.1;">{{ active_account.account_name }}{% if active_account.platform == "youtube" %} <small>YouTube</small>{% endif %}</span>
-                        <span style="display: block; font-size: 0.6875rem; color: var(--text-tertiary);">@{{ active_account.account_handle|strip_leading_at }}</span>
+                        <span style="display: block; font-size: 0.875rem; font-weight: 600; color: var(--neutral-900); line-height: 1.1;"><span translate="no">{{ active_account.account_name }}</span>{% if active_account.platform == "youtube" %} <small>YouTube</small>{% endif %}</span>
+                        <span style="display: block; font-size: 0.6875rem; color: var(--text-tertiary);"><span translate="no">@{{ active_account.account_handle|strip_leading_at }}</span> · {{ active_account.pk|stringformat:"s"|slice:":8" }}</span>
                     </span>
                     <svg width="16" height="16" fill="none" stroke="var(--neutral-400)" viewBox="0 0 24 24" stroke-width="2" style="margin-left: 2px;"><path d="M19 9l-7 7-7-7"/></svg>
                 </button>
                 <div x-show="open" @click.away="open = false" x-cloak
-                     style="position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; width: 280px; background: #fff; border-radius: var(--radius-xl); box-shadow: var(--shadow-lg); border: 1px solid var(--border); padding: 6px;">
+                     style="position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; width: 280px; background: var(--surface-0); border-radius: var(--radius-xl); box-shadow: var(--shadow-lg); border: 1px solid var(--border); padding: 6px;">
                     <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-ghost); padding: 6px 10px 4px;">{% trans "Connected accounts" %}</div>
                     {% for acc in accounts %}
-                        <a href="{% url 'analytics:account' workspace_id=workspace.id account_id=acc.id %}"
+                        <a href="{% url 'analytics:account' workspace_id=workspace.id account_id=acc.id %}?range={{ days }}"
                            style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: {% if acc.id == active_account.id %}var(--surface-1){% else %}none{% endif %}; border-radius: var(--radius-md); text-decoration: none; color: inherit;">
                             <div class="relative flex-shrink-0">
                                 {% if acc.avatar_url %}
@@ -111,8 +49,8 @@
                                 </div>{% endif %}
                             </div>
                             <span style="flex: 1; min-width: 0;">
-                                <span style="display: block; font-size: 0.8125rem; font-weight: 600; color: var(--neutral-900); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ acc.account_name }}{% if acc.platform == "youtube" %} <small>YouTube</small>{% endif %}</span>
-                                <span style="display: block; font-size: 0.6875rem; color: var(--text-tertiary);">{{ acc.follower_count|intcomma }} {% if acc.platform == "youtube" %}subscribers{% else %}followers{% endif %}</span>
+                                <span style="display: block; font-size: 0.8125rem; font-weight: 600; color: var(--neutral-900); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"><span translate="no">{{ acc.account_name }}</span> · {{ acc.pk|stringformat:"s"|slice:":8" }}{% if acc.platform == "youtube" %} <small>YouTube</small>{% endif %}</span>
+                                <span style="display: block; font-size: 0.6875rem; color: var(--text-tertiary);">{{ acc.follower_count|intcomma }} {% if ui_is_zh %}{% if acc.platform == "youtube" %}位订阅者{% else %}位粉丝{% endif %}{% else %}{% if acc.platform == "youtube" %}subscribers{% else %}followers{% endif %}{% endif %}</span>
                             </span>
                             {% if acc.analytics_unavailable_reason %}
                                 {% comment %}
@@ -159,7 +97,7 @@
         {# Range toggle #}
         <div class="a-pill-group">
             {% for n in range_choices %}
-                <a href="?range={{ n }}" class="{% if n == days %}active{% endif %}">{{ n }}D</a>
+                <a href="?range={{ n }}" class="{% if n == days %}active{% endif %}">{{ n }}{% if ui_is_zh %} 天{% else %}D{% endif %}</a>
             {% endfor %}
         </div>
         {% endif %}

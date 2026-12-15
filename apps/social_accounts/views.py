@@ -24,7 +24,7 @@ from django_ratelimit.decorators import ratelimit
 
 from apps.common.encryption import decrypt_value, encrypt_value
 from apps.common.validators import is_safe_url as _is_safe_url
-from apps.credentials.models import PlatformCredential, derive_is_configured
+from apps.credentials.models import RETIRED_PLATFORMS, PlatformCredential, derive_is_configured
 from apps.members.decorators import membership_permissions, require_permission
 from providers import instagram_unified
 from providers.exceptions import QuotaExceededError
@@ -81,7 +81,7 @@ def _get_configured_platforms(org_id):
         if provider_cls().auth_type in (AuthType.SESSION, AuthType.INSTANCE_OAUTH):
             configured.add(platform)
 
-    return configured
+    return configured - RETIRED_PLATFORMS
 
 
 def _build_redirect_uri(request, platform):
@@ -218,11 +218,30 @@ def account_list(request, workspace_id):
                 "visible_groups": [group for group in groups if group["shown"]],
             },
         )
-    accounts = (
-        SocialAccount.objects.for_workspace(workspace_id)
-        .prefetch_related("posting_slots")
-        .order_by("platform", "account_name")
-    )
+    from uuid import UUID
+
+    from django.db.models import Q
+
+    accounts = SocialAccount.objects.for_workspace(workspace_id).order_by("platform", "account_name", "pk")
+    groups = request.workspace_membership.account_groups.all()
+    group = request.GET.get("group", "")
+    if group:
+        try:
+            selected_group = get_object_or_404(groups, pk=UUID(group))
+        except ValueError as exc:
+            raise Http404 from exc
+        accounts = accounts.filter(pk__in=selected_group.accounts.values("pk"))
+    q = request.GET.get("q", "").strip()[:120]
+    if q:
+        # The UI prefixes handles with @; providers may store either form.
+        # Do not turn an isolated @ into an empty (match-everything) filter.
+        matches = Q(account_name__icontains=q) | Q(account_handle__icontains=q)
+        if q.startswith("@") and len(q) > 1:
+            matches |= Q(account_handle__istartswith=q[1:])
+        accounts = accounts.filter(matches)
+    health = request.GET.get("health", "")
+    if health in SocialAccount.ConnectionStatus.values:
+        accounts = accounts.filter(connection_status=health)
     configured_platforms = _get_configured_platforms(request.org.id)
 
     return render(
@@ -231,9 +250,13 @@ def account_list(request, workspace_id):
         {
             "accounts": accounts,
             "expired_count": expired.count(),
+            "health": health,
+            "groups": groups,
+            "selected_group": group,
+            "q": q,
             "workspace_id": workspace_id,
             "configured_platforms": configured_platforms,
-            "platform_choices": PlatformCredential.Platform.choices,
+            "platform_choices": PlatformCredential.connection_choices(),
             "settings_active": "social_accounts",
         },
     )
@@ -298,6 +321,8 @@ def connect_platform(request, workspace_id):
 
     # POST: initiate OAuth
     platform = request.POST.get("platform", "").strip()
+    if platform in RETIRED_PLATFORMS:
+        raise Http404
     if platform not in dict(visible_platform_choices):
         messages.error(request, gettext("This platform is not available."))
         return redirect("social_accounts:connect", workspace_id=workspace_id)
@@ -365,6 +390,8 @@ def oauth_callback(request, platform):
     or comparison against the signed state.
     """
     platform = from_url_slug(platform)
+    if platform in RETIRED_PLATFORMS:
+        raise Http404
     error = request.GET.get("error")
     if error:
         error_desc = request.GET.get("error_description", error)
@@ -425,11 +452,10 @@ def oauth_callback(request, platform):
         redirect_uri = redirect_uri_from_request(request)
         tokens = provider.exchange_code(code, redirect_uri, **pkce_kwargs(session_data.get("code_verifier")))
 
-        # Facebook/Instagram/LinkedIn Company: connect Pages, not personal profiles
+        # Facebook/Instagram: connect Pages, not personal profiles
         if platform in (
             PlatformCredential.Platform.FACEBOOK,
             PlatformCredential.Platform.INSTAGRAM,
-            PlatformCredential.Platform.LINKEDIN_COMPANY,
         ) and hasattr(provider, "get_user_pages"):
             if unified:
                 # A system-user grant must not be exchanged for a Facebook user token.
@@ -500,32 +526,22 @@ def oauth_callback(request, platform):
                     }
                 return redirect("social_accounts:select_account")
             else:
-                if platform == PlatformCredential.Platform.LINKEDIN_COMPANY:
+                if platform == PlatformCredential.Platform.INSTAGRAM:
                     warning = (
-                        "No LinkedIn Company Pages were found for your account. "
-                        "Only Company Pages you administer can be connected — "
-                        "personal profiles connect via the LinkedIn (Personal) option. "
-                        "If you expected to see a Page, ask the page owner to grant "
-                        "you Admin access in LinkedIn \u2192 Admin tools \u2192 "
-                        "Manage admins, then reconnect."
+                        "No Instagram Business accounts were found for your account. "
+                        "Only Instagram Business or Creator accounts linked to a Facebook Page "
+                        "can be connected through this Instagram option. If you expected to "
+                        "see an account, make sure it is linked to a Page you manage, then reconnect."
                     )
                 else:
-                    if platform == PlatformCredential.Platform.INSTAGRAM:
-                        warning = (
-                            "No Instagram Business accounts were found for your account. "
-                            "Only Instagram Business or Creator accounts linked to a Facebook Page "
-                            "can be connected through this Instagram option. If you expected to "
-                            "see an account, make sure it is linked to a Page you manage, then reconnect."
-                        )
-                    else:
-                        warning = (
-                            "No Facebook Pages were found for your account. "
-                            "Only Pages can be connected — personal profiles are not "
-                            "supported by the Facebook API. "
-                            "If you expected to see a Page, make sure you have admin "
-                            "access and try removing the app in Facebook Settings \u2192 "
-                            "Business Integrations, then reconnect."
-                        )
+                    warning = (
+                        "No Facebook Pages were found for your account. "
+                        "Only Pages can be connected — personal profiles are not "
+                        "supported by the Facebook API. "
+                        "If you expected to see a Page, make sure you have admin "
+                        "access and try removing the app in Facebook Settings \u2192 "
+                        "Business Integrations, then reconnect."
+                    )
                 messages.warning(request, warning)
                 return redirect("social_accounts:list", workspace_id=workspace_id)
 
@@ -591,6 +607,8 @@ def select_account(request):
         messages.error(request, gettext("No accounts to select. Please start over."))
         return redirect("dashboard")
 
+    if page_data["platform"] in RETIRED_PLATFORMS:
+        raise Http404
     workspace_id = page_data["workspace_id"]
     _require_channel_manager(request.user, workspace_id)
     business_id = page_data.get("instagram_business_id")
@@ -973,6 +991,8 @@ def connect_mastodon(request, workspace_id):
 def reconnect(request, workspace_id, account_id):
     """Re-initiate OAuth for an existing account."""
     account = get_object_or_404(SocialAccount.objects.for_workspace(workspace_id), id=account_id)
+    if not account.can_reconnect:
+        raise Http404
     platform = account.platform
 
     if platform == PlatformCredential.Platform.BLUESKY:
@@ -1030,6 +1050,8 @@ def retry_webhooks(request, workspace_id, account_id):
     platform on a request thread.
     """
     account = get_object_or_404(SocialAccount.objects.for_workspace(workspace_id), id=account_id)
+    if not account.can_reconnect:
+        raise Http404
 
     # A dead connection cannot carry a subscription: the call would spend a
     # round trip to be rejected, then overwrite the warning with one about
@@ -1241,6 +1263,8 @@ def _create_or_update_account(
     authorizing_user=None,
 ):
     """Create or update a SocialAccount from OAuth results."""
+    if platform in RETIRED_PLATFORMS:
+        raise Http404
     token_expires_at = None
     if expires_in:
         token_expires_at = timezone.now() + timedelta(seconds=expires_in)

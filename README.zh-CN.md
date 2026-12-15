@@ -27,7 +27,7 @@ wanchurk-studio 是自托管的多平台社媒运营系统，为跨境品牌、�
 **核心原则**
 
 - **直连官方 API** —— 发布与数据读取都走各平台一方接口，不经过第三方聚合层，每一次请求路径和失败原因都由你自己掌握。
-- **全渠道集中管理** —— Facebook、Instagram、LinkedIn、TikTok、YouTube、Pinterest、Threads、Bluesky、Mastodon、Google Business Profile、DEV.to。
+- **全渠道集中管理** —— Facebook、Instagram、TikTok、YouTube、Pinterest、Threads、Bluesky、Mastodon、Google Business Profile、DEV.to。
 - **团队与客户协作** —— 组织 → 工作区 → 成员三级权限；外部客户可用审批链接参与，无需注册账号。
 - **中文界面、可白标部署** —— 界面语言与品牌可替换，适合自有品牌与代运营交付。
 
@@ -43,7 +43,7 @@ wanchurk-studio 是自托管的多平台社媒运营系统，为跨境品牌、�
 |---|---|
 | **内容编辑器** —— 逐平台改写文案与素材、实时预览、模板与字数统计。<br><img src=".github/assets/studio-post-editor.webp" alt="内容编辑器"> | **选题看板** —— 用看板流程先把选题排清楚，再转成帖子。<br><img src=".github/assets/studio-idea-board.webp" alt="选题看板"> |
 | **统一收件箱** —— 各渠道的评论、提及、私信与评价汇总到一个队列，支持常用回复。<br><img src=".github/assets/studio-social-inbox.webp" alt="社媒收件箱"> | **数据分析** —— 单帖与账号级指标、趋势图与互动拆解。<br><img src=".github/assets/studio-analytics.webp" alt="数据分析"> |
-| **素材库** —— 文件夹、标签、类型筛选，跨工作区共用选择器。<br><img src=".github/assets/studio-media-library.webp" alt="素材库"> | **接入平台** —— 14 个一方集成，每个都使用你自己的开发者凭据。<br><img src=".github/assets/studio-connect-channels.webp" alt="接入平台"> |
+| **素材库** —— 文件夹、标签、类型筛选，跨工作区共用选择器。<br><img src=".github/assets/studio-media-library.webp" alt="素材库"> | **接入平台** —— 使用你自己的开发者凭据接入支持的平台。<br><img src=".github/assets/studio-connect-channels.webp" alt="接入平台"> |
 | **已连接账号** —— 连接健康度、授权范围、令牌到期与逐账号状态。<br><img src=".github/assets/studio-connected-accounts.webp" alt="已连接账号"> | **团队成员** —— 组织 → 工作区 → 成员角色、邀请以及独立的客户角色。<br><img src=".github/assets/studio-members.webp" alt="团队成员"> |
 
 **通知** —— 按事件类型的偏好设置与工作区动态流。
@@ -82,8 +82,6 @@ wanchurk-studio 是自托管的多平台社媒运营系统，为跨境品牌、�
 | <img src="https://cdn.simpleicons.org/facebook" width="16" height="16"> Facebook | ✓ | ✓ | ✓ | ✓ |
 | <img src="https://cdn.simpleicons.org/instagram" width="16" height="16"> Instagram | ✓ | ✓ | ✓ | ✓ |
 | <img src="https://cdn.simpleicons.org/instagram" width="16" height="16"> Instagram（直连） | ✓ | ✓ | ✓ | ✓ |
-| <img src="https://api.iconify.design/logos/linkedin-icon.svg" width="16" height="16"> LinkedIn（个人） | ✓ | ✓ | — | ✓ |
-| <img src="https://api.iconify.design/logos/linkedin-icon.svg" width="16" height="16"> LinkedIn（公司页） | ✓ | ✓ | — | ✓ |
 | <img src="https://cdn.simpleicons.org/tiktok" width="16" height="16"> TikTok | ✓ | — | — | ✓ |
 | <img src="https://cdn.simpleicons.org/youtube" width="16" height="16"> YouTube | ✓ | ✓ | — | ✓ |
 | <img src="https://cdn.simpleicons.org/pinterest" width="16" height="16"> Pinterest | ✓ | — | — | ✓ |
@@ -554,55 +552,6 @@ Instagram（直连）连接器使用 **Instagram API with Instagram Login**—�
    INSTAGRAM_LOGIN_WEBHOOK_VERIFY_TOKEN=your-random-verify-token
    ```
 
-### LinkedIn
-
-wanchurk-studio 支持两条 LinkedIn 接入路径。按你的 LinkedIn 开发者应用能拿到的能力选择——也可以两个独立应用各走一条。
-
-**路径 A —— 仅个人（任何个人开发者都可申请）：**
-
-1. 打开 [LinkedIn 开发者门户](https://developer.linkedin.com/)新建应用（无需公司页验证）。
-2. 在 **Products** 申请（两者都是自动批准）：
-   - **Sign In with LinkedIn using OpenID Connect**
-   - **Share on LinkedIn**
-3. 在 **Auth** 添加回调：
-   ```
-   {APP_URL}/social-accounts/callback/linkedin_personal/
-   ```
-4. Scope：`openid`、`profile`、`email`、`w_member_social`。
-5. 设置环境变量：
-   ```
-   PLATFORM_LINKEDIN_PERSONAL_CLIENT_ID=your-client-id
-   PLATFORM_LINKEDIN_PERSONAL_CLIENT_SECRET=your-client-secret
-   ```
-
-> **路径 A 的限制：** 访问令牌约 60 天，且这些 scope 不提供刷新令牌——用户需每约 60 天手动重连。该路径下个人账号没有收件箱/评论读取能力。
-
-**路径 B —— 公司主页（同时具备完整个人能力）：**
-
-1. 打开 [LinkedIn 开发者门户](https://developer.linkedin.com/)新建应用。
-2. 验证该应用与某个 LinkedIn 公司主页的关联。
-3. 在 **Products** 申请：
-   - **Community Management API** *（受限，需 LinkedIn 审核）*
-4. 在 **Auth** 添加**两个**回调：
-   ```
-   {APP_URL}/social-accounts/callback/linkedin_personal/
-   {APP_URL}/social-accounts/callback/linkedin_company/
-   ```
-5. Scope：
-   - **个人：** `r_basicprofile`、`w_member_social`、`r_member_social`
-   - **公司：** `r_basicprofile`、`w_member_social`、`w_organization_social`、`r_organization_social`、`rw_organization_admin`
-6. 设置环境变量：
-   ```
-   PLATFORM_LINKEDIN_COMPANY_CLIENT_ID=your-client-id
-   PLATFORM_LINKEDIN_COMPANY_CLIENT_SECRET=your-client-secret
-   ```
-
-只配置路径 B（公司）凭据时，wanchurk-studio 会自动把它也用于个人连接——刷新令牌（365 天）与收件箱都可用。只有你另有一个仅个人的应用时才需要路径 A 的变量。
-
-> **注意：**「Sign In with LinkedIn using OpenID Connect」/「Share on LinkedIn」与「Community Management API」在同一个 LinkedIn 应用上**互斥**。路径 A 与路径 B 需要各自的应用。
-
-> **向后兼容：** 旧的 `PLATFORM_LINKEDIN_CLIENT_ID` / `PLATFORM_LINKEDIN_CLIENT_SECRET` 仍作为 `linkedin_personal` 与 `linkedin_company` 的回退被认可——已有自托管部署无需改动即可继续运行。旧凭据被假定已通过 CM 审核；若你的旧应用只是 OIDC，请迁移到 `PLATFORM_LINKEDIN_PERSONAL_*`。
-
 ### TikTok
 
 1. 打开 [TikTok 开发者门户](https://developers.tiktok.com/)新建应用
@@ -702,7 +651,7 @@ python manage.py backfill_inbox --days 7
 
 参数：
 - `--days N` —— 回填天数（默认 7）
-- `--platform NAME` —— 只回填某个平台（例如 `facebook`、`youtube`、`linkedin`、`tiktok`）
+- `--platform NAME` —— 只回填某个平台（例如 `facebook`、`youtube`、`tiktok`）
 - `--account-id UUID` —— 只回填某个账号
 
 对 Facebook 而言，这能取回该 Page 帖子最近 30 天的评论——在修好一个从未投递的 Webhook 之后特别有用，因为故障期间的评论本来是无从看到的：
@@ -822,7 +771,7 @@ MCP 服务位于 `POST {APP_URL}/api/v1/mcp`，通过 Streamable HTTP 使用 JSO
 
 **Claude Desktop（及其他原生 OAuth 连接器）。** 打开 **Settings → Connectors → Add custom connector**，命名并填入服务地址 `{APP_URL}/api/v1/mcp`。Claude 会自行注册（Dynamic Client Registration）并打开浏览器登录 wanchurk-studio 授权——**无需 API key**。任何工作区成员都可连接；连接以**其本人**的工作区权限运作（只读角色只拿到读取类工具，发布/排期/上传需相应权限），操作对象是其最近活跃的工作区。要求 Studio 通过公开的 **https** 地址提供服务。
 
-**Claude Code、Cursor、自定义 Agent（静态 API key）。** 客户端指向同一地址，以 Bearer 方式发送 API key（`Authorization: Bearer ***`）。Claude Code 示例：
+**Claude Code、Cursor、自定义 Agent（静态 API key）。** 客户端指向同一地址，以 Bearer 方式发送 API key（`Authorization: Bearer *** Code 示例：
 
 ```bash
 claude mcp add --transport http wanchurk-studio {APP_URL}/api/v1/mcp \

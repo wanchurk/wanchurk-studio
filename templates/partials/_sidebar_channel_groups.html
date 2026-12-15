@@ -45,7 +45,7 @@
                 {% endif %}
             {% if sidebar_can_manage_channels %}
             </a>
-            {% if channel.connection_status != 'connected' %}
+            {% if channel.can_reconnect and channel.connection_status != 'connected' %}
             <form method="post" action="{% url 'social_accounts:reconnect' workspace_id=request.workspace.id account_id=channel.id %}" class="shrink-0">
                 {% csrf_token %}
                 <button type="submit" class="rounded-full bg-orange-50 px-2 py-1 text-[11px] font-semibold text-orange-700 hover:bg-orange-100" title="{% trans 'Reconnect' %}: {{ name }}">{% trans "Reconnect" %}</button>

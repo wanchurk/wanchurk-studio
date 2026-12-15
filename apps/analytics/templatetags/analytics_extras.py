@@ -13,6 +13,38 @@ from django.utils.safestring import mark_safe
 
 register = template.Library()
 
+# Restrict translation to metric labels. A user can also have an account
+# named “Views”; generic whole-page replacements would rename it.
+_METRIC_NAMES = {
+    "Reach": "触达人数",
+    "Views": "浏览次数",
+    "Impressions": "展示次数",
+    "Plays": "播放次数",
+    "Likes": "点赞数",
+    "Reactions": "回应次数",
+    "Comments": "评论数",
+    "Replies": "回复数",
+    "Shares": "分享数",
+    "Reposts": "转发数",
+    "Saves": "收藏数",
+    "Link clicks": "链接点击量",
+    "Outbound clicks": "出站点击量",
+    "New follows": "新增关注",
+    "Followers": "粉丝数",
+    "Following": "正在关注",
+    "Total likes received": "累计获赞",
+    "Public videos": "公开视频数",
+    "Subscribers": "订阅数",
+    "Watch time": "观看时长",
+    "Avg view %": "平均观看比例",
+    "Engagement rate": "互动率",
+}
+
+
+@register.filter
+def metric_name(label: str, chinese: bool) -> str:
+    return _METRIC_NAMES.get(label, label) if chinese else label
+
 
 @register.filter
 def fmt_metric(value, kind: str = "count") -> str:

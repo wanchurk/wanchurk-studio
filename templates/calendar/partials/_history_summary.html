@@ -1,0 +1,29 @@
+{% load tz %}
+<div class="px-4 py-3 text-sm" style="color:var(--text-secondary)" data-history-period="{{ history_period }}">
+    {% if history_period == 'today' %}{% if ui_is_zh %}今日{% else %}Today{% endif %}{% elif history_period == 'week' %}{% if ui_is_zh %}近 7 天{% else %}Last 7 days{% endif %}{% else %}{% if ui_is_zh %}全部历史{% else %}All time{% endif %}{% endif %} · {{ display_timezone }}
+    {% if history_period != 'all' %}<span> · {% if ui_is_zh %}已发布按实际发布时间，失败按最后更新时间{% else %}Publication time for successes, last update for failures{% endif %}</span>{% endif %}
+    {% if failure_groups %}
+    <h3 class="font-semibold mt-3 mb-1">{% if ui_is_zh %}本页失败记录，按原帖查看{% else %}Failed deliveries on this page, by post{% endif %}</h3>
+    {% for group in failure_groups %}
+    <details data-failure-post="{{ group.post.pk }}" class="py-2 border-b border-stone-200">
+        <summary class="cursor-pointer">
+            {{ group.post.title|default:group.post.caption_snippet|default:"—"|truncatechars:80 }} · {{ group.targets|length }} {% if ui_is_zh %}个失败目标{% else %}failed destination{{ group.targets|length|pluralize }}{% endif %}
+            {% if group.partial %}<span data-partial-success class="font-semibold"> · {% if ui_is_zh %}部分成功，请勿整帖重发{% else %}Partly published. Do not resend the whole post.{% endif %}</span>{% endif %}
+        </summary>
+        <ul class="mt-2 space-y-2">
+        {% for item in group.targets %}
+            <li data-reason="{{ item.reason }}" class="pl-4">
+                <strong>{{ item.account.get_platform_display }} · <span translate="no">{{ item.account.account_name|default:item.account.account_handle }}</span> · {{ item.account.pk|stringformat:"s"|slice:":8" }}</strong>
+                {% if item.attempted %} · {% if ui_is_zh %}上次尝试{% else %}Last attempt{% endif %} {{ item.attempted|timezone:display_timezone|date:"Y-m-d H:i" }}{% endif %}
+                <p>{% if item.reason == 'authorization' %}{% if ui_is_zh %}授权失效，请在社交账号中重新连接。{% else %}Authorization expired. Reconnect in Social Accounts.{% endif %}
+                {% elif item.reason == 'rejected' %}{% if ui_is_zh %}平台拒绝。请先核对平台通知和发布限制。{% else %}Platform rejected the post. Review platform notices and restrictions first.{% endif %}
+                {% elif item.reason == 'media' %}{% if ui_is_zh %}下载素材超时。请先检查素材是否可用。{% else %}Media download timed out. Check that the file is available.{% endif %}
+                {% elif item.reason == 'uncertain' %}{% if ui_is_zh %}请求超时或发布结果未知。请先到平台确认是否已发布，不能批量重发。{% else %}Timeout or unconfirmed result. Check the platform for a published copy. Bulk retry is unavailable.{% endif %}
+                {% else %}{% if ui_is_zh %}原因待确认，请先核实平台记录。{% else %}Cause not confirmed. Check the platform’s records first.{% endif %}{% endif %}</p>
+            </li>
+        {% endfor %}
+        </ul>
+    </details>
+    {% endfor %}
+    {% endif %}
+</div>

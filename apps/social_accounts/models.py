@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from apps.common.encryption import EncryptedTextField
 from apps.common.managers import WorkspaceScopedManager
-from apps.credentials.models import PlatformCredential
+from apps.credentials.models import RETIRED_PLATFORMS, PlatformCredential
 
 
 class YouTubeRevocation(models.Model):
@@ -241,7 +241,7 @@ class SocialAccount(models.Model):
         """The subscription warning and action applicable to current OAuth scopes."""
         from .error_messages import WebhookFailure, omit_disabled_instagram_dm_failure
 
-        if self.webhooks_active is not False:
+        if not self.can_reconnect or self.webhooks_active is not False:
             return None
         failure = WebhookFailure(self.webhook_error, self.webhook_needs_reconnect)
         if self.instagram_dm_permission_request_disabled and "pages_manage_metadata" not in self.missing_scopes:
@@ -300,6 +300,11 @@ class SocialAccount(models.Model):
         return cls.objects.for_workspace(workspace_id).filter(
             connection_status=cls.ConnectionStatus.ERROR, last_error=RECONNECT_MESSAGE
         )
+
+    @property
+    def can_reconnect(self) -> bool:
+        """A historical account can still be viewed after its connector is retired."""
+        return self.platform not in RETIRED_PLATFORMS
 
     @property
     def needs_reconnect(self) -> bool:
@@ -512,8 +517,6 @@ class SocialAccount(models.Model):
             PlatformCredential.Platform.YOUTUBE,
             PlatformCredential.Platform.GOOGLE_BUSINESS,
             PlatformCredential.Platform.TIKTOK,
-            PlatformCredential.Platform.LINKEDIN_PERSONAL,
-            PlatformCredential.Platform.LINKEDIN_COMPANY,
             PlatformCredential.Platform.MASTODON,
             PlatformCredential.Platform.INSTAGRAM_LOGIN,
         }
@@ -618,7 +621,7 @@ class PlatformVisibility(models.Model):
 
     @classmethod
     def visible_choices(cls) -> list[tuple[str, str]]:
-        """``Platform.choices`` minus the platforms an admin has hidden.
+        """Active connection choices minus the platforms an admin has hidden.
 
         The single source for "what can be connected" — the connect page and
         the sidebar's connect shortcuts both read it, so they can't drift
@@ -627,7 +630,7 @@ class PlatformVisibility(models.Model):
         visible, matching ``is_visible``.
         """
         hidden = set(cls.objects.filter(is_visible=False).values_list("platform", flat=True))
-        return [(value, label) for value, label in PlatformCredential.Platform.choices if value not in hidden]
+        return [(value, label) for value, label in PlatformCredential.connection_choices() if value not in hidden]
 
 
 class AnalyticsPlatformConfig(models.Model):
@@ -678,8 +681,8 @@ class AnalyticsPlatformConfig(models.Model):
         analytics silently switched off, which is invisible from the admin
         because the platform isn't listed there either.
 
-        Driven off ``Platform.choices`` rather than the table, so a row left
+        Driven off active connection choices rather than the table, so a row left
         behind by a renamed slug can't leak into the result.
         """
         rows = dict(cls.objects.values_list("platform", "is_enabled"))
-        return [value for value, _label in PlatformCredential.Platform.choices if rows.get(value, True)]
+        return [value for value, _label in PlatformCredential.connection_choices() if rows.get(value, True)]

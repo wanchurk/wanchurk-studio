@@ -168,7 +168,7 @@ def _is_suppressed(addresses: list[str]) -> bool:
     try:
         return EmailSuppression.objects.filter(address__in=lowered).exists()
     except DatabaseError:
-        logger.exception("Suppression lookup failed for %s — allowing the send", lowered)
+        logger.error("Suppression lookup failed — allowing the send")
         return False
 
 
@@ -208,18 +208,17 @@ class BudgetedEmailBackend(BaseEmailBackend):
         # a bcc'd audit mailbox must not eat their budget.
         recipients = list(getattr(message, "recipients", lambda: [])())
         addressed = list(getattr(message, "to", None) or [])
-        subject = (getattr(message, "subject", "") or "")[:120]
         klass = (message.extra_headers or {}).get(EMAIL_CLASS_HEADER, CLASS_NOTIFICATION)
 
         if not getattr(settings, "EMAIL_SENDING_ENABLED", True):
-            logger.warning("Email dropped (sending disabled): %r to %s", subject, recipients)
+            logger.warning("Email dropped (sending disabled) — class=%s", klass)
             return False
 
         if not recipients:
             return False
 
         if _is_suppressed(recipients):
-            logger.warning("Email dropped (recipient suppressed): %r to %s", subject, recipients)
+            logger.warning("Email dropped (recipient suppressed) — class=%s", klass)
             return False
 
         now = timezone.now()
@@ -247,7 +246,7 @@ class BudgetedEmailBackend(BaseEmailBackend):
                     raise BudgetExceededError(f"global daily cap {global_limit}")
         except BudgetExceededError as exc:
             log = logger.error if "global" in str(exc) else logger.warning
-            log("Email dropped (%s): %r to %s — class=%s", exc, subject, recipients, klass)
+            log("Email dropped (%s) — class=%s", exc, klass)
             return False
 
         return True

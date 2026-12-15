@@ -8,12 +8,14 @@ from datetime import date, datetime, time, timedelta
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import QuerySet
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 from django.views.decorators.vary import vary_on_headers
 
+from apps.calendar.delivery_history import failure_groups, history_filter, history_period, requires_platform_check
 from apps.common.validators import is_valid_hex_color
 from apps.composer.models import ContentCategory, PlatformPost, Post
 from apps.members.decorators import can_edit_post, membership_permissions, require_permission, require_post_edit
@@ -316,6 +318,19 @@ def _sent_statuses(request):
     return (outcome,) if outcome in sent else sent
 
 
+def _history_rows(request, workspace):
+    from zoneinfo import ZoneInfo
+
+    zone = ZoneInfo(_coerce_timezone(request.GET.get("tz"), workspace.effective_timezone))
+    rows = PlatformPost.objects.filter(
+        history_filter(history_period(request), zone),
+        post__workspace_id=workspace.id,
+        social_account__workspace_id=workspace.id,
+        status__in=_sent_statuses(request),
+    )
+    return _apply_pp_publish_filters(rows, request, workspace)
+
+
 def _publish_tab_counts(workspace, request):
     """The four Publish tab-bar badge counts (queue / drafts / approvals / sent).
 
@@ -346,7 +361,7 @@ def _publish_tab_counts(workspace, request):
         "queue_count": _pp(status="scheduled"),
         "drafts_count": _pp(status="draft"),
         "approvals_count": approvals.distinct().count(),
-        "sent_count": _pp(status__in=_sent_statuses(request)),
+        "sent_count": _history_rows(request, workspace).count(),
     }
 
 
@@ -498,6 +513,7 @@ _PUBLISH_FILTERS = (
     "platform",
     "status",
     "outcome",
+    "period",
     "category",
     "tz",
     "start_date",
@@ -585,16 +601,14 @@ def _get_tab_context(request, workspace, tab: str) -> dict:
         if len(statuses) == 1:
             base_ctx["sent_outcome"] = statuses[0]
         platform_posts = (
-            PlatformPost.objects.filter(
-                post__workspace_id=workspace.id,
-                status__in=statuses,
-            )
+            _history_rows(request, workspace)
             .select_related("post__author", "social_account")
             .prefetch_related("post__media_attachments__media_asset")
-            .order_by("-post__scheduled_at", "-post__created_at", "pk")
+            .order_by("-post__scheduled_at", "-post__created_at", "post_id", "pk")
         )
-        platform_posts = _apply_pp_publish_filters(platform_posts, request, workspace)
         page_ctx = _tab_page(request, workspace, tab, platform_posts)
+        base_ctx["history_period"] = history_period(request)
+        base_ctx["failure_groups"] = failure_groups(page_ctx["publish_page"].object_list, workspace)
         return {**base_ctx, **page_ctx, "platform_posts": page_ctx["publish_page"].object_list}
 
     # approvals — one row per Post (bundled), matching the approval-action model
@@ -1169,6 +1183,7 @@ def publish_tab_sent(request, workspace_id):
 
 @login_required
 @require_POST
+@transaction.atomic
 def reschedule_post(request, workspace_id):
     """HTMX endpoint for drag-and-drop rescheduling of a single PlatformPost."""
     from apps.composer.services import _require_approval_gate_passes, require_publishable, sync_post_scheduled_at
@@ -1180,10 +1195,18 @@ def reschedule_post(request, workspace_id):
     if not platform_post_id or not new_datetime_str:
         return JsonResponse({"error": "platform_post_id and new_datetime required"}, status=400)
 
+    # Match bulk action's parent-before-target lock order. Re-read the
+    # target after acquiring its lock before checking status, errors or RBAC.
+    parent = get_object_or_404(
+        Post.objects.select_for_update(),
+        workspace=workspace,
+        pk__in=PlatformPost.objects.filter(pk=platform_post_id).values("post_id"),
+    )
     pp = get_object_or_404(
-        PlatformPost.objects.select_related("post__workspace", "post__author"),
+        PlatformPost.objects.select_for_update(of=("self",)).select_related("post__workspace", "post__author"),
         id=platform_post_id,
-        post__workspace=workspace,
+        post=parent,
+        social_account__workspace=workspace,
     )
     post = pp.post
 
@@ -1201,6 +1224,8 @@ def reschedule_post(request, workspace_id):
     # than silently degrading the drop to a time-only move.
     if pp.status in _IMPLICIT_SCHEDULE_STATUSES and not perms.get("publish_directly", False):
         return JsonResponse({"error": "You do not have permission to schedule this post."}, status=403)
+    if requires_platform_check([pp]):
+        return _unconfirmed_delivery(request)
     # A dropped draft has not been reviewed; where approval is required it
     # can't go to the publisher this way (a failed row got there through it).
     if pp.status == "draft":
@@ -1254,6 +1279,7 @@ def reschedule_post(request, workspace_id):
         )
         sync_post_scheduled_at(post)
     except (ValueError, TypeError) as e:
+        transaction.set_rollback(True)
         return JsonResponse({"error": f"Invalid datetime: {e}"}, status=400)
 
     return HttpResponse(
@@ -1325,6 +1351,17 @@ def _sync_queue_entries(touched):
             )
 
 
+def _unconfirmed_delivery(request):
+    from apps.ui_zh.language import is_chinese
+
+    message = (
+        "部分投递结果未知，请先到平台核实。未重新安排发布。"
+        if is_chinese(request)
+        else "Check the platform for an existing post first. No deliveries were rescheduled."
+    )
+    return JsonResponse({"error": message}, status=409)
+
+
 def _selection_error(request, message, status):
     from apps.ui_zh.language import is_chinese
     from apps.ui_zh.middleware import lookup
@@ -1346,7 +1383,6 @@ def bulk_platform_action(request, workspace_id):
     action would leave parents whose ``scheduled_at`` aggregate points at
     children that no longer exist.
     """
-    from django.db import transaction
     from django.db.models import F
     from django.db.models.functions import Coalesce
     from django.utils import timezone as _tz
@@ -1400,6 +1436,11 @@ def bulk_platform_action(request, workspace_id):
             .order_by(F("effective_at").asc(nulls_last=True), "post__created_at", "id")
         )
         pps = [pp for pp in pps if can_edit_post(request, pp.post)]
+
+        # A failed delivery can already be live. Recheck the current targets
+        # under lock, even for clients which predate the history warning.
+        if action == "publish" and requires_platform_check(pps):
+            return _unconfirmed_delivery(request)
 
         # Old open browser tabs did not carry a review precondition. A fresh
         # Queue click and a replay of a claimed Draft are otherwise identical.

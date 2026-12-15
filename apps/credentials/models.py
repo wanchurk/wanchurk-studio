@@ -5,6 +5,10 @@ from django.db import models
 from apps.common.encryption import EncryptedJSONField
 from apps.common.managers import OrgScopedManager
 
+# Retain the historical enum values so old records remain readable. Neither
+# saved credentials nor visibility toggles can bring these connectors back.
+RETIRED_PLATFORMS = frozenset({"linkedin_company", "linkedin_personal"})
+
 # Per-platform required credential keys. Each inner tuple is an "any of these
 # aliases" group; a platform counts as configured only when EVERY group has a
 # non-empty value. Mirrors the keys each provider actually reads — TikTok uses
@@ -21,8 +25,6 @@ REQUIRED_CREDENTIAL_KEYS = {
     "tiktok": (("client_key",), ("client_secret",)),
     "youtube": (("client_id",), ("client_secret",)),
     "google_business": (("client_id",), ("client_secret",)),
-    "linkedin_personal": (("client_id",), ("client_secret",)),
-    "linkedin_company": (("client_id",), ("client_secret",)),
     # WhatsApp Cloud API: a permanent token, the app secret for webhook HMAC,
     # and the verify token for the subscription handshake.
     "whatsapp": (("access_token",), ("app_secret",), ("verify_token",)),
@@ -58,6 +60,10 @@ class PlatformCredential(models.Model):
         MASTODON = "mastodon", "Mastodon"
         WHATSAPP = "whatsapp", "WhatsApp"
         DEVTO = "devto", "DEV.to"
+
+    @classmethod
+    def connection_choices(cls) -> list[tuple[str, str]]:
+        return [choice for choice in cls.Platform.choices if choice[0] not in RETIRED_PLATFORMS]
 
     class TestResult(models.TextChoices):
         SUCCESS = "success", "Success"
@@ -131,6 +137,8 @@ def resolve_platform_credentials(platform, org_id):
     """
     from django.conf import settings
 
+    if platform in RETIRED_PLATFORMS:
+        return {}
     env_creds = getattr(settings, "PLATFORM_CREDENTIALS_FROM_ENV", {}).get(platform, {})
     # .env wins only when it fully satisfies the platform's required keys, so a
     # partial env config can't shadow a complete admin-entered row.
@@ -169,6 +177,7 @@ def resolve_app_secrets(*platforms):
     """
     from django.conf import settings
 
+    platforms = tuple(key for key in platforms if key not in RETIRED_PLATFORMS)
     env_map = getattr(settings, "PLATFORM_CREDENTIALS_FROM_ENV", {})
     secrets = []
     for platform in platforms:

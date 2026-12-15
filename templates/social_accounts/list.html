@@ -17,9 +17,31 @@
     </div>
 
     {% url 'social_accounts:list' workspace_id=workspace_id as accounts_url %}
+    {% if not expired_only %}
+    <style>
+        [data-account-filters] .form-input-styled, [data-account-filters] .btn-brand {width:auto; min-width:0;max-width:100%}
+        [data-account-filters] input[type="search"] {flex: 1 1 15rem}
+    </style>
+    <form method="get" action="{{ accounts_url }}" class="mb-4 flex flex-wrap gap-2 items-center text-sm" data-account-filters>
+        <input type="search" name="q" maxlength="120" class="form-input-styled" value="{{ q }}" placeholder="{% if ui_is_zh %}搜索名称或账号{% else %}Search by name or handle{% endif %}" aria-label="{% if ui_is_zh %}搜索账号{% else %}Search accounts{% endif %}">
+        <select name="health" class="form-input-styled" aria-label="{% if ui_is_zh %}状态{% else %}Status{% endif %}">
+            <option value="">{% if ui_is_zh %}所有状态{% else %}All statuses{% endif %}</option>
+            <option value="error" {% if health == 'error' %}selected{% endif %}>{% if ui_is_zh %}只看异常{% else %}Errors only{% endif %}</option>
+            <option value="connected" {% if health == 'connected' %}selected{% endif %}>{% if ui_is_zh %}已连接{% else %}Connected{% endif %}</option>
+            <option value="token_expiring" {% if health == 'token_expiring' %}selected{% endif %}>{% if ui_is_zh %}即将过期{% else %}Expiring soon{% endif %}</option>
+            <option value="disconnected" {% if health == 'disconnected' %}selected{% endif %}>{% if ui_is_zh %}已断开{% else %}Disconnected{% endif %}</option>
+        </select>
+        {% if groups %}<select name="group" class="form-input-styled" aria-label="{% if ui_is_zh %}分组{% else %}Group{% endif %}">
+            <option value="">{% if ui_is_zh %}全部分组{% else %}All groups{% endif %}</option>
+            {% for group in groups %}<option translate="no" value="{{ group.pk }}" {% if selected_group == group.pk|stringformat:"s" %}selected{% endif %}>{{ group.name }}</option>{% endfor %}
+        </select>{% endif %}
+        <button class="btn-brand" type="submit">{% if ui_is_zh %}筛选{% else %}Filter{% endif %}</button>
+        <a href="{{ accounts_url }}" class="underline">{% if ui_is_zh %}重置{% else %}Reset{% endif %}</a>
+    </form>
+    {% endif %}
     {% if expired_count or expired_only %}
     <nav class="flex flex-wrap items-center gap-4 mb-4 text-sm text-stone-700" aria-label="{% if ui_is_zh %}账号状态{% else %}Connection status{% endif %}">
-        <a href="{{ accounts_url }}" class="{% if not expired_only %}font-semibold{% else %}underline{% endif %}"{% if not expired_only %} aria-current="page"{% endif %}>{% if ui_is_zh %}全部账号{% else %}All accounts{% endif %}</a>
+        <a href="{{ accounts_url }}" class="{% if not expired_only %}font-semibold{% else %}underline{% endif %}"{% if not expired_only and not health and not q and not selected_group %} aria-current="page"{% endif %}>{% if ui_is_zh %}全部账号{% else %}All accounts{% endif %}</a>
         <a href="{{ accounts_url }}?health=expired" class="{% if expired_only and not selected_source %}font-semibold{% else %}underline{% endif %}"{% if expired_only and not selected_source %} aria-current="page"{% endif %}>{% if ui_is_zh %}授权已过期{% else %}Expired connections{% endif %} ({{ expired_count }})</a>
     </nav>
     {% endif %}
@@ -40,6 +62,8 @@
         </p>
     </div>
 
+    {% elif health or selected_group or q %}
+    <p role="status">{% if ui_is_zh %}没有匹配的账号，请更换筛选条件。{% else %}No accounts match. Try another filter.{% endif %}</p>
     {% else %}
     <!-- Empty state -->
     <div class="text-center py-16 px-6">

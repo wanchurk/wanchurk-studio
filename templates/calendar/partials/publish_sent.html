@@ -13,6 +13,7 @@ Shows successful or failed deliveries. Also loaded via HTMX into #tab-content.
     </div>
     {% endif %}
     {% include "calendar/partials/_selection_controls.html" %}
+    {% include "calendar/partials/_history_summary.html" %}
     {% if platform_posts %}
     <table class="w-full">
         <thead>
@@ -70,15 +71,13 @@ Shows successful or failed deliveries. Also loaded via HTMX into #tab-content.
                         <span class="chip-dot"></span>
                         {{ pp.get_status_display }}
                     </span>
-                    {% if pp.status == "failed" and pp.publish_error %}
-                    <p class="text-[11px] text-red-500 mt-1 max-w-[220px] truncate" title="{{ pp.publish_error }}">{{ pp.publish_error }}</p>
-                    {% endif %}
+
                     {% comment %}
                     Published, but its first comment never landed — amber, not red:
                     the post itself went out fine.
                     {% endcomment %}
                     {% if pp.first_comment_status == "failed" %}
-                    <p class="text-[11px] text-amber-600 mt-1 max-w-[220px] truncate" title="{{ pp.first_comment_error }}">{% trans "First comment failed" %}</p>
+                    <p class="text-[11px] text-amber-600 mt-1 max-w-[220px] truncate">{% trans "First comment failed" %}</p>
                     {% endif %}
                 </td>
                 <td class="px-4 py-3 text-xs text-stone-500 tabular-nums whitespace-nowrap">
@@ -99,7 +98,7 @@ Shows successful or failed deliveries. Also loaded via HTMX into #tab-content.
                         <span class="w-5 h-5 rounded-[5px] flex items-center justify-center">
                             {% include "partials/_platform_icon.html" with platform=pp.social_account.platform size="sm" %}
                         </span>
-                        <span class="text-xs text-stone-500">{{ pp.social_account.account_name|default:pp.social_account.account_handle }}</span>
+                        <span class="text-xs text-stone-500"><span translate="no">{{ pp.social_account.account_name|default:pp.social_account.account_handle }}</span> · {{ pp.social_account_id|stringformat:"s"|slice:":8" }}</span>
                     </div>
                 </td>
                 <td class="px-4 py-3 text-xs text-stone-500">

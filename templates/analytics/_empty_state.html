@@ -5,17 +5,19 @@
             <div style="width: 72px; height: 72px; border-radius: var(--radius-2xl); background: var(--primary-soft); display: flex; align-items: center; justify-content: center;">
                 {% include "partials/_platform_icon.html" with platform=active_account.platform size="lg" %}
             </div>
-            <span style="position: absolute; right: -4px; bottom: -4px; width: 28px; height: 28px; border-radius: 50%; background: var(--success-500); border: 3px solid #fff; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700;">✓</span>
+            <span style="position: absolute; right: -4px; bottom: -4px; width: 28px; height: 28px; border-radius: 50%; background: var(--success-500); border: 3px solid var(--surface-0); display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700;">✓</span>
         </div>{% endif %}
-        <h2 style="font-size: 1.5rem; font-weight: 700; color: var(--text-primary); margin-bottom: 8px; letter-spacing: -0.01em;">{% blocktrans trimmed with active_account_account_name=active_account.account_name %}
-            {{ active_account_account_name }} is connected
-        {% endblocktrans %}</h2>
+        <h2 style="font-size: 1.5rem; font-weight: 700; color: var(--text-primary); margin-bottom: 8px; letter-spacing: -0.01em;"><span translate="no">{{ active_account.account_name|default:active_account.account_handle }}</span>{% if ui_is_zh %} 已连接{% else %} is connected{% endif %}</h2>
         <p style="font-size: 0.9375rem; color: var(--text-secondary); line-height: 1.6; margin-bottom: 8px;">
-            {% if active_account.platform == "youtube" %}{% blocktrans trimmed %}YouTube has not returned analytics for this reporting period. Reports refresh daily and may arrive after a delay.{% endblocktrans %}{% else %}We started collecting analytics when you connected this account. Metrics for this account usually appear within <strong>{% trans "24–48 hours" %}</strong> of your first published post.{% endif %}
+            {% if ui_is_zh %}
+                {% if active_account.platform == "youtube" %}YouTube 暂未返回该时段的分析数据。报告每天更新，可能会有延迟。{% else %}账号连接后开始收集数据。发布第一条内容后，通常需要 <strong>24–48 小时</strong>才能看到分析指标。{% endif %}
+            {% else %}
+                {% if active_account.platform == "youtube" %}{% blocktrans trimmed %}YouTube has not returned analytics for this reporting period. Reports refresh daily and may arrive after a delay.{% endblocktrans %}{% else %}We started collecting analytics when you connected this account. Metrics for this account usually appear within <strong>{% trans "24–48 hours" %}</strong> of your first published post.{% endif %}
+            {% endif %}
         </p>
         <div style="display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-full); margin-top: 12px;">
             <span style="width: 8px; height: 8px; border-radius: 50%; background: var(--warning-500);"></span>
-            <span style="font-size: 0.8125rem; color: var(--text-secondary); font-weight: 500;">{% if active_account.platform == "youtube" %}Awaiting YouTube report{% else %}Awaiting first full sync{% endif %}</span>
+            <span style="font-size: 0.8125rem; color: var(--text-secondary); font-weight: 500;">{% if ui_is_zh %}{% if active_account.platform == "youtube" %}等待 YouTube 报告{% else %}等待首次完整同步{% endif %}{% else %}{% if active_account.platform == "youtube" %}Awaiting YouTube report{% else %}Awaiting first full sync{% endif %}{% endif %}</span>
         </div>
         <div style="margin-top: 28px; display: flex; gap: 10px; justify-content: center;">
             <a href="{% url 'composer:create_landing' workspace_id=workspace.id %}" class="btn-brand" style="width: auto; padding: 9px 20px;">{% trans "Create a post" %}</a>

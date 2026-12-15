@@ -15,7 +15,7 @@ from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.cache import cache
 from django.core.mail import EmailMultiAlternatives
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -25,7 +25,7 @@ from django.views.decorators.http import require_GET, require_POST
 from django_ratelimit.decorators import ratelimit
 
 from apps.common.mail import transactional
-from apps.credentials.models import PlatformCredential
+from apps.credentials.models import RETIRED_PLATFORMS, PlatformCredential
 from apps.members.decorators import require_permission
 from apps.members.models import WorkspaceMembership
 from apps.notifications.engine import notify
@@ -289,7 +289,7 @@ def connection_page(request, token):
             "workspace": workspace,
             "error": session_error,
             "org": org,
-            "platform_choices": PlatformCredential.Platform.choices,
+            "platform_choices": PlatformCredential.connection_choices(),
             "configured_platforms": configured_platforms,
             "connected_accounts": connected_accounts,
         },
@@ -297,7 +297,7 @@ def connection_page(request, token):
 
 
 @csp_update(
-    FORM_ACTION="'self' https://accounts.google.com https://www.facebook.com https://api.instagram.com https://www.instagram.com https://threads.net https://www.threads.com https://www.linkedin.com https://www.pinterest.com https://www.tiktok.com"
+    FORM_ACTION="'self' https://accounts.google.com https://www.facebook.com https://api.instagram.com https://www.instagram.com https://threads.net https://www.threads.com https://www.pinterest.com https://www.tiktok.com"
 )
 @require_POST
 def connection_oauth_start(request, token):
@@ -312,7 +312,9 @@ def connection_oauth_start(request, token):
         return redirect("onboarding:connection_page", token=token)
 
     platform = request.POST.get("platform", "").strip()
-    if platform not in dict(PlatformCredential.Platform.choices):
+    if platform in RETIRED_PLATFORMS:
+        raise Http404
+    if platform not in dict(PlatformCredential.connection_choices()):
         return redirect("onboarding:connection_page", token=token)
 
     org = link.workspace.organization
@@ -357,6 +359,8 @@ def connection_oauth_callback(request, platform):
     platform-keyed lookup or state comparison.
     """
     platform = from_url_slug(platform)
+    if platform in RETIRED_PLATFORMS:
+        raise Http404
     error = request.GET.get("error")
     if error:
         error_desc = request.GET.get("error_description", error)

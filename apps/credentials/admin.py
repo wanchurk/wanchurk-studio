@@ -1,14 +1,18 @@
 from django.contrib import admin
 
 from .forms import PlatformCredentialAdminForm
-from .models import PlatformCredential
+from .models import RETIRED_PLATFORMS, PlatformCredential
 
 
 @admin.register(PlatformCredential)
 class PlatformCredentialAdmin(admin.ModelAdmin):
     form = PlatformCredentialAdminForm
     list_display = ("organization", "platform", "is_configured", "test_result", "tested_at")
-    list_filter = ("platform", "is_configured", "test_result")
+    list_filter = ("is_configured", "test_result")
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).exclude(platform__in=RETIRED_PLATFORMS)
+
     search_fields = ("organization__name",)
     # is_configured is derived from the credentials on save (see model); the test
     # fields have no flow yet — keep them read-only so they can't be hand-set.

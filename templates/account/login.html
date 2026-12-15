@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static i18n allauth account socialaccount %}
 
-{% block title %}{% if operations_login %}{% trans "Membership operations" %} · {% endif %}Log in · {{ brand_name }}{% endblock %}
+{% block title %}{% if operations_login %}{% trans "Membership operations" %} · {% endif %}{% if ui_is_zh %}登录{% else %}Log in{% endif %} · {{ brand_name }}{% endblock %}
 
 {% block auth_content %}
 <style>

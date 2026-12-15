@@ -2,18 +2,24 @@
 
 import csv
 import io
+import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+from uuid import UUID
 
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.utils import timezone
+from django.utils.crypto import constant_time_compare, salted_hmac
 
 from apps.member_finance.models import Receipt
 
 HEADER = ("transaction_id", "member_email", "kind", "amount", "currency", "paid_at", "original_transaction_id")
+# Exported rows cannot silently become ordinary email-based rows if their
+# header is replaced: the member reference is not a deliverable address.
+BOUND_HEADER = (HEADER[0], "member_reference", *HEADER[2:])
 MAX_BYTES = 256 * 1024
 MAX_ROWS = 500
 SOURCE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_./:-]{0,127}")
@@ -37,15 +43,40 @@ class Entry:
     currency: str
     paid_at: datetime
     original: str
+    subject_proof: str = ""
+
+    def proof_for(self, subject: UUID) -> str:
+        values = [
+            str(subject),
+            self.tx,
+            self.email,
+            self.kind,
+            str(self.amount),
+            self.currency,
+            self.paid_at.isoformat(),
+            self.original,
+        ]
+        return salted_hmac(
+            "member-finance.bound-row.v1", json.dumps(values, separators=(",", ":")), algorithm="sha256"
+        ).hexdigest()
+
+    def check_subject(self, subject: UUID) -> None:
+        if self.subject_proof and not constant_time_compare(self.subject_proof, self.proof_for(subject)):
+            raise LedgerError("The reviewed transaction-to-member mapping changed. Preview the file again.")
 
     def error(self, message: str) -> LedgerError:
         return LedgerError(f"Row {self.row} ({self.tx}): {message}")
 
 
-def _entry(fields: list[str], row: int, now: datetime) -> Entry:
+def _entry(fields: list[str], row: int, now: datetime, *, bound: bool = False) -> Entry:
     if len(fields) != len(HEADER):
         raise LedgerError(f"Row {row}: expected {len(HEADER)} columns.")
     tx, email, kind, amount, currency, instant, original = fields
+    proof = ""
+    if bound:
+        email, _, proof = email.rpartition("|")
+        if not email or not re.fullmatch(r"[0-9a-f]{64}", proof):
+            raise LedgerError("The reviewed transaction-to-member mapping changed. Preview the file again.")
     if not SOURCE_ID.fullmatch(tx):
         raise LedgerError(f"Row {row}: invalid transaction_id (1–128 ASCII identifier characters).")
     if len(email) > 254 or any(not char.isprintable() for char in email):
@@ -74,7 +105,14 @@ def _entry(fields: list[str], row: int, now: datetime) -> Entry:
             raise LedgerError(f"Row {row}: a refund needs a different, valid original_transaction_id.")
     elif original:
         raise LedgerError(f"Row {row}: original_transaction_id must be empty for payments.")
-    return Entry(row, tx, email, kind, Decimal(amount), currency, paid_at, original)
+    return Entry(row, tx, email, kind, Decimal(amount), currency, paid_at, original, proof)
+
+
+def bound_fields(fields: tuple[str, ...], subject: UUID) -> tuple[str, ...]:
+    """Protect identity before the first preview; this does not authorize import."""
+    entry = _entry(list(fields), 2, timezone.now())
+    reference = f"{entry.email}|{entry.proof_for(subject)}"
+    return (entry.tx, reference, *fields[2:])
 
 
 def parse(payload: bytes) -> list[Entry]:
@@ -88,12 +126,13 @@ def parse(payload: bytes) -> list[Entry]:
     entries: list[Entry] = []
     now = timezone.now()
     try:
-        if tuple(next(reader, ())) != HEADER:
+        header = tuple(next(reader, ()))
+        if header not in (HEADER, BOUND_HEADER):
             raise LedgerError("Row 1: expected this exact CSV header: " + ",".join(HEADER))
         for fields in reader:
             if len(entries) >= MAX_ROWS:
                 raise LedgerError(f"Row {reader.line_num}: at most {MAX_ROWS} data rows are allowed.")
-            entries.append(_entry(fields, reader.line_num, now))
+            entries.append(_entry(fields, reader.line_num, now, bound=header == BOUND_HEADER))
     except csv.Error as exc:
         raise LedgerError(f"Row {reader.line_num}: invalid CSV syntax.") from exc
     if not entries:
