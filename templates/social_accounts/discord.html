@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% load i18n tz %}
+{% block title %}Discord · {{ workspace.name }}{% endblock %}
+{% block content %}
+<div class="max-w-4xl mx-auto space-y-6" hx-history="false" id="discord-channel">
+    <div>
+        {% if sidebar_can_manage_channels %}<a class="text-sm text-stone-600 underline" href="{% url 'social_accounts:list' workspace_id %}">{% if ui_is_zh %}返回渠道{% else %}Back to channels{% endif %}</a>{% else %}<a class="text-sm text-stone-600 underline" href="{% url 'composer:compose' workspace_id %}">{% if ui_is_zh %}返回编辑器{% else %}Back to composer{% endif %}</a>{% endif %}
+        <h1 class="mt-4 text-xl font-semibold text-stone-900">{% if ui_is_zh %}发布到 Discord 频道{% else %}Post to Discord{% endif %}</h1>
+        <p class="mt-2 text-sm text-stone-600">{% if ui_is_zh %}服务器{% else %}Server{% endif %} <bdi translate="no">{{ server }}</bdi> · <a href="https://discord.com/channels/{{ server }}/{{ channel }}" target="_blank" rel="noopener noreferrer" class="underline">{% if ui_is_zh %}频道{% else %}Channel{% endif %} <bdi translate="no">#{{ channel }}</bdi></a></p>
+    </div>
+    {% if error %}<p role="alert" class="text-sm text-red-600">{{ error }}</p>{% endif %}
+    {% if not ready %}
+    <p role="status">{% if ui_is_zh %}频道暂不可用。请联系管理员检查连接。{% else %}Channel unavailable. Ask a manager to check the connection.{% endif %}</p>
+    {% elif not permitted %}
+    <p role="status">{% if ui_is_zh %}需要直接发布权限。强制审批工作区暂不支持单独发送频道消息。{% else %}Direct publishing permission is required. Channel messages are unavailable in workspaces with mandatory approval.{% endif %}</p>
+    {% else %}
+    <form id="discord-send" method="post" enctype="multipart/form-data" class="space-y-4 rounded-xl bg-white border border-stone-200 p-5" action="{% url 'social_accounts:discord_publish' workspace_id account.id %}">
+        {% csrf_token %}<input type="hidden" name="ticket" value="{{ ticket }}">
+        <label class="block text-sm font-medium" for="dc-caption">{% if ui_is_zh %}消息正文{% else %}Message{% endif %}</label>
+        <textarea id="dc-caption" name="caption" maxlength="2000" rows="5" class="w-full rounded-lg bg-white border border-stone-200 px-3 py-2 text-sm text-stone-900" translate="no">{{ caption }}</textarea>
+        <p class="text-xs text-stone-600">{% if ui_is_zh %}最多 2,000 个字符。提及不会触发通知。仅发送到上方频道。{% else %}Up to 2,000 characters. Mentions do not notify anyone. Only the channel above will receive this message.{% endif %}</p>
+        {% if upload %}<label for="dc-file" class="block text-sm font-medium">{% if ui_is_zh %}附件（选填）{% else %}Attachment (optional){% endif %}</label>
+        <input id="dc-file" class="block w-full text-sm" type="file" name="attachment" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime,application/pdf,.txt">
+        <p class="text-xs text-stone-600">{% if ui_is_zh %}一份图片、视频、PDF 或 UTF-8 TXT，最大 10 MiB。{% else %}One image, video, PDF or UTF-8 TXT file, up to 10 MiB.{% endif %}</p>{% endif %}
+        <div class="border-t border-stone-200 pt-4">
+            <label class="block text-sm font-medium mb-2" for="dc-when">{% if ui_is_zh %}定时发送{% else %}Schedule delivery{% endif %} · <span translate="no">{{ workspace.effective_timezone }}</span></label>
+            <div class="flex flex-wrap items-center gap-3">
+                <input type="datetime-local" name="when" id="dc-when" class="rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900">
+                <button class="px-4 py-2 rounded-lg text-sm font-semibold bg-stone-100 text-stone-700 hover:bg-stone-200" name="action" value="schedule">{% if ui_is_zh %}设定时间{% else %}Schedule{% endif %}</button>
+                <button class="px-4 py-2 rounded-lg text-sm font-semibold text-orange-700 bg-orange-50 hover:bg-orange-100" name="action" value="now">{% if ui_is_zh %}立即发送{% else %}Send now{% endif %}</button>
+            </div>
+        </div>
+    </form>
+    {% endif %}
+    <section aria-labelledby="dc-history">
+        <h2 id="dc-history" class="text-base font-semibold text-stone-900">{% if ui_is_zh %}发布记录{% else %}Delivery history{% endif %}</h2>
+        <a href="{% url 'social_accounts:discord_publish' workspace_id account.id %}?page={{ jobs.number }}" class="text-sm underline">{% if ui_is_zh %}刷新状态{% else %}Refresh status{% endif %}</a>
+        {% timezone workspace.effective_timezone %}
+        {% for job in jobs %}
+        <article class="mt-3 rounded-xl bg-white border border-stone-200 p-4 text-sm" data-delivery="{{ job.status }}">
+            <time class="text-xs text-stone-600" datetime="{{ job.due_at|date:'c' }}">{{ job.due_at|date:'Y-m-d H:i' }} · {{ workspace.effective_timezone }}</time>
+            <p class="mt-2 text-stone-900 wrap-break-word"><span translate="no">{{ job.caption|truncatechars:180 }}</span> <span translate="no">{{ job.filename }}</span></p>
+            <div class="mt-2 text-sm font-medium" role="status">
+            {% if job.status == 'scheduled' %}
+                {% if job.retry_at %}{% if ui_is_zh %}Discord 限流。下次尝试不早于{% else %}Rate limited. Next attempt no earlier than{% endif %} {{ job.retry_at|date:'Y-m-d H:i:s' }}{% else %}{% if ui_is_zh %}等待发送{% else %}Scheduled{% endif %}{% endif %}
+                <form method="post" class="inline" action="{% url 'social_accounts:discord_cancel' workspace_id account.id job.id %}">{% csrf_token %}<button class="underline" type="submit">{% if ui_is_zh %}取消发送{% else %}Cancel delivery{% endif %}</button></form>
+            {% elif job.status == 'published' %}
+                <a href="https://discord.com/channels/{{ job.guild_id }}/{{ job.channel_id }}/{{ job.message_id }}" target="_blank" rel="noopener noreferrer" class="underline">{% if ui_is_zh %}已发布 · 查看消息{% else %}Published · View message{% endif %}</a>
+                {% if not job.read_back %}{% if ui_is_zh %}已收到回执，尚未回读。{% else %}Receipt received. Read-back not confirmed.{% endif %}{% endif %}
+            {% elif job.status == 'sending' %}{% if ui_is_zh %}正在发送，请勿重发。{% else %}Sending. Do not resend.{% endif %}
+            {% elif job.status == 'blocked' %}{% if ui_is_zh %}权限、工作区或频道连接已变化，未发送。{% else %}Permissions, workspace or connection changed. Not sent.{% endif %}
+            {% elif job.status == 'revoked' %}{% if ui_is_zh %}频道授权失效。请重新连接。{% else %}Channel access lost. Reconnect this channel.{% endif %}
+            {% elif job.status == 'cancelled' or job.status == 'reconnected' %}{% if ui_is_zh %}已取消，未发送。{% else %}Cancelled. Not sent.{% endif %}
+            {% elif job.status == 'limited' %}{% if ui_is_zh %}Discord 持续限流，已停止重试。{% else %}Discord rate limit persists. Retries stopped.{% endif %}
+            {% elif job.status == 'unavailable' %}{% if ui_is_zh %}无法验证频道，未发送。{% else %}Could not verify channel. Not sent.{% endif %}
+            {% elif job.status == 'rejected' %}{% if ui_is_zh %}请求被拒绝，请检查内容和附件。{% else %}Request rejected. Check the content and attachment.{% endif %}
+            {% else %}{% if ui_is_zh %}结果未知。请先在 Discord 核对，不会自动重发。{% else %}Delivery uncertain. Check Discord first. No automatic resend.{% endif %}{% endif %}
+            </div>
+        </article>
+        {% empty %}<p class="mt-3 text-sm text-stone-500">{% if ui_is_zh %}尚无发送记录。{% else %}No deliveries yet.{% endif %}</p>{% endfor %}
+        {% endtimezone %}
+        {% if jobs.has_previous %}<a href="?page={{ jobs.previous_page_number }}">{% trans "Previous" %}</a>{% endif %}
+        {% if jobs.has_next %}<a href="?page={{ jobs.next_page_number }}">{% trans "Next" %}</a>{% endif %}
+    </section>
+</div>
+{% endblock %}

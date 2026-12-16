@@ -304,6 +304,10 @@ class SocialAccount(models.Model):
     @property
     def can_reconnect(self) -> bool:
         """A historical account can still be viewed after its connector is retired."""
+        if self.platform == "discord":
+            from .discord import available
+
+            return available()
         return self.platform not in RETIRED_PLATFORMS
 
     @property
@@ -415,6 +419,7 @@ class SocialAccount(models.Model):
         "google_business": 1500,
         "mastodon": 500,
         "devto": 25000,
+        "discord": 2000,
     }
 
     @property
@@ -440,6 +445,7 @@ class SocialAccount(models.Model):
 
     # Platform-specific field configuration (which platforms need extra fields)
     PLATFORM_FIELD_CONFIG: dict[str, dict[str, Any]] = {
+        "discord": {"supports_first_comment": False},
         "youtube": {
             "needs_title": True,
             "title_max_length": 100,
@@ -580,6 +586,69 @@ class SocialAccount(models.Model):
         return icons.get(self.platform, self.platform[:2])
 
 
+class DiscordFlow(models.Model):
+    state_hash = models.CharField(max_length=64, primary_key=True)
+    session_hash = models.CharField(max_length=64)
+    verifier = EncryptedTextField(editable=False, null=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    workspace = models.ForeignKey("workspaces.Workspace", on_delete=models.CASCADE)
+    organization_id = models.UUIDField()
+    client_id = models.CharField(max_length=20)
+    callback = models.URLField()
+    reconnect_id = models.UUIDField(null=True)
+    generation = models.UUIDField(null=True)
+    expires_at = models.DateTimeField(db_index=True)
+    consumed = models.BooleanField(default=False)
+
+
+class DiscordGrant(models.Model):
+    account = models.OneToOneField(SocialAccount, primary_key=True, on_delete=models.CASCADE)
+    workspace_id = models.UUIDField()
+    organization_id = models.UUIDField()
+    client_id = models.CharField(max_length=20)
+    guild_id = models.CharField(max_length=20)
+    channel_id = models.CharField(max_length=20)
+    hook_id = models.CharField(max_length=20, unique=True)
+    hook_token = EncryptedTextField(editable=False)
+    generation = models.UUIDField(default=uuid.uuid4)
+    retry_at = models.DateTimeField(null=True)
+    connected_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+
+
+class DiscordCooldown(models.Model):
+    """The global bucket belongs to the application, not a channel's current grant."""
+
+    client_id = models.CharField(max_length=20, primary_key=True)
+    retry_at = models.DateTimeField()
+
+
+class DiscordDelivery(models.Model):
+    """Immutable per-form outbox, not a mutable multi-network draft."""
+
+    id = models.UUIDField(primary_key=True, editable=False)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    workspace = models.ForeignKey("workspaces.Workspace", on_delete=models.CASCADE)
+    organization_id = models.UUIDField()
+    account = models.ForeignKey(SocialAccount, on_delete=models.CASCADE, related_name="discord_deliveries")
+    generation = models.UUIDField()
+    guild_id = models.CharField(max_length=20)
+    channel_id = models.CharField(max_length=20)
+    caption = models.TextField(max_length=2000)
+    attachment = models.BinaryField(default=bytes, editable=False)
+    size = models.PositiveIntegerField(default=0)
+    filename = models.CharField(max_length=160, blank=True)
+    mime = models.CharField(max_length=60, blank=True)
+    due_at = models.DateTimeField(db_index=True)
+    retry_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    claimed_at = models.DateTimeField(null=True)
+    completed_at = models.DateTimeField(null=True)
+    status = models.CharField(max_length=24, default="scheduled", db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    message_id = models.CharField(max_length=20, blank=True)
+    read_back = models.BooleanField(default=False)
+
+
 class MastodonAppRegistration(models.Model):
     """Stores per-instance OAuth app registrations for Mastodon federation."""
 
@@ -630,7 +699,12 @@ class PlatformVisibility(models.Model):
         visible, matching ``is_visible``.
         """
         hidden = set(cls.objects.filter(is_visible=False).values_list("platform", flat=True))
-        return [(value, label) for value, label in PlatformCredential.connection_choices() if value not in hidden]
+        from .discord import enabled
+
+        choices = PlatformCredential.connection_choices()
+        if enabled():
+            choices.append(("discord", "Discord"))
+        return [(value, label) for value, label in choices if value not in hidden]
 
 
 class AnalyticsPlatformConfig(models.Model):

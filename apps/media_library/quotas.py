@@ -137,6 +137,15 @@ def used_storage_bytes(organization) -> int:
     org). Don't denormalize until profiling proves it's needed.
     """
     total = MediaAsset.objects.filter(organization=organization).aggregate(total=Sum("file_size"))["total"]
+    from django.conf import settings
+
+    if getattr(settings, "STUDIO_DISCORD_ENABLED", False):
+        from apps.social_accounts.models import DiscordDelivery
+
+        pending = DiscordDelivery.objects.filter(organization_id=organization.pk, size__gt=0).aggregate(
+            total=Sum("size")
+        )["total"]
+        return int(total or 0) + int(pending or 0)
     return int(total or 0)
 
 

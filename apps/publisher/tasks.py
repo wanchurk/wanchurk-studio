@@ -29,6 +29,16 @@ def run_publish_cycle():
     if published:
         logger.info("Publish cycle completed - %d post(s) published", published)
 
+    from django.conf import settings
+
+    if settings.STUDIO_DISCORD_ENABLED:
+        from apps.social_accounts.discord_delivery import run_due
+
+        try:
+            run_due()
+        except Exception:
+            logger.error("Discord channel processing interrupted. Check channel delivery status.")
+
 
 @background(schedule=0)
 def confirm_pending_publishes():

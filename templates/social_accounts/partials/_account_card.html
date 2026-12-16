@@ -24,6 +24,9 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
                     {% if account.platform == "youtube" %}<a href="https://www.youtube.com/channel/{{ account.account_platform_id|urlencode }}" target="_blank" rel="noopener noreferrer" class="text-xs font-medium text-stone-500 underline underline-offset-2">YouTube</a>{% else %}{% include "social_accounts/partials/_platform_icon.html" with platform=account.platform size="4" %}{% endif %}
                 </span>
             </div>
+            {% if account.platform == "discord" and account.connection_status == "connected" %}
+            <p class="text-xs text-stone-600 mt-1">{% if ui_is_zh %}重新连接同一频道将取消待发消息。{% else %}Reconnect to the same channel only. Pending deliveries will be cancelled.{% endif %}</p>
+            {% endif %}
             {% if account.account_handle %}
             <p class="text-xs text-stone-500 truncate"><span translate="no">@{{ account.account_handle|strip_leading_at }}</span></p>
             {% endif %}
@@ -31,15 +34,18 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
                 {% if account.can_reconnect %}
                 {% include "social_accounts/partials/_status_badge.html" with status=account.connection_status error=account.last_error %}
                 {% endif %}
+                {% if account.platform == "discord" and sidebar_can_create_posts %}<a data-discord-compose href="{% url 'social_accounts:discord_publish' workspace_id account.id %}" class="text-sm font-semibold text-orange-700 underline">{% if ui_is_zh %}频道发布与记录{% else %}Channel composer and history{% endif %}</a>{% endif %}
                 <a href="{% url 'social_accounts:detail' workspace_id=workspace_id account_id=account.id %}" class="text-xs font-medium text-stone-700 underline underline-offset-2">{% trans "View account profile" %}</a>
             </div>
         </div>
 
         <!-- Actions -->
         <div class="flex items-center gap-2" x-data="{ confirmDisconnect: false }">
-            {% if not account.can_reconnect %}
+            {% if account.platform == "discord" and not account.can_reconnect %}
+            <span class="text-xs text-stone-600">{% if ui_is_zh %}暂不可用{% else %}Unavailable{% endif %}</span>
+            {% elif not account.can_reconnect %}
             <span class="text-xs text-stone-600">{% if ui_is_zh %}已停止接入{% else %}Integration retired{% endif %}</span>
-            {% elif account.needs_reconnect %}
+            {% elif account.needs_reconnect or account.platform == "discord" %}
             <form method="post" action="{% url 'social_accounts:reconnect' workspace_id=workspace_id account_id=account.id %}">
                 {% csrf_token %}
                 <button type="submit" class="inline-flex items-center px-3 py-1.5 text-xs font-semibold text-orange-700 bg-orange-50 rounded-full hover:bg-orange-100 transition-colors">
@@ -48,6 +54,7 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
             </form>
             {% endif %}
 
+            {% if account.platform != "discord" or account.connection_status != "disconnected" %}
             <!-- Disconnect. A bare ✕ was the only way in and read as "dismiss this
                  card", so the control now says what it does in words. -->
             <button @click="confirmDisconnect = true" type="button"
@@ -70,7 +77,9 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
                 the whole person and would sever their other connected accounts.
                 {% endcomment %}
                 <p class="text-xs text-stone-500 mb-2">
-                    {% if account.revokes_platform_grant_on_disconnect %}
+                    {% if account.platform == "discord" %}
+                        {% if ui_is_zh %}断开后取消待发消息，保留发布记录。Discord 服务器中的 Webhook 不会被删除，可在服务器设置的「整合」中移除。{% else %}Disconnecting cancels pending messages and keeps delivery history. The webhook stays in Discord until removed in Server Settings → Integrations.{% endif %}
+                    {% elif account.revokes_platform_grant_on_disconnect %}
                         {% if ui_is_zh %}此操作会撤销 {{ brand_name }} 对该账号的访问授权。{% else %}This revokes {{ brand_name }}'s access to the account.{% endif %}
                     {% elif account.keeps_platform_grant_on_disconnect %}
                         {% if ui_is_zh %}仅从 {{ brand_name }} 移除该账号。若要彻底撤销授权，请到 Facebook › 设置 › 应用和网站中移除 {{ brand_name }}。{% else %}This removes the account from {{ brand_name }} only. To revoke our access entirely, remove {{ brand_name }} in Facebook &rsaquo; Settings &rsaquo; Apps and Websites.{% endif %}
@@ -79,7 +88,9 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
                     {% endif %}
                 </p>
                 <p class="text-xs text-stone-500 mb-3">
-                    {% if account.platform == "youtube" %}
+                    {% if account.platform == "discord" %}
+                        {% if ui_is_zh %}已经发出的消息不受影响。{% else %}Messages already sent are unaffected.{% endif %}
+                    {% elif account.platform == "youtube" %}
                         {% if ui_is_zh %}该账号的 YouTube 数据、分析与已复制的评论（含通知副本）会立即删除；你原始上传的视频与分享到其他频道的内容保留。{% else %}YouTube data, analytics and copied comments are deleted immediately, including notification copies. Your original uploads and posts shared with other channels stay.{% endif %}
                     {% else %}
                         {% if ui_is_zh %}它的分析数据、收件箱消息以及只针对它发布的帖子会从 {{ brand_name }} 删除；分享到其他渠道的帖子保留。{% else %}Its analytics, inbox messages and posts made only for it are deleted from {{ brand_name }}. Posts shared with other channels stay.{% endif %}
@@ -104,10 +115,11 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
                     </form>
                 </div>
             </div>
+            {% endif %}
         </div>
     </div>
 
-    {% if account.can_reconnect %}
+    {% if account.can_reconnect and account.platform != "discord" %}
     {% comment %}
     Meta drops permissions it has not approved, or that the user declined,
     without failing the grant — so the connection reports healthy and only

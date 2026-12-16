@@ -121,6 +121,8 @@ def create_post(
     from apps.composer.models import PlatformPost, Post, PostMedia
     from apps.media_library.models import MediaAsset
 
+    if social_account.platform == "discord":
+        raise ValueError("Use the Discord channel composer.")
     if status not in _INITIAL_STATUSES:
         raise ValueError(
             f"create_post can only initialise status in {sorted(_INITIAL_STATUSES)}; "
@@ -453,6 +455,8 @@ def publish_blocker(social_account, *, media_types, platform_extra: dict | None 
     media a platform can't do without (``media_blocker``), and a pin with no
     board, which our own Pinterest provider refuses.
     """
+    if social_account.platform == "discord":
+        return "Use the Discord channel composer."
     reason = media_blocker(social_account, media_types=media_types)
     if reason:
         return reason

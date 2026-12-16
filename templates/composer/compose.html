@@ -306,6 +306,13 @@
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
         </button>
         <h1 class="text-base font-semibold text-stone-900" style="letter-spacing: -0.01em;">{% if is_edit %}Edit{% else %}Create{% endif %}</h1>
+        {% if discord_channels %}
+        <details class="relative text-sm" id="discord-menu"><summary class="cursor-pointer font-semibold text-orange-700">{% if ui_is_zh %}单独发布到 Discord{% else %}Post separately to Discord{% endif %}</summary>
+            <div class="absolute bg-white rounded-xl shadow-xl border border-stone-200 p-4 space-y-3" style="z-index:60;min-width:22rem;max-height:18rem;overflow:auto">
+                {% for target in discord_channels %}<a class="block underline" translate="no" href="{% url 'social_accounts:discord_publish' workspace.id target.pk %}">{{ target.account_name }}</a>{% endfor %}
+            </div>
+        </details>
+        {% endif %}
         <!-- Preview toggle (mobile only) -->
         <button type="button" @click="showPreviewPanel = true"
                 class="lg:hidden ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 text-stone-600 text-xs font-semibold hover:border-stone-300 hover:bg-stone-50 transition-all duration-150 cursor-pointer">

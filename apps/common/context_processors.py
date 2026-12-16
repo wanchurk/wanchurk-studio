@@ -82,6 +82,9 @@ def sidebar_context(request):
         sidebar_channel_groups = _group_channels(channels, sidebar_active_channel_id)
 
         if can_manage_channels:
+            # The sidebar can submit a reconnect form even on another workspace page.
+            if any(ch.platform == "discord" and ch.needs_reconnect and ch.can_reconnect for ch in channels):
+                request.discord_form = True
             # Suggestions are per integration, even when displayed channels
             # use the same network under different authorization modes.
             connected_platforms = {

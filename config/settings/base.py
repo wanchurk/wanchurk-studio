@@ -21,6 +21,8 @@ SECRET_KEY = env("SECRET_KEY")
 DEBUG = env("DEBUG")
 ALLOWED_HOSTS = env("ALLOWED_HOSTS")
 APP_URL = env("APP_URL")
+STUDIO_DISCORD_ENABLED = env.bool("STUDIO_DISCORD_ENABLED", default=False)
+STUDIO_DISCORD_CLIENT_ID = env("STUDIO_DISCORD_CLIENT_ID", default="")
 
 # Application definition
 
@@ -89,6 +91,7 @@ LOCAL_APPS = [
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
 MIDDLEWARE = [
+    "apps.social_accounts.discord_privacy.DiscordPrivacy",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -105,6 +108,7 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "csp.middleware.CSPMiddleware",
+    "apps.social_accounts.discord_privacy.DiscordForms",
     "apps.api.usage.CountUncountedApiCallsMiddleware",
     # Render-time Chinese UI + white-label branding. Last so it sees the
     # finished HTML. See apps/ui_zh/middleware.py for why this is not i18n.

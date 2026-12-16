@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from .bluesky import BlueskyProvider
 from .devto import DevtoProvider
+from .discord import DiscordProvider
 from .facebook import FacebookProvider
 from .google_business import GoogleBusinessProvider
 from .instagram import InstagramProvider
@@ -39,6 +40,7 @@ PROVIDER_REGISTRY: dict[str, type[SocialProvider]] = {
     "google_business": GoogleBusinessProvider,
     "mastodon": MastodonProvider,
     "devto": DevtoProvider,
+    "discord": DiscordProvider,
     "whatsapp": WhatsAppProvider,
 }
 

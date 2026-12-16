@@ -619,6 +619,12 @@ def compose(request, workspace_id, post_id=None):
     account_filter = request.GET.get("account", "").strip()
     if account_filter and not _is_valid_uuid(account_filter):
         account_filter = ""
+    if (
+        account_filter
+        and not post_id
+        and SocialAccount.objects.filter(workspace=workspace, pk=account_filter, platform="discord").exists()
+    ):
+        return redirect("social_accounts:discord_publish", workspace_id=workspace.id, account_id=account_filter)
 
     # True when the Schedule Post panel is pre-filled from a draft's *proposed*
     # time rather than a committed schedule — the composer uses this to keep the
@@ -696,9 +702,25 @@ def compose(request, workspace_id, post_id=None):
     request.session.pop(session_key, None)
     pending_assets = MediaAsset.objects.none()
 
+    from apps.social_accounts.discord import available as discord_available
+
+    discord_channels = SocialAccount.objects.none()
+    if not post_id and not account_filter and discord_available():
+        discord_channels = (
+            SocialAccount.objects.for_workspace(workspace.id)
+            .filter(
+                platform="discord",
+                connection_status="connected",
+                discordgrant__workspace_id=workspace.id,
+                discordgrant__organization_id=workspace.organization_id,
+            )
+            .order_by("account_name")
+        )
+
     # Connected social accounts for this workspace
     social_accounts = (
         SocialAccount.objects.for_workspace(workspace.id)
+        .exclude(platform="discord")
         .filter(
             connection_status=SocialAccount.ConnectionStatus.CONNECTED,
         )
@@ -882,6 +904,7 @@ def compose(request, workspace_id, post_id=None):
         "post": post,
         "form": form,
         "social_accounts": social_accounts,
+        "discord_channels": discord_channels,
         "account_groups": groups_ctx["groups"],
         "can_manage_account_groups": groups_ctx["can_manage"],
         "account_groups_url": reverse("composer:account_groups", kwargs={"workspace_id": workspace.id}),
@@ -1047,6 +1070,13 @@ def save_post(request, workspace_id, post_id=None):
     """Save or update a post (draft, schedule, or publish action)."""
     workspace = _get_workspace(request, workspace_id)
     action = request.POST.get("action", "save_draft")
+    selected = _parse_selected_account_ids(request.POST.get("selected_accounts", ""))
+    if SocialAccount.objects.filter(workspace=workspace, platform="discord", id__in=selected).exists():
+        from apps.ui_zh.language import is_chinese
+
+        return HttpResponse(
+            "请使用 Discord 频道编辑器。" if is_chinese(request) else "Use the Discord channel composer.", status=400
+        )
 
     if post_id:
         post = get_object_or_404(Post, id=post_id, workspace=workspace)
@@ -3190,6 +3220,7 @@ def idea_create_post(request, workspace_id, idea_id):
 
     connected_accounts = list(
         SocialAccount.objects.for_workspace(workspace.id)
+        .exclude(platform="discord")
         .filter(connection_status=SocialAccount.ConnectionStatus.CONNECTED)
         .order_by("platform", "account_name", "id")
     )
@@ -3707,6 +3738,7 @@ def csv_preview(request, workspace_id):
     valid_platforms = {p[0].lower() for p in SocialAccount.Platform.choices}
     connected_accounts = set(
         SocialAccount.objects.for_workspace(workspace.id)
+        .exclude(platform="discord")
         .filter(connection_status=SocialAccount.ConnectionStatus.CONNECTED)
         .values_list("platform", flat=True)
     )
@@ -3859,6 +3891,8 @@ def csv_confirm_import(request, workspace_id):
                 if platforms_str:
                     for p in platforms_str.split(","):
                         p = p.strip().lower()
+                        if p == "discord":
+                            continue
                         accounts = SocialAccount.objects.filter(
                             workspace=workspace,
                             platform=p,
