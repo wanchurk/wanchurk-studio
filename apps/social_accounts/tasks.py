@@ -46,6 +46,9 @@ def _check_social_account_health(account_id: str):
         logger.warning("Health check: account %s not found, skipping", account_id)
         return
 
+    if account.platform == "x":
+        # Never spend API credits on periodic profile checks.
+        return
     if account.platform == "discord":
         from .discord import health
 

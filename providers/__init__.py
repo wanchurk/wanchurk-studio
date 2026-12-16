@@ -23,6 +23,7 @@ from .threads import ThreadsProvider
 from .tiktok import TikTokProvider
 from .types import PostType
 from .whatsapp import WhatsAppProvider
+from .x import XProvider
 from .youtube import YouTubeProvider
 
 if TYPE_CHECKING:
@@ -41,6 +42,7 @@ PROVIDER_REGISTRY: dict[str, type[SocialProvider]] = {
     "mastodon": MastodonProvider,
     "devto": DevtoProvider,
     "discord": DiscordProvider,
+    "x": XProvider,
     "whatsapp": WhatsAppProvider,
 }
 

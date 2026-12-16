@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% load i18n tz %}
+{% block title %}X · {{ workspace.name }}{% endblock %}
+{% block content %}
+<div class="max-w-4xl mx-auto space-y-6" hx-history="false" id="x-channel">
+    <div>
+        {% if sidebar_can_manage_channels %}<a class="text-sm text-stone-600 underline" href="{% url 'social_accounts:list' workspace_id %}">{% if ui_is_zh %}返回渠道{% else %}Back to channels{% endif %}</a>{% else %}<a class="text-sm text-stone-600 underline" href="{% url 'composer:compose' workspace_id %}">{% if ui_is_zh %}返回编辑器{% else %}Back to composer{% endif %}</a>{% endif %}
+        <h1 class="mt-4 text-xl font-semibold text-stone-900">{% if ui_is_zh %}发布到 X{% else %}Post to X{% endif %}</h1>
+        <p class="mt-2 text-sm text-stone-600"><bdi translate="no">@{{ account.account_handle }} · {{ remote_id }}</bdi></p>
+    </div>
+    {% if error %}<p role="alert" class="text-sm text-red-600">{{ error }}</p>{% endif %}
+    {% if not ready %}
+    <p role="status">{% if ui_is_zh %}账号暂不可用。请联系管理员检查连接。{% else %}Account unavailable. Ask a manager to check the connection.{% endif %}</p>
+    {% elif not permitted %}
+    <p role="status">{% if ui_is_zh %}需要直接发布权限。需要强制审批的工作区不支持单独在 X 发帖。{% else %}Direct publishing permission is required. X posts are unavailable in workspaces with mandatory approval.{% endif %}</p>
+    {% else %}
+    <form id="x-send" method="post" enctype="multipart/form-data" class="space-y-4 rounded-xl bg-white border border-stone-200 p-5" action="{% url 'social_accounts:x_publish' workspace_id account.id %}">
+        {% csrf_token %}<input type="hidden" name="ticket" value="{{ ticket }}">
+        <label class="block text-sm font-medium" for="xp-caption">{% if ui_is_zh %}帖子正文{% else %}Post text{% endif %}</label>
+        <textarea id="xp-caption" name="caption" maxlength="280" rows="5" class="w-full rounded-lg bg-white border border-stone-200 px-3 py-2 text-sm text-stone-900" translate="no">{{ caption }}</textarea>
+        <p class="text-xs text-stone-600">{% if ui_is_zh %}最多 280 个加权字符，中文通常占 2 个。这里只发布原创帖，链接按原文计数。{% else %}Up to 280 weighted characters. Original posts only. Links count at their typed length here.{% endif %}</p>
+        {% if upload %}<label for="xp-file" class="block text-sm font-medium">{% if ui_is_zh %}附件（选填）{% else %}Attachment (optional){% endif %}</label>
+        <input id="xp-file" class="block w-full text-sm" type="file" name="attachment" accept="image/jpeg,image/png,video/mp4">
+        <p class="text-xs text-stone-600">{% if ui_is_zh %}一张 JPG / PNG（≤5 MB）或一条 MP4 视频（≤10 MiB）。{% else %}One JPG / PNG (≤5 MB) or one MP4 (≤10 MiB).{% endif %}</p>{% endif %}
+        <label class="block text-sm"><input required type="checkbox" name="confirm" value="yes"> {% if ui_is_zh %}确认使用以上 X 账号发布。发帖和上传可能产生 API 费用。{% else %}Post from the X account shown above. Posting and uploads may incur API charges.{% endif %}</label>
+        <div class="border-t border-stone-200 pt-4">
+            <label class="block text-sm font-medium mb-2" for="xp-when">{% if ui_is_zh %}定时发送{% else %}Schedule delivery{% endif %} · <span translate="no">{{ workspace.effective_timezone }}</span></label>
+            <div class="flex flex-wrap items-center gap-3">
+                <input type="datetime-local" name="when" id="xp-when" class="rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900">
+                <button class="px-4 py-2 rounded-lg text-sm font-semibold bg-stone-100 text-stone-700 hover:bg-stone-200" name="action" value="schedule">{% if ui_is_zh %}设定时间{% else %}Schedule{% endif %}</button>
+                <button class="px-4 py-2 rounded-lg text-sm font-semibold text-orange-700 bg-orange-50 hover:bg-orange-100" name="action" value="now">{% if ui_is_zh %}立即发布{% else %}Post now{% endif %}</button>
+            </div>
+        </div>
+    </form>
+    {% endif %}
+    <section aria-labelledby="xp-history">
+        <h2 id="xp-history" class="text-base font-semibold text-stone-900">{% if ui_is_zh %}发布记录{% else %}Post history{% endif %}</h2>
+        <a href="{% url 'social_accounts:x_publish' workspace_id account.id %}?page={{ jobs.number }}" class="text-sm underline">{% if ui_is_zh %}刷新状态{% else %}Refresh status{% endif %}</a>
+        {% timezone workspace.effective_timezone %}
+        {% for job in jobs %}
+        <article class="mt-3 rounded-xl bg-white border border-stone-200 p-4 text-sm" data-delivery="{{ job.status }}">
+            <time class="text-xs text-stone-600" datetime="{{ job.due_at|date:'c' }}">{{ job.due_at|date:'Y-m-d H:i' }} · {{ workspace.effective_timezone }}</time>
+            <p class="mt-2 text-stone-900 wrap-break-word"><span translate="no">{{ job.caption|truncatechars:180 }}</span> <span translate="no">{{ job.filename }}</span></p>
+            <div class="mt-2 text-sm font-medium" role="status">
+            {% if job.status == 'scheduled' or job.status == 'processing' %}
+                {% if job.status == 'processing' %}{% if ui_is_zh %}X 正在处理媒体，尚未发帖。{% else %}X is processing media. Not posted yet.{% endif %}{% elif job.retry_at %}{% if ui_is_zh %}已限流，等待重试。{% else %}Rate limited. Waiting to retry.{% endif %}{% else %}{% if ui_is_zh %}等待发布{% else %}Queued{% endif %}{% endif %}
+                {% if job.retry_at %}<time>{{ job.retry_at|date:'Y-m-d H:i:s' }}</time>{% endif %}
+                <form method="post" action="{% url 'social_accounts:x_cancel' workspace_id account.id job.id %}">{% csrf_token %}<button type="submit" class="underline">{% if ui_is_zh %}取消发布{% else %}Cancel post{% endif %}</button></form>
+            {% elif job.status == 'sending' %}{% if ui_is_zh %}正在处理，请勿重复提交。{% else %}Processing. Do not submit again.{% endif %}
+            {% elif job.status == 'published' and job.post_id %}
+                <a href="https://x.com/i/status/{{ job.post_id }}" class="underline" rel="noopener noreferrer" target="_blank">{% if ui_is_zh %}已发布 · 在 X 查看{% else %}Published · View on X{% endif %}</a>
+                {% if show_metrics and job.synced_at %}
+                <p class="mt-3 text-xs text-stone-600">{% if ui_is_zh %}指标更新时间{% else %}Metrics updated{% endif %} {{ job.synced_at|date:'Y-m-d H:i:s' }}</p>
+                <dl class="flex flex-wrap gap-4 mt-2">
+                    <div><dt>{% if ui_is_zh %}展示{% else %}Impressions{% endif %}</dt><dd>{{ job.metrics.impression_count }}</dd></div>
+                    <div><dt>{% if ui_is_zh %}点赞{% else %}Likes{% endif %}</dt><dd>{{ job.metrics.like_count }}</dd></div>
+                    <div><dt>{% if ui_is_zh %}转帖{% else %}Reposts{% endif %}</dt><dd>{{ job.metrics.retweet_count }}</dd></div>
+                    <div><dt>{% if ui_is_zh %}回复{% else %}Replies{% endif %}</dt><dd>{{ job.metrics.reply_count }}</dd></div>
+                    <div><dt>{% if ui_is_zh %}引用{% else %}Quotes{% endif %}</dt><dd>{{ job.metrics.quote_count }}</dd></div>
+                </dl>{% endif %}
+                {% if show_metrics and job.sync_status and job.sync_status != 'synced' %}<p role="alert" class="mt-2 text-red-600">
+                {% if job.sync_status == 'credits' %}{% if ui_is_zh %}X API 额度不足。{% else %}Insufficient X API credits.{% endif %}
+                {% elif job.sync_status == 'forbidden' %}{% if ui_is_zh %}X 拒绝读取指标。{% else %}X denied the metrics request.{% endif %}
+                {% elif job.sync_status == 'revoked' %}{% if ui_is_zh %}授权失效，请重连。{% else %}Reconnect your X account.{% endif %}
+                {% elif job.sync_status == 'limited' %}{% if ui_is_zh %}X 限流，请稍后重试。{% else %}X rate limit reached. Try later.{% endif %}
+                {% else %}{% if ui_is_zh %}未能核实最新指标，原帖不会重发。{% else %}Could not verify current metrics. The post will not be resent.{% endif %}{% endif %}</p>{% endif %}
+                {% if can_sync %}<form method="post" class="mt-3 space-y-2" action="{% url 'social_accounts:x_sync' workspace_id account.id job.id %}">{% csrf_token %}
+                <label class="block text-xs"><input name="confirm" value="read" type="checkbox" required> {% if ui_is_zh %}确认读取一次。X 可能计费，每帖间隔 15 分钟，每账号间隔 1 分钟。{% else %}Read once. X may charge for this request. Wait 15 minutes per post and 1 minute per account.{% endif %}</label>
+                <button type="submit" class="underline text-sm">{% if ui_is_zh %}同步指标{% else %}Sync metrics{% endif %}</button></form>{% endif %}
+            {% elif job.status == 'cancelled' or job.status == 'reconnected' %}{% if ui_is_zh %}已取消，未发送。{% else %}Cancelled. Not sent.{% endif %}
+            {% elif job.status == 'blocked' %}{% if ui_is_zh %}权限或连接已变化，未发布。{% else %}Permissions or connection changed. Not posted.{% endif %}
+            {% elif job.status == 'media_failed' %}{% if ui_is_zh %}媒体上传失败或处理未完成，未发布。{% else %}Media upload failed or processing did not finish. Not posted.{% endif %}
+            {% elif job.status == 'rejected' %}{% if ui_is_zh %}请求被拒绝，请检查正文和附件。{% else %}Request rejected. Check text and attachment.{% endif %}
+            {% elif job.status == 'credits' %}{% if ui_is_zh %}X API 额度不足，请联系管理员。{% else %}Insufficient X API credits. Contact the administrator.{% endif %}
+            {% elif job.status == 'revoked' %}{% if ui_is_zh %}X 授权已失效，请重新连接。{% else %}X authorization expired. Reconnect the account.{% endif %}
+            {% elif job.status == 'forbidden' %}{% if ui_is_zh %}X 拒绝访问，请检查权限。{% else %}X denied access. Check permissions.{% endif %}
+            {% elif job.status == 'limited' %}{% if ui_is_zh %}持续限流，已停止重试。{% else %}Rate limit persists. Retries stopped.{% endif %}
+            {% else %}{% if ui_is_zh %}结果未知，请先在 X 核查。不会自动重发。{% else %}Delivery uncertain. Check X first. No automatic resend.{% endif %}{% endif %}
+
+            </div>
+        </article>
+        {% empty %}<p class="mt-3 text-sm text-stone-500">{% if ui_is_zh %}暂无发布记录。{% else %}No posts yet.{% endif %}</p>{% endfor %}
+        {% endtimezone %}
+        {% if jobs.has_previous %}<a href="?page={{ jobs.previous_page_number }}">{% trans "Previous" %}</a>{% endif %}
+        {% if jobs.has_next %}<a href="?page={{ jobs.next_page_number }}">{% trans "Next" %}</a>{% endif %}
+    </section>
+</div>
+{% endblock %}

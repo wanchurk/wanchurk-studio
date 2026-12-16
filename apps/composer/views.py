@@ -622,6 +622,12 @@ def compose(request, workspace_id, post_id=None):
     if (
         account_filter
         and not post_id
+        and SocialAccount.objects.filter(workspace=workspace, pk=account_filter, platform="x").exists()
+    ):
+        return redirect("social_accounts:x_publish", workspace_id=workspace.id, account_id=account_filter)
+    if (
+        account_filter
+        and not post_id
         and SocialAccount.objects.filter(workspace=workspace, pk=account_filter, platform="discord").exists()
     ):
         return redirect("social_accounts:discord_publish", workspace_id=workspace.id, account_id=account_filter)
@@ -703,7 +709,17 @@ def compose(request, workspace_id, post_id=None):
     pending_assets = MediaAsset.objects.none()
 
     from apps.social_accounts.discord import available as discord_available
+    from apps.social_accounts.x_channel import available as x_available
 
+    x_channels = SocialAccount.objects.none()
+    if not post_id and not account_filter and x_available(workspace.organization_id):
+        x_channels = SocialAccount.objects.filter(
+            workspace=workspace,
+            platform="x",
+            connection_status="connected",
+            xgrant__workspace_id=workspace.pk,
+            xgrant__organization_id=workspace.organization_id,
+        ).order_by("account_name")
     discord_channels = SocialAccount.objects.none()
     if not post_id and not account_filter and discord_available():
         discord_channels = (
@@ -720,7 +736,7 @@ def compose(request, workspace_id, post_id=None):
     # Connected social accounts for this workspace
     social_accounts = (
         SocialAccount.objects.for_workspace(workspace.id)
-        .exclude(platform="discord")
+        .exclude(platform__in=("discord", "x"))
         .filter(
             connection_status=SocialAccount.ConnectionStatus.CONNECTED,
         )
@@ -905,6 +921,7 @@ def compose(request, workspace_id, post_id=None):
         "form": form,
         "social_accounts": social_accounts,
         "discord_channels": discord_channels,
+        "x_channels": x_channels,
         "account_groups": groups_ctx["groups"],
         "can_manage_account_groups": groups_ctx["can_manage"],
         "account_groups_url": reverse("composer:account_groups", kwargs={"workspace_id": workspace.id}),
@@ -1071,6 +1088,12 @@ def save_post(request, workspace_id, post_id=None):
     workspace = _get_workspace(request, workspace_id)
     action = request.POST.get("action", "save_draft")
     selected = _parse_selected_account_ids(request.POST.get("selected_accounts", ""))
+    if SocialAccount.objects.filter(workspace=workspace, platform="x", id__in=selected).exists():
+        from apps.ui_zh.language import is_chinese
+
+        return HttpResponse(
+            "请使用 X 专用编辑器。" if is_chinese(request) else "Use the dedicated X composer.", status=400
+        )
     if SocialAccount.objects.filter(workspace=workspace, platform="discord", id__in=selected).exists():
         from apps.ui_zh.language import is_chinese
 
@@ -3220,7 +3243,7 @@ def idea_create_post(request, workspace_id, idea_id):
 
     connected_accounts = list(
         SocialAccount.objects.for_workspace(workspace.id)
-        .exclude(platform="discord")
+        .exclude(platform__in=("discord", "x"))
         .filter(connection_status=SocialAccount.ConnectionStatus.CONNECTED)
         .order_by("platform", "account_name", "id")
     )
@@ -3738,7 +3761,7 @@ def csv_preview(request, workspace_id):
     valid_platforms = {p[0].lower() for p in SocialAccount.Platform.choices}
     connected_accounts = set(
         SocialAccount.objects.for_workspace(workspace.id)
-        .exclude(platform="discord")
+        .exclude(platform__in=("discord", "x"))
         .filter(connection_status=SocialAccount.ConnectionStatus.CONNECTED)
         .values_list("platform", flat=True)
     )
@@ -3891,7 +3914,7 @@ def csv_confirm_import(request, workspace_id):
                 if platforms_str:
                     for p in platforms_str.split(","):
                         p = p.strip().lower()
-                        if p == "discord":
+                        if p in ("discord", "x"):
                             continue
                         accounts = SocialAccount.objects.filter(
                             workspace=workspace,

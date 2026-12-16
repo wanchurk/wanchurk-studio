@@ -27,13 +27,16 @@
         </div>
     </section>
 
-    {% if account.platform == "discord" %}
+    {% if account.platform == "x" %}
+    <div class="mt-4 flex flex-wrap gap-4">{% if account.platform == "x" and account.can_reconnect and sidebar_can_create_posts %}<a data-x-compose href="{% url 'social_accounts:x_publish' workspace_id account.id %}" class="text-sm font-semibold text-orange-700 underline">{% if ui_is_zh %}X 发布与记录{% else %}X composer and history{% endif %}</a>{% endif %}
+    {% if account.can_reconnect %}<form method="post" action="{% url 'social_accounts:reconnect' workspace_id account.id %}">{% csrf_token %}<button type="submit" class="text-sm underline">{% if ui_is_zh %}重新连接原 X 账号（取消待发帖）{% else %}Reconnect this X account (cancel pending posts){% endif %}</button></form>{% endif %}</div>
+    {% elif account.platform == "discord" %}
     <div class="mt-4 flex flex-wrap items-center gap-4">{% if account.platform == "discord" and sidebar_can_create_posts %}<a data-discord-compose href="{% url 'social_accounts:discord_publish' workspace_id account.id %}" class="text-sm font-semibold text-orange-700 underline">{% if ui_is_zh %}频道发布与记录{% else %}Channel composer and history{% endif %}</a>{% endif %}
         {% if account.can_reconnect %}<form method="post" action="{% url 'social_accounts:reconnect' workspace_id account.id %}">{% csrf_token %}<button type="submit" class="text-sm font-semibold underline">{% if ui_is_zh %}重新连接同一频道{% else %}Reconnect the same channel{% endif %}</button></form>{% endif %}
     </div>
     {% if ui_is_zh %}<p class="text-xs text-stone-600 mt-2">重新连接将取消旧连接的待发消息。</p>{% else %}<p class="text-xs text-stone-600 mt-2">Reconnecting cancels pending deliveries for the previous connection.</p>{% endif %}
     {% endif %}
-    {% if account.platform != "discord" or account.connection_status != "disconnected" %}
+    {% if account.platform != "discord" and account.platform != "x" or account.connection_status != "disconnected" %}
     {% comment %}The card list is not the only place an account is looked at, and
     the detail page had no way out at all — so an account that needed to go sent
     people hunting through settings. Same endpoint, same confirmation wording.{% endcomment %}
@@ -44,7 +47,9 @@
                 <p class="text-xs text-stone-500 mt-1 max-w-xl">
                     {% comment %}Interpolated sentences cannot go through the render-time dictionary
                     (it matches whole text nodes), so they branch on ui_is_zh.{% endcomment %}
-                    {% if account.platform == "discord" %}
+                    {% if account.platform == "x" %}
+                        {% if ui_is_zh %}断开将清除本站保存的 X 授权并取消待发帖，保留发布记录。若需撤销应用授权，请前往 X 设置。{% else %}Disconnecting clears the local X credentials and cancels pending posts. History is kept. Revoke app access separately in X settings.{% endif %}
+                    {% elif account.platform == "discord" %}
                         {% if ui_is_zh %}断开后取消待发消息，保留发布记录。Discord 服务器中的 Webhook 不会被删除，可在服务器设置的「整合」中移除。{% else %}Disconnecting cancels pending messages and keeps delivery history. The webhook stays in Discord until removed in Server Settings → Integrations.{% endif %}
                     {% elif account.revokes_platform_grant_on_disconnect %}
                         {% if ui_is_zh %}此操作会撤销 {{ brand_name }} 对该账号的访问授权。{% else %}This revokes {{ brand_name }}'s access to the account.{% endif %}
@@ -76,7 +81,7 @@
     </section>
 
     {% endif %}
-    {% if account.platform != "discord" %}
+    {% if account.platform != "discord" and account.platform != "x" %}
     <section class="mt-7" aria-labelledby="profile-totals">
         <h2 id="profile-totals" class="text-base font-semibold text-stone-900">{% trans "Profile totals" %}</h2>
         {% if metrics_notice %}

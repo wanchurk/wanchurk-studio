@@ -31,6 +31,7 @@ class TestProviderRegistry:
             "devto",
             "whatsapp",
             "discord",
+            "x",
         }
         assert set(PROVIDER_REGISTRY.keys()) == expected
 

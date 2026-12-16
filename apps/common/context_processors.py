@@ -85,13 +85,19 @@ def sidebar_context(request):
             # The sidebar can submit a reconnect form even on another workspace page.
             if any(ch.platform == "discord" and ch.needs_reconnect and ch.can_reconnect for ch in channels):
                 request.discord_form = True
+            if any(ch.platform == "x" and ch.needs_reconnect and ch.can_reconnect for ch in channels):
+                request.x_form = True
             # Suggestions are per integration, even when displayed channels
             # use the same network under different authorization modes.
             connected_platforms = {
                 ch.platform for ch in channels if ch.connection_status == SocialAccount.ConnectionStatus.CONNECTED
             }
             sidebar_connectable_platforms = sorted(
-                ((p, label) for p, label in PlatformVisibility.visible_choices() if p not in connected_platforms),
+                (
+                    (p, label)
+                    for p, label in PlatformVisibility.visible_choices(workspace.organization_id)
+                    if p not in connected_platforms
+                ),
                 key=_connect_suggestion_rank,
             )
 

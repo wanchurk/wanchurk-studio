@@ -139,6 +139,13 @@ def used_storage_bytes(organization) -> int:
     total = MediaAsset.objects.filter(organization=organization).aggregate(total=Sum("file_size"))["total"]
     from django.conf import settings
 
+    if getattr(settings, "STUDIO_X_ENABLED", False):
+        from apps.social_accounts.models import XDelivery
+
+        pending_x = XDelivery.objects.filter(organization_id=organization.pk, size__gt=0).aggregate(total=Sum("size"))[
+            "total"
+        ]
+        total = int(total or 0) + int(pending_x or 0)
     if getattr(settings, "STUDIO_DISCORD_ENABLED", False):
         from apps.social_accounts.models import DiscordDelivery
 

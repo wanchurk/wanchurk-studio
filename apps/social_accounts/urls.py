@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import discord, discord_delivery, views
+from . import discord, discord_delivery, views, x_channel, x_delivery
 
 app_name = "social_accounts"
 
@@ -11,6 +11,10 @@ urlpatterns = [
         discord_delivery.cancel,
         name="discord_cancel",
     ),
+    path("<uuid:workspace_id>/<uuid:account_id>/x/", x_delivery.publish, name="x_publish"),
+    path("<uuid:workspace_id>/<uuid:account_id>/x/<uuid:delivery_id>/cancel/", x_delivery.cancel, name="x_cancel"),
+    path("<uuid:workspace_id>/<uuid:account_id>/x/<uuid:delivery_id>/metrics/", x_delivery.sync, name="x_sync"),
+    path("callback/x/", x_channel.callback, name="x_callback"),
     path("callback/discord/", discord.callback, name="discord_callback"),
     # Workspace-scoped views
     path(

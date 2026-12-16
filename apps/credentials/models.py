@@ -60,12 +60,15 @@ class PlatformCredential(models.Model):
         MASTODON = "mastodon", "Mastodon"
         WHATSAPP = "whatsapp", "WhatsApp"
         DEVTO = "devto", "DEV.to"
+        X = "x", "X (Twitter)"
         DISCORD = "discord", "Discord"
 
     @classmethod
     def connection_choices(cls) -> list[tuple[str, str]]:
         return [
-            choice for choice in cls.Platform.choices if choice[0] not in RETIRED_PLATFORMS and choice[0] != "discord"
+            choice
+            for choice in cls.Platform.choices
+            if choice[0] not in RETIRED_PLATFORMS and choice[0] not in ("discord", "x")
         ]
 
     class TestResult(models.TextChoices):
@@ -140,7 +143,7 @@ def resolve_platform_credentials(platform, org_id):
     """
     from django.conf import settings
 
-    if platform == "discord" or platform in RETIRED_PLATFORMS:
+    if platform in ("x", "discord") or platform in RETIRED_PLATFORMS:
         return {}
     env_creds = getattr(settings, "PLATFORM_CREDENTIALS_FROM_ENV", {}).get(platform, {})
     # .env wins only when it fully satisfies the platform's required keys, so a

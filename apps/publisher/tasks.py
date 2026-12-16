@@ -31,6 +31,14 @@ def run_publish_cycle():
 
     from django.conf import settings
 
+    if settings.STUDIO_X_ENABLED:
+        from apps.social_accounts.x_delivery import run_due as run_x
+
+        try:
+            run_x()
+        except Exception:
+            logger.error("X processing interrupted. Check local delivery status.")
+
     if settings.STUDIO_DISCORD_ENABLED:
         from apps.social_accounts.discord_delivery import run_due
 

@@ -46,12 +46,12 @@ OAUTH_STATE_MAX_AGE = 600  # 10 minutes
 OAUTH_SESSION_KEY = "social_oauth"
 
 
-def _get_visible_platform_choices():
+def _get_visible_platform_choices(organization_id=None):
     """Return PlatformCredential.Platform.choices filtered to visible platforms.
 
     Platforms without a PlatformVisibility row default to visible.
     """
-    return PlatformVisibility.visible_choices()
+    return PlatformVisibility.visible_choices(organization_id)
 
 
 def _get_configured_platforms(org_id):
@@ -82,7 +82,11 @@ def _get_configured_platforms(org_id):
             configured.add(platform)
 
     from .discord import enabled
+    from .x_channel import available as x_available
 
+    configured.discard("x")
+    if x_available(org_id):
+        configured.add("x")
     configured.discard("discord")
     if enabled():
         configured.add("discord")
@@ -204,7 +208,12 @@ def _expired_groups(accounts, source):
 def account_list(request, workspace_id):
     """List workspace accounts, or just the authorizations that need attention."""
     from .discord import available
+    from .x_channel import available as x_available
 
+    request.x_form = (
+        x_available(request.workspace.organization_id)
+        and SocialAccount.objects.filter(workspace_id=workspace_id, platform="x").exists()
+    )
     request.discord_form = (
         available() and SocialAccount.objects.filter(workspace_id=workspace_id, platform="discord").exists()
     )
@@ -285,6 +294,7 @@ def account_detail(request, workspace_id, account_id):
     from .profile import metrics_notice, profile_metrics, published_page
 
     account = get_object_or_404(SocialAccount.objects.for_workspace(workspace_id), id=account_id)
+    request.x_form = account.platform == "x" and account.can_reconnect
     request.discord_form = account.platform == "discord" and account.can_reconnect
     notice = metrics_notice(account, membership_permissions(request))
     return render(
@@ -311,7 +321,8 @@ def account_detail(request, workspace_id, account_id):
 def connect_platform(request, workspace_id):
     """GET: show platform grid. POST: initiate OAuth flow."""
     configured_platforms = _get_configured_platforms(request.org.id)
-    visible_platform_choices = _get_visible_platform_choices()
+    visible_platform_choices = _get_visible_platform_choices(request.workspace.organization_id)
+    request.x_form = "x" in dict(visible_platform_choices)
     request.discord_form = "discord" in dict(visible_platform_choices)
     unified_available = bool(instagram_unified.config_id()) and "instagram" in dict(visible_platform_choices)
     if unified_available and "instagram_login" not in configured_platforms:
@@ -347,6 +358,10 @@ def connect_platform(request, workspace_id):
         return redirect("social_accounts:connect", workspace_id=workspace_id)
 
     # Special auth flows
+    if platform == "x":
+        from .x_channel import begin as start_x
+
+        return start_x(request, workspace_id)
     if platform == "discord":
         from .discord import begin
 
@@ -623,7 +638,7 @@ def select_account(request):
         messages.error(request, gettext("No accounts to select. Please start over."))
         return redirect("dashboard")
 
-    if page_data["platform"] == "discord" or page_data["platform"] in RETIRED_PLATFORMS:
+    if page_data["platform"] in ("x", "discord") or page_data["platform"] in RETIRED_PLATFORMS:
         raise Http404
     workspace_id = page_data["workspace_id"]
     _require_channel_manager(request.user, workspace_id)
@@ -1011,6 +1026,10 @@ def reconnect(request, workspace_id, account_id):
         raise Http404
     platform = account.platform
 
+    if platform == "x":
+        from .x_channel import begin as start_x
+
+        return start_x(request, workspace_id, account)
     if platform == "discord":
         from .discord import begin
 
@@ -1070,7 +1089,7 @@ def retry_webhooks(request, workspace_id, account_id):
     platform on a request thread.
     """
     account = get_object_or_404(SocialAccount.objects.for_workspace(workspace_id), id=account_id)
-    if account.platform == "discord" or not account.can_reconnect:
+    if account.platform in ("x", "discord") or not account.can_reconnect:
         raise Http404
 
     # A dead connection cannot carry a subscription: the call would spend a
@@ -1123,6 +1142,10 @@ def _render_account_card(request, account, workspace_id):
 def disconnect(request, workspace_id, account_id):
     """Disconnect a social account."""
     account = get_object_or_404(SocialAccount.objects.for_workspace(workspace_id), id=account_id)
+    if account.platform == "x":
+        from .x_channel import disconnect_x
+
+        return disconnect_x(request, account)
     if account.platform == "discord":
         from .discord import disconnect_channel
 
@@ -1131,7 +1154,7 @@ def disconnect(request, workspace_id, account_id):
 
 
 def _disconnect_account(request, account, workspace_id):
-    if account.platform == "discord":
+    if account.platform in ("discord", "x"):
         account.connection_status = "disconnected"
         account.last_error = ""
         account.save(update_fields=["connection_status", "last_error", "updated_at"])
@@ -1376,7 +1399,7 @@ def _create_or_update_account(
     if created:
         from apps.calendar.services import create_default_queue_and_slots
 
-        if platform != "discord":
+        if platform not in ("discord", "x"):
             create_default_queue_and_slots(account)
 
     if platform == "youtube":
@@ -1385,7 +1408,7 @@ def _create_or_update_account(
         SocialAccount.objects.filter(pk=account.pk).update(youtube_data_generation=F("youtube_data_generation") + 1)
         account.refresh_from_db()
 
-    if platform != "discord":
+    if platform not in ("discord", "x"):
         subscribe_account_webhooks_task(str(account.id))
 
     return account

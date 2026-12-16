@@ -58,6 +58,7 @@
                     {% elif value == 'bluesky' %}bg-sky-50 text-sky-500
                     {% elif value == 'google_business' %}bg-blue-50 text-blue-500
                     {% elif value == 'mastodon' %}bg-indigo-50 text-indigo-600
+                    {% elif value == 'x' %}bg-stone-900 text-white
                     {% elif value == 'discord' %}bg-indigo-50 text-indigo-600
                     {% elif value == 'devto' %}bg-stone-100 text-stone-900
                     {% elif value == 'whatsapp' %}bg-emerald-50 text-emerald-600
@@ -79,6 +80,7 @@
                         {% elif value == 'bluesky' %}AT Protocol
                         {% elif value == 'google_business' %}Local posts
                         {% elif value == 'mastodon' %}Federated social
+                        {% elif value == 'x' %}{% if ui_is_zh %}组织试点 · 仅发帖与手动同步指标，可能产生 X API 费用{% else %}Pilot · Posts and manual metrics only. X API charges may apply.{% endif %}
                         {% elif value == 'discord' %}{% if ui_is_zh %}选择服务器和频道 · 仅发送消息{% else %}Choose a server and channel · Send only{% endif %}
                         {% elif value == 'devto' %}Articles &amp; posts
                         {% elif value == 'whatsapp' %}Business number &middot; Cloud API

@@ -304,6 +304,10 @@ class SocialAccount(models.Model):
     @property
     def can_reconnect(self) -> bool:
         """A historical account can still be viewed after its connector is retired."""
+        if self.platform == "x":
+            from .x_channel import available as x_available
+
+            return bool(self.workspace_id and x_available(self.workspace.organization_id))
         if self.platform == "discord":
             from .discord import available
 
@@ -419,6 +423,7 @@ class SocialAccount(models.Model):
         "google_business": 1500,
         "mastodon": 500,
         "devto": 25000,
+        "x": 280,
         "discord": 2000,
     }
 
@@ -445,6 +450,7 @@ class SocialAccount(models.Model):
 
     # Platform-specific field configuration (which platforms need extra fields)
     PLATFORM_FIELD_CONFIG: dict[str, dict[str, Any]] = {
+        "x": {"supports_first_comment": False},
         "discord": {"supports_first_comment": False},
         "youtube": {
             "needs_title": True,
@@ -649,6 +655,68 @@ class DiscordDelivery(models.Model):
     read_back = models.BooleanField(default=False)
 
 
+class XFlow(models.Model):
+    state_hash = models.CharField(max_length=64, primary_key=True)
+    session_hash = models.CharField(max_length=64)
+    verifier = EncryptedTextField(editable=False, null=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    workspace = models.ForeignKey("workspaces.Workspace", on_delete=models.CASCADE)
+    organization_id = models.UUIDField()
+    client_id = models.CharField(max_length=256)
+    callback = models.URLField()
+    reconnect_id = models.UUIDField(null=True)
+    generation = models.UUIDField(null=True)
+    expires_at = models.DateTimeField(db_index=True)
+    consumed = models.BooleanField(default=False)
+
+
+class XGrant(models.Model):
+    account = models.OneToOneField(SocialAccount, primary_key=True, on_delete=models.CASCADE)
+    workspace_id = models.UUIDField()
+    organization_id = models.UUIDField()
+    client_id = models.CharField(max_length=256)
+    remote_id = models.CharField(max_length=20)
+    access_token = EncryptedTextField(editable=False)
+    refresh_token = EncryptedTextField(editable=False)
+    expires_at = models.DateTimeField()
+    generation = models.UUIDField(default=uuid.uuid4)
+    connected_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    retry_at = models.DateTimeField(null=True)
+    metrics_after = models.DateTimeField(null=True)
+
+
+class XDelivery(models.Model):
+    """Immutable per-form outbox, not a mutable multi-network draft."""
+
+    id = models.UUIDField(primary_key=True, editable=False)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    workspace = models.ForeignKey("workspaces.Workspace", on_delete=models.CASCADE)
+    organization_id = models.UUIDField()
+    account = models.ForeignKey(SocialAccount, on_delete=models.CASCADE, related_name="x_deliveries")
+    generation = models.UUIDField()
+    remote_id = models.CharField(max_length=20)
+    caption = models.TextField(max_length=280)
+    attachment = models.BinaryField(default=bytes, editable=False)
+    size = models.PositiveIntegerField(default=0)
+    filename = models.CharField(max_length=160, blank=True)
+    mime = models.CharField(max_length=60, blank=True)
+    due_at = models.DateTimeField(db_index=True)
+    retry_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    claimed_at = models.DateTimeField(null=True)
+    completed_at = models.DateTimeField(null=True)
+    status = models.CharField(max_length=24, default="scheduled", db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    post_id = models.CharField(max_length=20, null=True, unique=True)
+    fingerprint = models.CharField(max_length=64, db_index=True)
+    media_id = models.CharField(max_length=20, blank=True)
+    media_checks = models.PositiveSmallIntegerField(default=0)
+    metrics = models.JSONField(default=dict)
+    synced_at = models.DateTimeField(null=True)
+    read_after = models.DateTimeField(null=True)
+    sync_status = models.CharField(max_length=24, blank=True)
+
+
 class MastodonAppRegistration(models.Model):
     """Stores per-instance OAuth app registrations for Mastodon federation."""
 
@@ -689,7 +757,7 @@ class PlatformVisibility(models.Model):
         return f"{self.get_platform_display()} ({'visible' if self.is_visible else 'hidden'})"
 
     @classmethod
-    def visible_choices(cls) -> list[tuple[str, str]]:
+    def visible_choices(cls, organization_id=None) -> list[tuple[str, str]]:
         """Active connection choices minus the platforms an admin has hidden.
 
         The single source for "what can be connected" — the connect page and
@@ -700,8 +768,11 @@ class PlatformVisibility(models.Model):
         """
         hidden = set(cls.objects.filter(is_visible=False).values_list("platform", flat=True))
         from .discord import enabled
+        from .x_channel import allowed
 
         choices = PlatformCredential.connection_choices()
+        if allowed(organization_id):
+            choices.append(("x", "X (Twitter)"))
         if enabled():
             choices.append(("discord", "Discord"))
         return [(value, label) for value, label in choices if value not in hidden]
