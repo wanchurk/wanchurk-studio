@@ -1,0 +1,9 @@
+<form method="post" action="{% url 'ui_zh:set_language' %}" data-auth-language class="mt-4 text-center text-sm">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <button type="submit" name="lang" value="{% if ui_is_zh %}en{% else %}zh{% endif %}"
+            lang="{% if ui_is_zh %}en{% else %}zh-Hans{% endif %}"
+            class="font-medium underline" style="color: var(--text-secondary); padding: 6px 12px;">
+        {% if ui_is_zh %}English{% else %}简体中文{% endif %}
+    </button>
+</form>

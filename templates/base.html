@@ -1,6 +1,6 @@
 {% load static i18n common_extras %}{% tag_selection_limit as tag_limit %}
 <!DOCTYPE html>
-<html lang="{{ LANGUAGE_CODE }}" style="{% block html_style %}{% endblock %}">
+<html lang="{% block html_lang %}{{ LANGUAGE_CODE }}{% endblock %}" style="{% block html_style %}{% endblock %}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">

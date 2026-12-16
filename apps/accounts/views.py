@@ -196,10 +196,16 @@ def _handle_account_deletion(request, user):
 
     if sole_owner_orgs:
         org_names = ", ".join(sole_owner_orgs)
+        from apps.ui_zh.language import is_chinese
+
         messages.error(
             request,
-            f"You are the sole owner of: {org_names}. "
-            "Transfer ownership or delete the organization before deleting your account.",
+            (
+                f"你是以下组织的唯一所有者：{org_names}。暂时无法注销账号，请联系站点管理员。"
+                if is_chinese(request)
+                else f"You are the sole owner of: {org_names}. "
+                "Before closing your account, contact your site administrator for help."
+            ),
         )
         return redirect("accounts:settings")
 

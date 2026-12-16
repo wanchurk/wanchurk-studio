@@ -16,8 +16,10 @@ from __future__ import annotations
 from django.conf import settings
 from django.http import HttpResponseRedirect
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.translation.trans_real import parse_accept_lang_header
 from django.views.decorators.http import require_POST
 
+ACCOUNT_PAGES = frozenset({"/accounts/login/", "/accounts/signup/", "/accounts/password/reset/"})
 LANGUAGE_COOKIE = "ui_lang"
 LANGUAGE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365
 
@@ -44,12 +46,17 @@ def normalize(code: str | None) -> str | None:
 def resolve(request) -> str:
     """The effective language code for this request.
 
-    Cookie first, then the site default from settings.UI_LANGUAGE. A visitor who
-    has never chosen gets the site default, so a fresh install looks Chinese.
+    Explicit preference wins. Only account entry pages consult the browser
+    before falling back to the site default; the workspace keeps its own policy.
     """
     chosen = normalize(request.COOKIES.get(LANGUAGE_COOKIE))
     if chosen:
         return chosen
+    if getattr(request, "path_info", None) in ACCOUNT_PAGES:
+        for tag, quality in parse_accept_lang_header(request.META.get("HTTP_ACCEPT_LANGUAGE", "")):
+            choice = normalize(tag)
+            if choice and quality > 0:
+                return choice
     return normalize(getattr(settings, "UI_LANGUAGE", "")) or "zh"
 
 

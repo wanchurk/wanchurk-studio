@@ -3,6 +3,7 @@
 
 {% block title %}{% if operations_login %}{% trans "Membership operations" %} · {% endif %}{% if ui_is_zh %}登录{% else %}Log in{% endif %} · {{ brand_name }}{% endblock %}
 
+{% block html_lang %}{% if ui_is_zh %}zh-Hans{% else %}en{% endif %}{% endblock %}
 {% block auth_content %}
 <style>
   .auth-card .btn-brand {
@@ -129,5 +130,6 @@
     </p>
     {% endif %}
     {% include "components/company_footer.html" %}
+    {% include "account/_language_choice.html" %}
 </div>
 {% endblock %}

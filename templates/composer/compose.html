@@ -386,8 +386,9 @@
                                 @click="accountQuery = ''">{% trans "Clear filter" %}</button>
                     </label>
                     {% endif %}
-                    <span class="text-xs text-stone-400">{% trans "No accounts connected" %}</span>                    {% for account in social_accounts %}
+                    {% for account in social_accounts %}
                     <button type="button" class="acct-pill" data-picker-item value="{{ account.id }}" {% if post_is_readonly %}disabled{% endif %}
+                           data-account-search="{{ account.account_name|default:account.account_handle }} {{ account.account_handle|default:'' }} {{ account.get_platform_display }}"
                            x-show="matchesAccountQuery('{{ account.account_name|default:account.account_handle|escapejs }} {{ account.account_handle|default:''|escapejs }} {{ account.get_platform_display|escapejs }}')"
                            :aria-pressed="selectedAccounts.includes('{{ account.id }}')"
                            :class="{ 'selected': selectedAccounts.includes('{{ account.id }}') }"
@@ -412,6 +413,12 @@
                     {% empty %}
                     <span class="text-xs text-stone-400">{% trans "No accounts connected" %}</span>
                     {% endfor %}
+                    {% if social_accounts|length > 3 and not post_is_readonly %}
+                    <span data-account-no-match role="status" x-cloak class="sel-hint"
+                          x-show="accountQuery.trim() && !Array.from($el.parentElement.querySelectorAll('[data-account-search]')).some(pill => matchesAccountQuery(pill.dataset.accountSearch))">
+                        {% if ui_is_zh %}没有匹配的账号，请更换关键词或清除筛选。{% else %}No matching accounts. Try another search or clear the filter.{% endif %}
+                    </span>
+                    {% endif %}
                     {% if social_accounts and not post_is_readonly %}
                     <div data-fb-publish-row class="sel-row" x-show="selectedAccounts.some(id => charLimits[id]?.platform === 'facebook')">
                         <span class="sel-label">{% trans "Facebook pages publish as" %}</span>

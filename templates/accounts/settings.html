@@ -172,6 +172,10 @@
                 <p class="text-sm" style="color: var(--text-secondary); max-width: 480px;">
                     {% blocktrans with product=brand_name %}When you delete your account, you lose access to {{ product }} account services, and we permanently delete your personal data.{% endblocktrans %}
                 </p>
+                <p data-ownership-help class="mt-2 text-sm" style="color: var(--text-secondary); max-width: 480px;">
+                    {% if ui_is_zh %}如果你是组织的唯一所有者，请先联系站点管理员。{% else %}If you are the only owner of an organization, contact your site administrator before closing your account.{% endif %}
+                    <a class="underline" href="{% url 'legal:privacy' %}">{% if ui_is_zh %}查看联系方式{% else %}Contact information{% endif %}</a>
+                </p>
             </div>
 
             <button type="button" @click="showDeleteModal = true"

@@ -25,6 +25,7 @@ import re
 from pathlib import Path
 
 from django.conf import settings
+from django.utils.cache import patch_vary_headers
 
 from apps.ui_zh import language
 
@@ -296,6 +297,8 @@ class UiZhMiddleware:
         # Directory scan hits this for every URL in the app, so fail open: if the
         # dictionary can't be loaded the page stays English, never broken.
         wanted = language.resolve(request)
+        if getattr(request, "path_info", None) in language.ACCOUNT_PAGES:
+            patch_vary_headers(response, ("Accept-Language", "Cookie"))
 
         if self._mtime is not None:
             try:

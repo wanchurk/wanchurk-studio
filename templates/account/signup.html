@@ -3,6 +3,7 @@
 
 {% block title %}{% if ui_is_zh %}注册{% else %}Sign up{% endif %} · {{ brand_name }}{% endblock %}
 
+{% block html_lang %}{% if ui_is_zh %}zh-Hans{% else %}en{% endif %}{% endblock %}
 {% block auth_content %}
 <style>
   .auth-card .btn-brand {
@@ -127,6 +128,7 @@
         {% trans "Already have an account?" %}
         <a href="{{ login_url }}" class="font-semibold hover:underline" style="color: var(--primary);">{% trans "Sign in" %}</a>
     </p>
+    {% include "account/_language_choice.html" %}
 </div>
 {% endblock %}
 
