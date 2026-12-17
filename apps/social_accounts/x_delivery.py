@@ -92,11 +92,11 @@ def matches(grant, account, ws):
 @transaction.atomic
 def enqueue(request, account):
     data = request.POST
-    if (
-        set(data) - {"ticket", "action", "confirm", "caption", "when", "csrfmiddlewaretoken"}
-        or data.get("confirm") != "yes"
-        or any(len(v) != 1 for _, v in data.lists())
-    ):
+    allowed = {"ticket", "action", "confirm", "caption", "when", "csrfmiddlewaretoken"}
+    # An unselected browser file input may arrive in POST as a single empty field.
+    if request.content_type == "multipart/form-data" and data.getlist("attachment") == [""] and not request.FILES:
+        allowed.add("attachment")
+    if set(data) - allowed or data.get("confirm") != "yes" or any(len(v) != 1 for _, v in data.lists()):
         raise ValueError
     permissions = ["create_posts", "publish_directly"]
     if request.FILES:

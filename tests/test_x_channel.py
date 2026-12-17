@@ -940,3 +940,52 @@ def test_two_database_sessions(client, bound, wire, operation):
     else:
         assert all(ok for _, ok in values) and wire.ops == ["refresh"]
         assert XGrant.objects.get().refresh_token == wire.rotated
+
+
+@pytest.mark.parametrize("action", ["now", "schedule"])
+def test_native_empty_file_input_is_text_only(client, bound, wire, action):
+    from django.test.client import BOUNDARY, MULTIPART_CONTENT, encode_multipart
+
+    path, data = form(client, bound)
+    data.update(action=action, when="2035-12-01T17:30" if action == "schedule" else "")
+    end = f"--{BOUNDARY}--\r\n".encode()
+    # A browser includes a file part with an empty filename when no file was chosen.
+    body = encode_multipart(BOUNDARY, data).removesuffix(end) + (
+        f"--{BOUNDARY}\r\n".encode()
+        + b'Content-Disposition: form-data; name="attachment"; filename=""\r\n'
+        + b"Content-Type: application/octet-stream\r\n\r\n\r\n"
+        + end
+    )
+    response = client.generic("POST", path, body, content_type=MULTIPART_CONTENT, secure=True)
+    assert response.status_code == 302 and response.url == path
+    job = XDelivery.objects.get()
+    assert job.account_id == bound.pk and job.status == "scheduled" and job.caption == data["caption"]
+    assert not job.attachment and not job.size and not job.mime and not wire.ops
+    assert (job.due_at > timezone.now()) == (action == "schedule")
+    assert client.generic("POST", path, body, content_type=MULTIPART_CONTENT, secure=True).status_code == 409
+    assert XDelivery.objects.count() == 1 and not wire.ops
+
+
+@pytest.mark.parametrize("case", ["name", "whitespace", "duplicate", "mixed", "empty", "unknown", "urlencoded"])
+def test_invalid_attachment_never_silently_becomes_text(client, bound, wire, case):
+    from urllib.parse import urlencode
+
+    path, data = form(client, bound)
+    data.update(attachment="")
+    if case == "name":
+        data["attachment"] = "image.png"
+    elif case == "whitespace":
+        data["attachment"] = " "
+    elif case == "duplicate":
+        data["attachment"] = ["", ""]
+    elif case == "mixed":
+        data["attachment"] = ["", picture()]
+    elif case == "empty":
+        data["caption"] = "  "
+    elif case == "unknown":
+        data["unexpected"] = ""
+    if case == "urlencoded":
+        response = client.post(path, urlencode(data), content_type="application/x-www-form-urlencoded", secure=True)
+    else:
+        response = client.post(path, data, secure=True)
+    assert response.status_code == 400 and not XDelivery.objects.exists() and not wire.ops
