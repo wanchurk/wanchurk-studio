@@ -9,6 +9,8 @@ can be re-branded without editing the templates.
 from django.conf import settings
 from django.shortcuts import render
 
+from apps.common.branding import resolve_brand_name
+
 #: Tabs across the top of every page, and the footer links.
 LEGAL_PAGES = (
     ("legal:terms", "Terms of Service"),
@@ -30,7 +32,7 @@ def _context(current_page: str) -> dict:
     return {
         "current_page": current_page,
         "legal_unconfigured": _unconfigured(),
-        "brand_name": settings.BRAND_NAME,
+        "brand_name": resolve_brand_name() if getattr(settings, "STUDIO_SELF_HOSTED", False) else settings.BRAND_NAME,
         "legal_entity": settings.LEGAL_ENTITY_NAME,
         "legal_contact_email": settings.LEGAL_CONTACT_EMAIL,
         "legal_entity_type": getattr(settings, "LEGAL_ENTITY_TYPE", ""),

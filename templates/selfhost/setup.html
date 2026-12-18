@@ -1,0 +1,89 @@
+{% load static %}
+<!doctype html>
+<html lang="{% if ui_is_zh %}zh-CN{% else %}en{% endif %}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% if ui_is_zh %}首次设置{% else %}First run{% endif %} · {{ brand_name }}</title>
+    <link rel="icon" href="{% static 'img/wanchurk-studio-logo.png' %}">
+    <link rel="stylesheet" href="{% static 'css/first-run.css' %}">
+</head>
+<body>
+<header>
+    <div class="wordmark"><img src="{% static 'img/wanchurk-studio-logo.png' %}" width="38" height="38" alt="">{{ brand_name }}</div>
+    <form method="post" action="{% url 'ui_zh:set_language' %}">{% csrf_token %}
+        <input type="hidden" name="next" value="{% url 'first_run' %}">
+        <button class="switch" name="lang" value="{% if ui_is_zh %}en{% else %}zh{% endif %}">{% if ui_is_zh %}English{% else %}简体中文{% endif %}</button>
+    </form>
+</header>
+<main>
+    <aside>
+        <p class="overline">{% if ui_is_zh %}首次设置{% else %}First run{% endif %}</p>
+        <ol>
+            <li {% if not paired %}aria-current="step"{% endif %}><span>01</span>{% if ui_is_zh %}安装验证{% else %}Installation{% endif %}</li>
+            <li {% if paired %}aria-current="step"{% endif %}><span>02</span>{% if ui_is_zh %}站点与管理员{% else %}Site and administrator{% endif %}</li>
+        </ol>
+        <p class="host">{% if ui_is_zh %}当前站点{% else %}Your instance{% endif %}<br><bdi>{{ origin }}</bdi></p>
+    </aside>
+    <section>
+        {% if paired %}
+        <h1>{% if ui_is_zh %}创建管理员{% else %}Create administrator{% endif %}</h1>
+        <p>{% if ui_is_zh %}为你的站点创建第一个账号。完成后请用这个邮箱登录。{% else %}Set up the first account on your site. Use this email to sign in afterwards.{% endif %}</p>
+        {% else %}
+        <h1>{% if ui_is_zh %}验证本次安装{% else %}Verify this installation{% endif %}</h1>
+        <p>{% if ui_is_zh %}请输入安装终端显示的一次性设置码。设置码在签发后 20 分钟内有效，请勿分享。{% else %}Enter the one-time setup code shown in your terminal. It expires 20 minutes after issue. Keep it private.{% endif %}</p>
+        {% endif %}
+        {% if problem %}
+        <div role="alert">
+            {% if problem == 'code' %}{% if ui_is_zh %}设置码不正确，请核对终端中最新的设置码。{% else %}Use the most recent code from your installation terminal.{% endif %}
+            {% elif problem == 'email' %}{% if ui_is_zh %}请填写有效的邮箱地址。{% else %}Enter a valid email address.{% endif %}
+            {% elif problem == 'site_name' %}{% if ui_is_zh %}站点名称可用中英文、数字、空格、点、下划线或连字符。{% else %}Use letters, numbers, spaces, periods, underscores or hyphens in the site name.{% endif %}
+            {% elif problem == 'platform' or problem == 'client_secret' or problem == 'client_id' %}{% if ui_is_zh %}请选择未预设凭据的平台并填齐两项，或清空平台信息稍后再配。{% else %}Choose a platform without existing credentials and fill both fields, or leave all three blank.{% endif %}
+            {% else %}{% if ui_is_zh %}两次输入的密码必须相同，长度为 12 至 128 个字符。{% else %}Use the same password in both fields, 12 to 128 characters long.{% endif %}{% endif %}
+        </div>
+        {% endif %}
+        <form method="post" action="{% url 'first_run' %}" class="fields">
+            {% csrf_token %}
+            {% if not paired %}
+            <label>{% if ui_is_zh %}一次性设置码{% else %}Setup code{% endif %}
+                <input type="password" name="code" autocomplete="one-time-code" spellcheck="false" required maxlength="32" autofocus>
+            </label>
+            <button class="primary" type="submit">{% if ui_is_zh %}验证并继续{% else %}Verify and continue{% endif %}</button>
+            <details><summary>{% if ui_is_zh %}设置码丢失或过期？{% else %}Lost or expired code?{% endif %}</summary>
+                <p>{% if ui_is_zh %}打开所安装版本的 <code>selfhost/README.zh-CN.md</code>，按「失败恢复，不重装」在安装机上验证站点地址并重新获取设置码。{% else %}Open <code>selfhost/README.md</code> for your installed version. Follow “Recovery, not reinstallation” on the installation host to verify this address and get a new code.{% endif %}</p>
+                <p>{% if ui_is_zh %}新码签发后，旧码和未完成的验证会失效。请重新打开此页。{% else %}A new code invalidates earlier codes and unfinished setup sessions. Reopen this page afterward.{% endif %}</p>
+            </details>
+            {% else %}
+            <label>{% if ui_is_zh %}站点名称{% else %}Site name{% endif %}
+                <input name="site_name" maxlength="50" autocomplete="organization" value="{{ brand_name }}" required>
+            </label>
+            <label>{% if ui_is_zh %}管理员邮箱{% else %}Administrator email{% endif %}
+                <input type="email" name="email" autocomplete="username" maxlength="254" required>
+            </label>
+            <div class="pair">
+                <label>{% if ui_is_zh %}密码{% else %}Password{% endif %}
+                    <input type="password" name="password" minlength="12" maxlength="128" autocomplete="new-password" required aria-describedby="limit">
+                </label>
+                <label>{% if ui_is_zh %}确认密码{% else %}Confirm password{% endif %}
+                    <input type="password" name="confirm" minlength="12" maxlength="128" autocomplete="new-password" required>
+                </label>
+            </div>
+            <small id="limit">{% if ui_is_zh %}至少 12 个字符。公开注册默认关闭。{% else %}At least 12 characters. Public sign-up is off by default.{% endif %}</small>
+            <details{% if problem == 'platform' or problem == 'client_secret' or problem == 'client_id' %} open{% endif %}>
+                <summary>{% if ui_is_zh %}配置首个平台 API（可选）{% else %}Configure a platform API (optional){% endif %}</summary>
+                <p>{% if ui_is_zh %}仅为新组织加密保存你自己的开发者凭据，不会连接社媒账号或发帖。可稍后在管理后台配置其他平台。{% else %}Save your own developer credentials, encrypted for this organization. This does not connect an account or publish a post. You can add more platforms later in the admin.{% endif %}</p>
+                <label>{% if ui_is_zh %}平台{% else %}Platform{% endif %}
+                    <select name="platform"><option value="">{% if ui_is_zh %}稍后配置{% else %}Set up later{% endif %}</option>
+                        {% for key,label in apps %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+                    </select>
+                </label>
+                <label>Client ID / TikTok Client Key<input type="password" name="client_id" maxlength="512" autocomplete="off"></label>
+                <label>Client Secret<input type="password" name="client_secret" maxlength="2048" autocomplete="off"></label>
+            </details>
+            <button type="submit" class="primary">{% if ui_is_zh %}创建管理员并前往登录{% else %}Create administrator and go to sign-in{% endif %}</button>
+            {% endif %}
+        </form>
+    </section>
+</main>
+</body>
+</html>

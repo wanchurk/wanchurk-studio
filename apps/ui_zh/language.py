@@ -19,7 +19,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation.trans_real import parse_accept_lang_header
 from django.views.decorators.http import require_POST
 
-ACCOUNT_PAGES = frozenset({"/accounts/login/", "/accounts/signup/", "/accounts/password/reset/"})
+ACCOUNT_PAGES = frozenset({"/setup/", "/accounts/login/", "/accounts/signup/", "/accounts/password/reset/"})
 LANGUAGE_COOKIE = "ui_lang"
 LANGUAGE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365
 

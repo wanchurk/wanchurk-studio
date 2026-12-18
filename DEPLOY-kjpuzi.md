@@ -6,6 +6,10 @@
 
 Prefer not to run a server? [Sign up](https://wanchurk-studio.com/accounts/signup/) or [sign in](https://wanchurk-studio.com/accounts/login/) on the hosted site and connect the accounts you manage. This checklist is for self-hosting.
 
+一行命令安装仍为候选版，正式发布前用下方手动流程。仅限新实例，不能用于更新已有站点。详见[中文安装与恢复说明](selfhost/README.zh-CN.md)。
+
+The one-command installer is a candidate for new installations only. Use the manual steps below until release. See the [installation and recovery guide](selfhost/README.md).
+
 | 第一次安装 / First install | 说明 / Instructions |
 | --- | --- |
 | 准备配置 / Prepare your settings | [中文](README.zh-CN.md#self-host) · [English](README.md#self-host) |

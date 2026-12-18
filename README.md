@@ -59,6 +59,14 @@ Manage multiple social accounts in one open-source workspace. Customize posts fo
 <a id="self-host"></a>
 ## Self-host Studio
 
+### One-command setup · release candidate
+
+**Not published yet.** Use the manual steps below until the signed release and official downloads are available. The installer is for **new instances only** on Docker Engine 28+ (Linux containers) and Compose 2.24+. It never needs Git or your hosting credentials. [Installation, verification and recovery](selfhost/README.md).
+
+After release, press Enter for a local instance or type the DNS hostname of your own server. The installer verifies the version, signing workflow, commit and image digest before running any Studio container. Open `/setup/` on **your instance** and use the private, single-use terminal code within 20 minutes. Name the site, create your administrator, and optionally store one developer app. This does not authorize a social account or configure payments.
+
+### Manual installation from source
+
 Install Git, Docker and a version of [Docker Compose](https://docs.docker.com/reference/compose-file/merge/) that supports `!override` and `!reset`. In a macOS or Linux terminal, complete step 1, then choose 2A or 2B. Keep development and production in separate directories. For upgrades, retain the existing `.env`, project name, volumes and encryption material.
 
 ### 1. Download the code and prepare private settings

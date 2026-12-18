@@ -9,11 +9,15 @@ from django.views.static import serve
 
 from apps.accounts.views import health_check
 from apps.api.api import api as agent_api
+from apps.common.first_run import instance_proof
+from apps.common.first_run import setup as first_run
 from apps.oauth_server import views as oauth_views
 
 logger = logging.getLogger(__name__)
 
 urlpatterns = [
+    path("setup/", first_run, name="first_run"),
+    path("setup/instance/", instance_proof, name="first_run_instance"),
     path("admin/", admin.site.urls),
     path("health/", health_check, name="health_check"),
     path("operations/", include("apps.member_portal.urls")),

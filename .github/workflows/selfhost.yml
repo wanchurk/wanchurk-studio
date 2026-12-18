@@ -1,0 +1,174 @@
+name: Signed self-host release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Confirm the unique version pinned in both installers, e.g. v0.2.0'
+        type: string
+        required: true
+      commit:
+        description: 'Full reviewed main SHA with a successful CI run'
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: selfhost-release
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 'wanchurk/wanchurk-studio' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - name: Check reviewed source, version and successful main CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          REVIEWED: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$REVIEWED" == "$GITHUB_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(sh selfhost/install.sh --version)" == "$VERSION" ]]
+          [[ "$(pwsh -NoProfile -NonInteractive -File selfhost/install.ps1 -Version)" == "$VERSION" ]]
+          ci=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=$GITHUB_SHA" --jq '.workflow_runs[0].conclusion')
+          [[ "$ci" == success ]]
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$VERSION" | jq -e --arg tag "refs/tags/$VERSION" 'all(.[]; .ref != $tag)'
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --slurp | jq -e --arg version "$VERSION" 'all(.[][]; .tag_name != $version)'
+          shellcheck selfhost/install.sh
+  windows:
+    needs: preflight
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - name: Windows PowerShell bootstrap and no-overwrite check
+        shell: powershell
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((& .\selfhost\install.ps1 -Version) -cne $env:VERSION) { throw 'Wrong version' }
+          $dir = New-Item -ItemType Directory -Path (Join-Path $HOME '.wanchurk-studio')
+          try { & .\selfhost\install.ps1 -Target local; throw 'Existing folder was accepted' }
+          catch { if ($_.Exception.Message -notlike 'Studio folder exists*') { throw } }
+          if ((Get-ChildItem -Force -LiteralPath $dir.FullName | Measure-Object).Count) { throw 'Folder modified' }
+  image:
+    needs: [preflight, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build the public tree, never a live installation
+        uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf
+        id: build
+        with:
+          context: .
+          file: selfhost/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: mode=min
+          tags: ghcr.io/wanchurk/wanchurk-studio:${{ inputs.version }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/wanchurk/wanchurk-studio
+            org.opencontainers.image.version=${{ inputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+  smoke:
+    needs: image
+    strategy:
+      matrix:
+        host: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 18
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Test the exact image on an empty isolated database without a worker
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: bash selfhost/smoke.sh
+  sign:
+    needs: [image, smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: v3.1.7
+      - name: Bind the release to its version, immutable digest and workflow SHA
+        env:
+          VERSION: ${{ inputs.version }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" == "$GITHUB_SHA" ]]
+          image="ghcr.io/wanchurk/wanchurk-studio@$DIGEST"
+          policy=(--certificate-identity 'https://github.com/wanchurk/wanchurk-studio/.github/workflows/selfhost.yml@refs/heads/main' --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' --certificate-github-workflow-sha "$GITHUB_SHA")
+          labels=(-a "version=$VERSION" -a "revision=$GITHUB_SHA")
+          cosign sign --yes "${labels[@]}" "$image"
+          cosign verify "${policy[@]}" "${labels[@]}" "$image" >/dev/null
+          mkdir -p "$RUNNER_TEMP/verified"
+          cp selfhost/install.sh selfhost/install.ps1 "$RUNNER_TEMP/verified/"
+          cd "$RUNNER_TEMP/verified"
+          printf '%s %s %s\n' "$VERSION" "$GITHUB_SHA" "$DIGEST" >release.txt
+          sha256sum install.sh install.ps1 release.txt >SHA256SUMS
+          for file in release.txt SHA256SUMS install.sh install.ps1; do
+            bundle="$file.sigstore.json"
+            if [[ "$file" == release.txt ]]; then bundle=release.sigstore.json; fi
+            cosign sign-blob --yes --bundle "$bundle" "$file"
+            cosign verify-blob "${policy[@]}" --bundle "$bundle" "$file"
+          done
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+            --title "Studio self-host $VERSION" --notes "Signed release: $image. Revision: $GITHUB_SHA. Verify the attached installers and manifest before use." \
+            release.txt SHA256SUMS install.sh install.ps1 ./*.sigstore.json
+          gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish,assets | \
+            jq -e --arg ref "$GITHUB_SHA" '.isDraft and .targetCommitish==$ref and (.assets|length)==8'

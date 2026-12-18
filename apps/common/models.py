@@ -75,3 +75,19 @@ class EmailSuppression(models.Model):
 
     def __str__(self) -> str:
         return f"{self.address} ({self.reason})"
+
+
+class FirstRun(models.Model):
+    """One install per database. The completion marker outlives the initial user."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    challenge_hash = models.CharField(max_length=64, blank=True)
+    challenge_expires_at = models.DateTimeField(null=True)
+    code_hash = models.CharField(max_length=64, blank=True)
+    session_hash = models.CharField(max_length=64, blank=True)
+    expires_at = models.DateTimeField(null=True)
+    completed_at = models.DateTimeField(null=True)
+    site_name = models.CharField(max_length=50, blank=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(id=1), name="common_single_first_run")]

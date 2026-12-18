@@ -1,0 +1,16 @@
+# Import inside the existing HTTPS site's route, BEFORE any catch-all handler.
+# Mount only the two independently verified release files at this read-only root.
+@studio_bootstrap path /install.sh /install.ps1
+handle @studio_bootstrap {
+    @other not method GET HEAD
+    respond @other 405
+    root * /srv/studio-install
+    header {
+        Content-Type "text/plain; charset=utf-8"
+        X-Content-Type-Options nosniff
+        Cache-Control "no-store, no-transform"
+        X-Robots-Tag "noindex, nofollow"
+        Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+    }
+    file_server
+}

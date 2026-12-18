@@ -136,21 +136,20 @@ def lookup(text: str) -> str:
     return _TRANSLATIONS.get(text, text)
 
 
-def _brand_map() -> list[tuple[str, str]]:
-    brand = getattr(settings, "BRAND_NAME", "") or ""
-    if not brand:
-        return []
-    # The shipped name is spelled several ways; collapse them all to the operator's brand.
-    return [
-        ("wanchurk-studio", brand),
-        ("wanchurk-studio", brand),
-        ("wanchurk-studio", brand),
-        ("wanchurk-studio", brand),
-    ]
-
-
 def translate_text(text: str) -> str:
-    """Translate one text node, preserving leading/trailing whitespace."""
+    """Translate UI copy, keeping an already-resolved product name literal."""
+    if not text or not HAS_LATIN.search(text):
+        return text
+    from apps.common.branding import resolve_brand_name
+
+    brand = resolve_brand_name()
+    shipped = settings.SHIPPED_BRAND_NAME
+    if brand != shipped and shipped in brand and brand in text:
+        return brand.join(_translate_fragment(part, shipped, brand) for part in text.split(brand))
+    return _translate_fragment(text, shipped, brand)
+
+
+def _translate_fragment(text: str, shipped: str, brand: str) -> str:
     if not text or not HAS_LATIN.search(text):
         return text
 
@@ -174,9 +173,7 @@ def translate_text(text: str) -> str:
         pattern = _COMPILED.get(key)
         if pattern is not None and pattern.search(work):
             work = pattern.sub(_TRANSLATIONS[key], work)
-    for src, dst in _brand_map():
-        if src in work:
-            work = work.replace(src, dst)
+    work = work.replace(shipped, brand)
 
     # Compare against the pre-brand text: a brand-only change is still a change.
     if work == original:
@@ -195,11 +192,15 @@ def brand_text(text: str) -> str:
     """
     if not text or not HAS_LATIN.search(text):
         return text
-    work = text
-    for src, dst in _brand_map():
-        if src in work:
-            work = work.replace(src, dst)
-    return work
+    from apps.common.branding import resolve_brand_name
+
+    brand = resolve_brand_name()
+    shipped = settings.SHIPPED_BRAND_NAME
+    if brand == shipped or shipped not in text:
+        return text
+    if shipped in brand and brand in text:
+        return brand.join(part.replace(shipped, brand) for part in text.split(brand))
+    return text.replace(shipped, brand)
 
 
 def translate_html(html: str, translate: bool = True) -> str:
