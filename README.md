@@ -36,19 +36,19 @@ Manage multiple social accounts in one open-source workspace. Customize posts fo
 
 | Platform | Publish | Comments | DMs | Insights |
 |---|:---:|:---:|:---:|:---:|
-| <img src="https://cdn.simpleicons.org/facebook" alt="" width="18" height="18" align="middle">&nbsp;Facebook Pages | ✓ | ✓ | ✓ | ✓ |
-| <img src="https://cdn.simpleicons.org/instagram" alt="" width="18" height="18" align="middle">&nbsp;Instagram (Page-linked) | ✓ | ✓ | ✓ | ✓ |
-| <img src="https://cdn.simpleicons.org/instagram" alt="" width="18" height="18" align="middle">&nbsp;Instagram (Direct) | ✓ | ✓ | ✓ | ✓ |
-| <img src="https://cdn.simpleicons.org/tiktok/181818/FFFFFF" alt="" width="18" height="18" align="middle">&nbsp;TikTok | ✓ | — | — | ✓ |
-| <img src="https://cdn.simpleicons.org/youtube" alt="" width="18" height="18" align="middle">&nbsp;YouTube | ✓ | ✓ | — | ✓ |
-| <img src="https://cdn.simpleicons.org/pinterest" alt="" width="18" height="18" align="middle">&nbsp;Pinterest | ✓ | — | — | ✓ |
-| <img src="https://cdn.simpleicons.org/threads/181818/FFFFFF" alt="" width="18" height="18" align="middle">&nbsp;Threads | ✓ | ✓ | — | ✓ |
-| <img src="https://cdn.simpleicons.org/bluesky" alt="" width="18" height="18" align="middle">&nbsp;Bluesky | ✓ | — | — | — |
-| <img src="https://api.iconify.design/logos/google-icon.svg" alt="" width="18" height="18" align="middle">&nbsp;Google Business Profile | ✓ | — | — | ✓ |
-| <img src="https://cdn.simpleicons.org/mastodon" alt="" width="18" height="18" align="middle">&nbsp;Mastodon | ✓ | ✓ | — | — |
-| <img src="https://cdn.simpleicons.org/devdotto/181818/FFFFFF" alt="" width="18" height="18" align="middle">&nbsp;DEV.to | ✓ | — | — | — |
-| <img src="https://cdn.simpleicons.org/x/181818/FFFFFF" alt="" width="18" height="18" align="middle">&nbsp;X | ✓ | — | — | Opt-in |
-| <img src="https://cdn.simpleicons.org/discord" alt="" width="18" height="18" align="middle">&nbsp;Discord channels | ✓ | — | — | — |
+| <img src="https://cdn.simpleicons.org/facebook" alt="" width="18" height="18" align="texttop">&nbsp;Facebook Pages | ✓ | ✓ | ✓ | ✓ |
+| <img src="https://cdn.simpleicons.org/instagram" alt="" width="18" height="18" align="texttop">&nbsp;Instagram (Page-linked) | ✓ | ✓ | ✓ | ✓ |
+| <img src="https://cdn.simpleicons.org/instagram" alt="" width="18" height="18" align="texttop">&nbsp;Instagram (Direct) | ✓ | ✓ | ✓ | ✓ |
+| <img src="https://cdn.simpleicons.org/tiktok/181818/FFFFFF" alt="" width="18" height="18" align="texttop">&nbsp;TikTok | ✓ | — | — | ✓ |
+| <img src="https://cdn.simpleicons.org/youtube" alt="" width="18" height="18" align="texttop">&nbsp;YouTube | ✓ | ✓ | — | ✓ |
+| <img src="https://cdn.simpleicons.org/pinterest" alt="" width="18" height="18" align="texttop">&nbsp;Pinterest | ✓ | — | — | ✓ |
+| <img src="https://cdn.simpleicons.org/threads/181818/FFFFFF" alt="" width="18" height="18" align="texttop">&nbsp;Threads | ✓ | ✓ | — | ✓ |
+| <img src="https://cdn.simpleicons.org/bluesky" alt="" width="18" height="18" align="texttop">&nbsp;Bluesky | ✓ | — | — | — |
+| <img src="https://api.iconify.design/logos/google-icon.svg" alt="" width="18" height="18" align="texttop">&nbsp;Google Business Profile | ✓ | — | — | ✓ |
+| <img src="https://cdn.simpleicons.org/mastodon" alt="" width="18" height="18" align="texttop">&nbsp;Mastodon | ✓ | ✓ | — | — |
+| <img src="https://cdn.simpleicons.org/devdotto/181818/FFFFFF" alt="" width="18" height="18" align="texttop">&nbsp;DEV.to | ✓ | — | — | — |
+| <img src="https://cdn.simpleicons.org/x/181818/FFFFFF" alt="" width="18" height="18" align="texttop">&nbsp;X | ✓ | — | — | Opt-in |
+| <img src="https://cdn.simpleicons.org/discord" alt="" width="18" height="18" align="texttop">&nbsp;Discord channels | ✓ | — | — | — |
 
 **Comments** covers first comments or replies, not necessarily a full inbox. **Insights** covers account or post metrics.
 

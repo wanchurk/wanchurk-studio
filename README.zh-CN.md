@@ -36,19 +36,19 @@
 
 | 平台 | 发布 | 评论 | 私信 | 数据 |
 |---|:---:|:---:|:---:|:---:|
-| <img src="https://cdn.simpleicons.org/facebook" alt="" width="18" height="18" align="middle">&nbsp;Facebook 公共主页 | ✓ | ✓ | ✓ | ✓ |
-| <img src="https://cdn.simpleicons.org/instagram" alt="" width="18" height="18" align="middle">&nbsp;Instagram（关联主页） | ✓ | ✓ | ✓ | ✓ |
-| <img src="https://cdn.simpleicons.org/instagram" alt="" width="18" height="18" align="middle">&nbsp;Instagram（直连） | ✓ | ✓ | ✓ | ✓ |
-| <img src="https://cdn.simpleicons.org/tiktok/181818/FFFFFF" alt="" width="18" height="18" align="middle">&nbsp;TikTok | ✓ | — | — | ✓ |
-| <img src="https://cdn.simpleicons.org/youtube" alt="" width="18" height="18" align="middle">&nbsp;YouTube | ✓ | ✓ | — | ✓ |
-| <img src="https://cdn.simpleicons.org/pinterest" alt="" width="18" height="18" align="middle">&nbsp;Pinterest | ✓ | — | — | ✓ |
-| <img src="https://cdn.simpleicons.org/threads/181818/FFFFFF" alt="" width="18" height="18" align="middle">&nbsp;Threads | ✓ | ✓ | — | ✓ |
-| <img src="https://cdn.simpleicons.org/bluesky" alt="" width="18" height="18" align="middle">&nbsp;Bluesky | ✓ | — | — | — |
-| <img src="https://api.iconify.design/logos/google-icon.svg" alt="" width="18" height="18" align="middle">&nbsp;Google Business Profile | ✓ | — | — | ✓ |
-| <img src="https://cdn.simpleicons.org/mastodon" alt="" width="18" height="18" align="middle">&nbsp;Mastodon | ✓ | ✓ | — | — |
-| <img src="https://cdn.simpleicons.org/devdotto/181818/FFFFFF" alt="" width="18" height="18" align="middle">&nbsp;DEV.to | ✓ | — | — | — |
-| <img src="https://cdn.simpleicons.org/x/181818/FFFFFF" alt="" width="18" height="18" align="middle">&nbsp;X | ✓ | — | — | 可选 |
-| <img src="https://cdn.simpleicons.org/discord" alt="" width="18" height="18" align="middle">&nbsp;Discord 频道 | ✓ | — | — | — |
+| <img src="https://cdn.simpleicons.org/facebook" alt="" width="18" height="18" align="texttop">&nbsp;Facebook 公共主页 | ✓ | ✓ | ✓ | ✓ |
+| <img src="https://cdn.simpleicons.org/instagram" alt="" width="18" height="18" align="texttop">&nbsp;Instagram（关联主页） | ✓ | ✓ | ✓ | ✓ |
+| <img src="https://cdn.simpleicons.org/instagram" alt="" width="18" height="18" align="texttop">&nbsp;Instagram（直连） | ✓ | ✓ | ✓ | ✓ |
+| <img src="https://cdn.simpleicons.org/tiktok/181818/FFFFFF" alt="" width="18" height="18" align="texttop">&nbsp;TikTok | ✓ | — | — | ✓ |
+| <img src="https://cdn.simpleicons.org/youtube" alt="" width="18" height="18" align="texttop">&nbsp;YouTube | ✓ | ✓ | — | ✓ |
+| <img src="https://cdn.simpleicons.org/pinterest" alt="" width="18" height="18" align="texttop">&nbsp;Pinterest | ✓ | — | — | ✓ |
+| <img src="https://cdn.simpleicons.org/threads/181818/FFFFFF" alt="" width="18" height="18" align="texttop">&nbsp;Threads | ✓ | ✓ | — | ✓ |
+| <img src="https://cdn.simpleicons.org/bluesky" alt="" width="18" height="18" align="texttop">&nbsp;Bluesky | ✓ | — | — | — |
+| <img src="https://api.iconify.design/logos/google-icon.svg" alt="" width="18" height="18" align="texttop">&nbsp;Google Business Profile | ✓ | — | — | ✓ |
+| <img src="https://cdn.simpleicons.org/mastodon" alt="" width="18" height="18" align="texttop">&nbsp;Mastodon | ✓ | ✓ | — | — |
+| <img src="https://cdn.simpleicons.org/devdotto/181818/FFFFFF" alt="" width="18" height="18" align="texttop">&nbsp;DEV.to | ✓ | — | — | — |
+| <img src="https://cdn.simpleicons.org/x/181818/FFFFFF" alt="" width="18" height="18" align="texttop">&nbsp;X | ✓ | — | — | 可选 |
+| <img src="https://cdn.simpleicons.org/discord" alt="" width="18" height="18" align="texttop">&nbsp;Discord 频道 | ✓ | — | — | — |
 
 **评论**包括首评或回复，不代表所有平台都有完整收件箱。**数据**指账号或单帖指标。
 
