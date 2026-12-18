@@ -23,6 +23,7 @@
 - **Discord 频道**：在 Discord 授权时选定目标频道，支持立即发送和定时发送。此功能不读取私人会话。
 - **登录与工作区**：Google 登录和 YouTube 渠道授权分开处理，已有账号需要本人确认关联。从个人主页切换工作区，排期前可检查失效的连接。
 - **REST 与 MCP**：客户端可先核对授权范围，再创建草稿。MCP 支持 OAuth、PKCE 和服务发现。详见[接入说明](#agents)。
+- **获客工作台入口**：工作区可跳转到单独部署的获客工具。入口默认关闭，仅向明确授权的成员显示。这里提供的是入口，不包含工作台程序、客户数据或共享登录。
 
 ## 功能
 
@@ -71,7 +72,9 @@ REST 根路径为 `/api/v1/`，MCP 地址为 `/api/v1/mcp`。先用只读请求�
 
 ## 合作伙伴
 
-[跨境铺子 · kjpuzi.com](https://kjpuzi.com) 提供跨境卖家在多账号运营和内容排期中的使用反馈。
+<a href="https://kjpuzi.com"><img src="https://img.shields.io/badge/%E5%90%88%E4%BD%9C%E4%BC%99%E4%BC%B4-%E8%B7%A8%E5%A2%83%E9%93%BA%E5%AD%90%20kjpuzi.com-ea580c?style=for-the-badge" alt="合作伙伴：跨境铺子 kjpuzi.com"></a>
+
+[跨境铺子 · kjpuzi.com](https://kjpuzi.com) 提供跨境电商选品、平台运营与出海工具，是本项目的中文运营实践伙伴。
 
 [参与贡献](CONTRIBUTING.md) · [私下报告安全问题](SECURITY.md) · [AGPL-3.0 许可证](LICENSE)
 
@@ -133,6 +136,7 @@ X 和 Discord 初始均关闭，使用专用的授权和发布页。回调路径
 - X：`STUDIO_X_ENABLED` 还需要 `STUDIO_X_ORGANIZATION_ID` 指定一个组织。`STUDIO_X_METRICS_ENABLED` 单独控制手动指标同步。
 - Discord：`STUDIO_DISCORD_ENABLED` 是实例级开关，不是单组织开关。成员仍须有相应权限，并通过 Discord 选择目标频道。
 - Google 登录仅用于进入 Studio；管理 YouTube 账号还需走独立的渠道授权流程。
+- 获客工作台：`STUDIO_PROSPECT_DESK_ENABLED` 默认为关闭。独立 HTTPS 地址和成员授权名单确认后，才可在私有环境配置。撤下 Studio 入口不会结束用户在独立工作台中的会话。
 
 ### 可选：电商消息
 

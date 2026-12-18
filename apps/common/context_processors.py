@@ -38,6 +38,7 @@ def sidebar_context(request):
     ):
         return {}
 
+    from apps.integrations.prospect_desk import desk_login
     from apps.members.decorators import membership_permissions
     from apps.members.models import WorkspaceMembership
     from apps.social_accounts.models import AnalyticsPlatformConfig, PlatformVisibility, SocialAccount
@@ -154,6 +155,7 @@ def sidebar_context(request):
 
     return {
         "sidebar_workspaces": sidebar_workspaces,
+        "sidebar_can_open_prospect_desk": bool(desk_login(request)),
         "can_create_workspace": can_create_workspace,
         "sidebar_channel_groups": sidebar_channel_groups,
         "sidebar_active_channel_id": sidebar_active_channel_id,

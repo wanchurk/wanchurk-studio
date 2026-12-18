@@ -23,6 +23,7 @@ Suppose your team is launching a product on Friday. The Instagram post needs a c
 - **Discord channels:** Choose a server channel through Discord, then send now or schedule a message. This optional connector does not read private conversations.
 - **Sign-in and workspaces:** Signing in with Google is separate from connecting a YouTube channel. Existing accounts require an explicit link. Switch workspaces from your personal home and check expired connections before scheduling.
 - **REST and MCP:** Inspect the permissions granted to your client before creating a draft. MCP clients can use OAuth with PKCE and resource discovery. See the [integration guide](#agents).
+- **Prospect Desk shortcut:** A workspace can link to a separately operated lead tracker. The link is off by default and requires an explicit membership grant. The tracker, its data and its sign-in are not bundled with Studio.
 
 ## Features
 
@@ -71,7 +72,9 @@ The REST base is `/api/v1/` and the MCP endpoint is `/api/v1/mcp`. Start with a 
 
 ## Partners
 
-[跨境铺子 · kjpuzi.com](https://kjpuzi.com) provides feedback from cross-border sellers on day-to-day publishing workflows.
+<a href="https://kjpuzi.com"><img src="https://img.shields.io/badge/partner-kjpuzi.com-ea580c?style=for-the-badge" alt="Partner: kjpuzi.com"></a>
+
+[kjpuzi.com](https://kjpuzi.com) is our partner for cross-border product sourcing, marketplace operations and tools for sellers.
 
 [Contributing](CONTRIBUTING.md) · [Report a security issue privately](SECURITY.md) · [AGPL-3.0](LICENSE)
 
@@ -133,6 +136,7 @@ X and Discord are off by default. Use your own application registrations with th
 - X: `STUDIO_X_ENABLED` also requires a designated organization in `STUDIO_X_ORGANIZATION_ID`. `STUDIO_X_METRICS_ENABLED` controls manual metric requests independently.
 - Discord: `STUDIO_DISCORD_ENABLED` is an instance-wide setting, not an organization allowlist. Members still need permission and must choose a channel in Discord.
 - Google sign-in authenticates the Studio user. It does not grant access to a YouTube channel.
+- Prospect Desk: keep `STUDIO_PROSPECT_DESK_ENABLED` off until a separate HTTPS origin and individual grants have been approved. Configure the origin and grants privately. Revoking the Studio link does not end a session in the separate application.
 
 ### Optional: Commerce Messages
 

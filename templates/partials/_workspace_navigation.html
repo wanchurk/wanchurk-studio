@@ -31,6 +31,15 @@
     </div>
 </details>
 
+{% if sidebar_can_open_prospect_desk %}
+<a href="{% url 'integrations:prospect_desk' workspace_id=request.workspace.id %}" data-workspace-section="prospects"
+   class="sidebar-nav-item sidebar-workspace-root" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"
+   title="{% trans 'Prospect Desk (opens in a new tab, separate login)' %}" aria-label="{% trans 'Prospect Desk' %}">
+    {% include 'partials/_workspace_nav_icon.html' with icon='prospects' only %}
+    <span class="sidebar-nav-label">{% trans "Prospect Desk" %}</span>
+</a>
+{% endif %}
+
 {% url 'commerce:inbox' workspace_id=request.workspace.id as shop_inbox_url %}
 {% if sidebar_can_use_inbox and shop_inbox_url %}
 <a href="{{ shop_inbox_url }}" data-workspace-section="commerce"
