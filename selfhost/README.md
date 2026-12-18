@@ -1,8 +1,8 @@
-# Self-host Studio · release candidate
+# Self-host Studio · v0.2.0
 
 [简体中文](README.zh-CN.md) · [Manual installation](../README.md#self-host)
 
-**These are preview commands, not live downloads. Do not run them until a signed release is announced.** They require a private interactive terminal with curl, Docker Engine 28+ running Linux containers, and Docker Compose 2.24+. Use a local engine on the target machine, not a remote Docker context. The installer does not install Docker or change your firewall. It is not an upgrade tool.
+Use the [v0.2.0](https://github.com/wanchurk/wanchurk-studio/releases/tag/v0.2.0) signed release or run one of the commands below. You need a private interactive terminal with curl, Docker Engine 28+ running Linux containers, and Docker Compose 2.24+. Use a local engine on the target machine, not a remote Docker context. The installer does not install Docker or change your firewall. It is not an upgrade tool.
 
 Linux / macOS (amd64 or arm64)
 

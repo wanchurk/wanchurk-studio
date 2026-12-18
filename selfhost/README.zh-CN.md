@@ -1,8 +1,8 @@
-# 自行部署 Studio · 候选版
+# 自行部署 Studio · v0.2.0
 
 [English](README.md) · [回到手动部署](../README.zh-CN.md#self-host)
 
-**下方为预览命令，官网尚未开放下载。签名版本正式发布前请勿执行。** 需要本机交互式终端、curl、已运行的 Docker Engine 28 及以上（Linux 容器）和 Docker Compose 2.24 及以上。请在实际部署机操作，不能使用远程 Docker 上下文。安装器不代装 Docker、不改防火墙，也不用于升级。
+下载[v0.2.0](https://github.com/wanchurk/wanchurk-studio/releases/tag/v0.2.0) 的签名文件，或使用下方命令。需要本机交互式终端、curl、已运行的 Docker Engine 28 及以上（Linux 容器）和 Docker Compose 2.24 及以上。请在实际部署机操作，不能使用远程 Docker 上下文。安装器不代装 Docker、不改防火墙，也不用于升级。
 
 Linux / macOS（amd64 或 arm64）
 

@@ -59,11 +59,25 @@
 <a id="self-host"></a>
 ## 自行部署
 
-### 一行命令安装 · 候选版
+### 一行命令安装 · v0.2.0
 
-**尚未发布。** 在签名版本和官网安装入口开放前，请使用下方手动步骤。安装器仅用于**全新实例**，需要 Docker Engine 28 及以上（Linux 容器）和 Compose 2.24 及以上，不需要 Git 或官网凭据。[安装、验签及恢复说明](selfhost/README.zh-CN.md)。
+仅限全新安装。请先启动 Docker Engine 28 及以上版本（Linux 容器），安装 Compose 2.24 及以上版本和 curl。无需下载源码或填写 `.env`。
 
-发布后，回车选择本机安装，或输入已指向自己服务器的域名。安装器核验版本、签名工作流、源码提交和镜像摘要后，才会运行 Studio 容器。在 20 分钟内打开**自己站点**的 `/setup/`，输入终端给出的一次性设置码。设置站点名称、创建管理员，可选填首个平台的开发者凭据。此步骤不代表社媒账号已授权，也不会开通收款。
+Linux / macOS（amd64 或 arm64）
+
+```sh
+curl -qfsS --proto =https https://wanchurk-studio.com/install.sh | sh
+```
+
+Windows x64 · PowerShell 5.1 / 7
+
+```powershell
+& ([scriptblock]::Create((irm https://wanchurk-studio.com/install.ps1 -MaximumRedirection 0)))
+```
+
+回车选择本机安装，或输入已指向自己服务器的域名。安装器核验版本、签名工作流、源码提交和镜像摘要后，才会运行 Studio 容器。在 20 分钟内打开**自己站点**的 `/setup/`，输入终端给出的一次性设置码。设置站点名称、创建管理员，可选填首个平台的开发者凭据。此步骤不代表社媒账号已授权，也不会开通收款。
+
+快捷命令依赖官网 HTTPS。也可先下载并独立核验脚本。[v0.2.0](https://github.com/wanchurk/wanchurk-studio/releases/tag/v0.2.0) · [安装、验签及恢复说明](selfhost/README.zh-CN.md)
 
 ### 手动从源码安装
 

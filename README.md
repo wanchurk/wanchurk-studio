@@ -59,11 +59,25 @@ Manage multiple social accounts in one open-source workspace. Customize posts fo
 <a id="self-host"></a>
 ## Self-host Studio
 
-### One-command setup · release candidate
+### One-command setup · v0.2.0
 
-**Not published yet.** Use the manual steps below until the signed release and official downloads are available. The installer is for **new instances only** on Docker Engine 28+ (Linux containers) and Compose 2.24+. It never needs Git or your hosting credentials. [Installation, verification and recovery](selfhost/README.md).
+For new installations only. Start Docker Engine 28+ with Linux containers, Compose 2.24+ and curl. You don’t need Git or a hand-written `.env`.
 
-After release, press Enter for a local instance or type the DNS hostname of your own server. The installer verifies the version, signing workflow, commit and image digest before running any Studio container. Open `/setup/` on **your instance** and use the private, single-use terminal code within 20 minutes. Name the site, create your administrator, and optionally store one developer app. This does not authorize a social account or configure payments.
+Linux / macOS (amd64 or arm64)
+
+```sh
+curl -qfsS --proto =https https://wanchurk-studio.com/install.sh | sh
+```
+
+Windows x64 · PowerShell 5.1 / 7
+
+```powershell
+& ([scriptblock]::Create((irm https://wanchurk-studio.com/install.ps1 -MaximumRedirection 0)))
+```
+
+Press Enter for a local instance or type the DNS hostname of your own server. The installer verifies the version, signing workflow, commit and image digest before running any Studio container. Open `/setup/` on **your instance** and use the private, single-use terminal code within 20 minutes. Name the site, create your administrator, and optionally store one developer app. This does not authorize a social account or configure payments.
+
+These commands trust the official HTTPS download. You can also download and verify the script first. [v0.2.0](https://github.com/wanchurk/wanchurk-studio/releases/tag/v0.2.0) · [Installation, verification and recovery](selfhost/README.md)
 
 ### Manual installation from source
 
