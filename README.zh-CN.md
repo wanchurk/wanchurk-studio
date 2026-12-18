@@ -1,14 +1,109 @@
 <p align="center">
-  <img src="static/img/wanchurk-studio-logo.png" alt="wanchurk-studio" width="150">
+  <a href="https://wanchurk-studio.com/"><img src="https://img.shields.io/badge/%E5%AE%98%E7%BD%91-wanchurk--studio.com-176B56?style=for-the-badge" alt="官网：wanchurk-studio.com"></a>
+  <a href="https://kjpuzi.com"><img src="https://img.shields.io/badge/%E5%90%88%E4%BD%9C%E4%BC%99%E4%BC%B4-%E8%B7%A8%E5%A2%83%E9%93%BA%E5%AD%90%20kjpuzi.com-ea580c?style=for-the-badge" alt="合作伙伴：跨境铺子 kjpuzi.com"></a>
 </p>
+
+[English](README.md) · [产品介绍](https://wanchurk-studio.com/product/) · [首次发帖指南](https://wanchurk-studio.com/guide/)
+
+<img src="static/img/wanchurk-studio-logo.png" align="right" width="72" alt="wanchurk-studio">
 
 # wanchurk-studio
 
-[English](README.md) · **简体中文** &nbsp; | &nbsp; [官网](https://wanchurk-studio.com/) · [产品介绍](https://wanchurk-studio.com/product/) · [使用指南](https://wanchurk-studio.com/guide/)
+用一个工作台管理多个社媒账号：分别编辑文案和配图，邀请客户审核，在日历里排期，再按账号查看发布结果。
 
-把一周要发的内容排进日历，按账号调整文案和素材，交给同事或客户审核。发布后，逐个账号查看投递结果。wanchurk-studio 是面向跨境品牌、卖家和代运营团队的开源社媒工作台，可以[在线使用](https://wanchurk-studio.com/)，也可以自行部署。
+**不想自己部署？** 直接使用官网 [wanchurk-studio.com](https://wanchurk-studio.com/)。[注册](https://wanchurk-studio.com/accounts/signup/)或[登录](https://wanchurk-studio.com/accounts/login/)后，在工作区授权你管理的社媒账号即可，无需购买服务器或安装软件。
 
-[近期更新](#updates) · [支持平台](#支持平台) · [自行部署](#self-host) · [API 与 MCP](#agents) · [许可证](LICENSE)
+**想自己部署？** 先[准备配置](#self-host)，再选 [Docker 本机试用](#docker-setup) 或 [VPS 正式部署](#vps-setup)。服务器、平台接入和数据备份由你负责。
+
+| 功能 | 自行部署时需要做什么 |
+| --- | --- |
+| 社媒平台 API | 按平台要求自行申请开发者应用和 API 权限，配置回调地址和凭据，再授权账号。官网的应用凭据、审批和调用额度不随代码提供。 |
+| Studio REST API 与 MCP | 随 Web 应用部署，无需另搭 API 服务器。客户端要连接你自己的域名，使用你的实例签发的授权。 |
+| 向客户收款 | 自用可跳过。对外收费需自行开通商户账户、接入支付服务，处理付款通知、退款和会员权益。公开版不含官网的订阅收款系统，官网也不代收款。 |
+
+<a id="合作伙伴"></a>
+**合作伙伴**：[跨境铺子 · kjpuzi.com](https://kjpuzi.com) 提供跨境电商选品、平台运营与出海工具。
+
+[部署步骤](#self-host) · [平台接入与收款](#connections) · [近期更新](#updates) · [支持平台](#支持平台) · [API 与 MCP](#agents) · [许可证](LICENSE)
+
+<a id="self-host"></a>
+## 自行部署
+
+首次安装请准备 Git、Docker 和支持 `!override`、`!reset` 的 [Docker Compose](https://docs.docker.com/reference/compose-file/merge/)。在 macOS 或 Linux 终端完成第 1 步，再任选 2A 或 2B。开发与生产使用不同的目录和配置。已有实例请保留原有 `.env`、项目名、数据卷和加密材料。
+
+### 1. 下载代码，准备私有配置
+
+```sh
+git clone https://github.com/wanchurk/wanchurk-studio.git
+cd wanchurk-studio
+umask 077
+printf '%s\n' '.git' '.env' '.env.*' 'media' 'backups' '*.sqlite3' >> .dockerignore
+cp -n .env.example .env
+```
+
+用编辑器打开 `.env`。为 `SECRET_KEY`、`ENCRYPTION_KEY_SALT`、`DB_PASSWORD` 分别生成不同的随机值，可用密码管理器生成长随机十六进制字符串。不要沿用示例值。妥善备份密钥和加密盐，升级时保持不变。把 `.env` 排除在 Git 和镜像构建之外。
+
+<a id="docker-setup"></a>
+### 2A. 在本机试用
+
+将 `APP_URL` 设为 `http://127.0.0.1:8000`。开发配置使用 `DB_PASSWORD` 连接内置 PostgreSQL。本机试用无需先接入社媒平台或收款服务。
+
+在仓库的上一级目录新建 `../studio.local.yaml`，写入下面的 YAML。这样只有本机能访问网页，数据库不映射到宿主机。回到仓库根目录，在同一个终端执行后续命令。
+
+```yaml
+services:
+  app:
+    ports: !override ["127.0.0.1:8000:8000"]
+  postgres:
+    ports: !reset []
+```
+
+```sh
+dev() { docker compose -p studio-dev -f docker-compose.yml -f docker-compose.override.yml -f ../studio.local.yaml "$@"; }
+dev config -q && dev up -d --build
+dev ps -a
+dev exec app python manage.py createsuperuser
+curl -fsS http://127.0.0.1:8000/health/
+```
+
+确认 `migrate` 正常退出、`app` 和 `worker` 已启动。按提示创建管理员，再打开[本机登录页](http://127.0.0.1:8000/accounts/login/)，检查工作区和编辑器。样式未加载时，先用 `dev logs tailwind` 查看构建结果，必要时执行 `dev exec tailwind npm run build`。此配置仅供本机开发，不要对公网开放。
+
+<a id="vps-setup"></a>
+### 2B. 在 VPS 正式部署
+
+1. 将自己的域名解析到服务器。以下用 `studio.example.com` 举例，请将示例和命令中的域名替换为实际域名。此方案由自带的 Caddy 处理 HTTPS，需要可用的 80 和 443 端口。若已有反向代理，先看[部署清单](DEPLOY-kjpuzi.md)，不要启动第二个代理。
+2. 在 `.env` 中设 `APP_DOMAIN=studio.example.com`、`APP_URL=https://studio.example.com`、`ALLOWED_HOSTS=studio.example.com`、`DEBUG=False`。仅限邀请注册可设 `SIGNUP_MODE=invite`；仅由管理员建号则设 `SIGNUP_MODE=closed`。配置自己的邮件服务，以便邀请成员和找回密码。
+3. 使用随附的数据库时，`DATABASE_URL` 的主机为 `postgres`、端口为 `5432`、库名为 `wanchurk`、用户名为 `postgres`，密码必须与 `DB_PASSWORD` 一致。连接串仅填写在私有配置中，格式见 `.env.example`。
+4. 在仓库上一级新建 `../studio.edge.yaml`，写入下方 YAML，取消应用和数据库的默认端口映射。回到仓库根目录运行命令。**先检查配置和迁移结果，报错时不要继续。**
+
+```yaml
+services:
+  app:
+    ports: !reset []
+  postgres:
+    ports: !reset []
+```
+
+```sh
+prod() { docker compose -p studio-prod -f docker-compose.yml -f docker-compose.prod.yml -f ../studio.edge.yaml "$@"; }
+prod config -q && prod up -d --build
+prod ps -a
+prod exec app python manage.py migrate --check
+prod exec app python manage.py check --deploy
+prod exec app python manage.py createsuperuser
+curl -fsS https://studio.example.com/health/
+```
+
+确认 `migrate` 退出码为 0，`app`、`worker`、`postgres` 和 `caddy` 在运行。检查 HTTPS、登录、样式和草稿保存，并按[部署清单](DEPLOY-kjpuzi.md)做好数据备份。`dev` 和 `prod` 是当前终端的函数，新开终端时，先进入仓库目录，再重新定义对应的函数。
+
+<a id="connections"></a>
+### 3. 按需接入 API 和收款
+
+- **连接社媒账号**：展开下方部署文档，按[平台凭据](#平台凭据)为所需渠道注册应用，填写自己站点的完整 HTTPS 回调地址，不要填写官网地址。把凭据放在私有运行环境，按平台要求完成审核，再由账号持有人授权。先确认连接的账号和权限，不要用真实发帖来检验部署。
+- **调用自己的 Studio**：登录后打开 `/organizations/api-keys/docs/`，按文档为客户端配置授权，只授予所需工作区的最低权限。用只读请求 `GET /api/v1/me/` 核对身份和权限。MCP 客户端填 `https://studio.example.com/api/v1/mcp`，换成你自己的域名。
+- **向客户收费**：自行接入收款需要开发结账流程，校验支付通知，避免重复开通会员，并在退款或取消订阅后更新权益。先在支付服务商的测试环境验证。
+
+---
 
 ![发布日历：查看排期，按账号和状态筛选帖子](.github/assets/studio-calendar.webp)
 
@@ -58,23 +153,10 @@
 
 这里列的是代码支持的功能，不代表托管站向每个工作区开放。能否使用取决于平台审批、账号类型、部署开关和成员权限。可选的手工电商信箱与社媒收件箱分开，出现信箱入口不代表已连通真实店铺。
 
-<a id="self-host"></a>
-## 开始使用
-
-**在线使用**：[登录](https://wanchurk-studio.com/accounts/login/)或[创建账号](https://wanchurk-studio.com/accounts/signup/)。[首次发帖指南](https://wanchurk-studio.com/guide/)介绍如何选择账号、送审、排期和核对结果。
-
-**自行部署**：可从 [Docker 快速开始](#docker-setup) 入手，正式上线前核对[部署清单](DEPLOY-kjpuzi.md)。项目使用 Django、PostgreSQL、HTMX、Alpine.js 和 Tailwind CSS。请使用自己的域名和平台应用，敏感配置放在仓库外。公开版本不包含托管站的凭据和商业配置。
-
 <a id="agents"></a>
 ## 接入客户端
 
 REST 根路径为 `/api/v1/`，MCP 地址为 `/api/v1/mcp`。先用只读请求核对当前工作区和权限，再决定是否创建草稿、安排发布或发送消息。操作清单见 [API 与 MCP 参考](#integration-reference)。
-
-## 合作伙伴
-
-<a href="https://kjpuzi.com"><img src="https://img.shields.io/badge/%E5%90%88%E4%BD%9C%E4%BC%99%E4%BC%B4-%E8%B7%A8%E5%A2%83%E9%93%BA%E5%AD%90%20kjpuzi.com-ea580c?style=for-the-badge" alt="合作伙伴：跨境铺子 kjpuzi.com"></a>
-
-[跨境铺子 · kjpuzi.com](https://kjpuzi.com) 提供跨境电商选品、平台运营与出海工具，是本项目的中文运营实践伙伴。
 
 [参与贡献](CONTRIBUTING.md) · [私下报告安全问题](SECURITY.md) · [AGPL-3.0 许可证](LICENSE)
 
@@ -82,10 +164,6 @@ REST 根路径为 `/api/v1/`，MCP 地址为 `/api/v1/mcp`。先用只读请求�
 
 <details>
 <summary><strong>部署与开发文档：安装、渠道配置、API 和故障排查</strong></summary>
-
-### 托管版
-
-[在线服务](https://wanchurk-studio.com/)独立运营。以下说明供自行部署使用，回调地址请填写**你自己实例的域名**。
 
 ### 从本仓库部署
 
@@ -101,16 +179,18 @@ https://github.com/wanchurk/wanchurk-studio
 
 平台代你拉取代码时仓库必须是公开的；否则请连接你自己的 GitHub 账号并选择仓库。导入使用的清单：`Procfile` + `app.json`（Heroku）、`render.yaml`（Render）、`railway.toml`（Railway）。
 
-部署完成后，在平台面板里设置以下环境变量：
+首次启动前，核对平台面板中的环境变量。不同部署清单的自动配置项不同：
 
 | 变量 | 是否必需 | 说明 |
 |----------|----------|-------------|
-| `DJANGO_SETTINGS_MODULE` | 自动设置 | `config.settings.production`。若部署配置未设置则手动补上。 |
-| `SECRET_KEY` | 自动生成 | Django 密钥。导入仓库时由平台清单生成。 |
-| `ENCRYPTION_KEY_SALT` | 自动生成 | 加密盐。导入仓库时由平台清单生成。 |
-| `DATABASE_URL` | 自动提供 | PostgreSQL 连接串，自动设置。 |
+| `DJANGO_SETTINGS_MODULE` | 是 | 正式环境使用 `config.settings.production`。确认平台设置正确。 |
+| `SECRET_KEY` | 是 | Django 密钥。自行生成，或确认托管平台已安全生成。 |
+| `ENCRYPTION_KEY_SALT` | 是 | 自行生成并备份。不要在升级时更换。 |
+| `DATABASE_URL` | 是 | 核对实际 PostgreSQL 连接信息。仅部分部署清单自动提供。 |
 | `ALLOWED_HOSTS` | 是 | 你的域名，例如 `studio.example.com` |
-| `APP_URL` | 是 | 完整公开地址，例如 `https://studio.example.com` |
+| `APP_URL` | 是 | 完整公开地址，例如 `https://studio.example.com`。 |
+| `APP_DOMAIN` | 自带 Caddy | 填写域名，不加协议或路径。 |
+| `DB_PASSWORD` | 自带 PostgreSQL | 使用独立随机值，确保与数据库连接串一致。 |
 | `STORAGE_BACKEND` | 否 | 设为 `s3` 使用 S3/R2。默认 `local`。Heroku、Render、Railway 文件系统是临时的，不接 S3 时重新部署会丢上传文件。 |
 | `SERVE_MEDIA` | 否 | 仅在 `STORAGE_BACKEND=local` 时使用。默认 `true`，由 Django 在 `/media/` 提供上传文件。这些文件是**未经鉴权**的：拿到路径即可访问。该模式下这是必需的——Instagram、Threads、Facebook、Pinterest、Google Business 与 dev.to 在发布时会由服务端抓取附件地址，所以 `/media/` 必须可被公网访问。只有素材库、头像与工作区图标走这条路径（见 `config/urls.py` 的 `PUBLIC_MEDIA_PREFIXES`）；评论附件走带权限校验的视图。只有在反向代理或 CDN 于同一公开路径提供这些前缀时，才设为 `false`。 |
 | `CADDY_MEDIA_ROOT` | 否 | 仅 docker-compose 使用。Caddy 读取上传文件的位置，默认 `/app/media`。当 `STORAGE_BACKEND=s3` 时设为 `/var/empty`——`media_data` 卷在切换后仍然存在，而 Caddy 读不到 `SERVE_MEDIA`，否则会继续提供此前残留的上传文件。 |
@@ -145,30 +225,6 @@ X 和 Discord 初始均关闭，使用专用的授权和发布页。回调路径
 登录后打开某个工作区，在侧栏选择**电商消息**，或访问 `/commerce/` 回到当前工作区的收件箱。成员需要 `use_inbox` 才能查看会话，还需要 `reply_from_inbox` 才能记录或编辑。该收件箱只保存手工录入的会话、草稿与状态变更；它不同步店铺消息，也不会向买家发送回复。
 
 关闭方式：设置 `COMMERCE_INBOX_ENABLED=false` 并重建 Web 服务。侧栏入口消失，相关地址返回 404。已有记录与社媒收件箱不受影响。
-
-<a id="docker-setup"></a>
-## 快速开始（Docker）
-
-```bash
-git clone https://github.com/wanchurk/wanchurk-studio.git
-cd wanchurk-studio
-cp .env.example .env
-```
-
-在本机的 `.env` 中将 `DATABASE_URL` 指向 Compose 内部的 `postgres` 服务，使用与数据库容器一致的库名、用户名和密码。不要把这些值提交到 Git。
-
-然后启动全部服务：
-
-```bash
-docker compose up -d --build
-docker compose exec app python manage.py createsuperuser
-```
-
-数据库迁移由 Compose 里的 `migrate` 服务在 `app` 与 `worker` 启动前自动执行，无需单独跑迁移。
-
-开发配置包含 Tailwind 服务。运行 `docker compose logs -f tailwind` 检查样式构建进度。
-
-打开 http://localhost:8000 即可使用。
 
 ## 纯本地开发（不用 Docker）
 
@@ -288,42 +344,19 @@ ruff format .
 
 ## 生产部署
 
-### VPS 上的 Docker Compose（推荐）
+### VPS 部署和升级
 
-```bash
-# 在服务器上：
-git clone https://github.com/wanchurk/wanchurk-studio.git
-cd wanchurk-studio
-cp .env.example .env
-# 编辑 .env：
-#   SECRET_KEY 和 ENCRYPTION_KEY_SALT：在本机生成并妥善保管，不要提交
-#   DEBUG=false
-#   ALLOWED_HOSTS=studio.example.com
-#   APP_URL=https://studio.example.com
-#   DATABASE_URL：在部署环境中配置，需与数据库服务一致
-
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.yml -f docker-compose.prod.yml exec app python manage.py createsuperuser
-```
-
-这会启动 5 个容器：app（Gunicorn）、worker、PostgreSQL、Caddy（自动 HTTPS），以及一个一次性 migrate 容器（启动时自动执行迁移）。把 `Caddyfile` 里的域名改成你的。
+首次安装按[正式部署步骤](#vps-setup)操作。升级前备份 PostgreSQL 和媒体卷，核对迁移计划并保留可回退版本。沿用首次部署的项目名、覆盖文件和密钥；使用上面的 `prod` 函数执行 `prod config -q`，审核通过后再运行 `prod up -d --build`、`prod ps -a` 和 `prod exec app python manage.py migrate --check`。不要用开发配置重建正式服务。
 
 在默认 `STORAGE_BACKEND=local` 下，Caddy 直接从 `media_data` 卷提供 `/media/`，因此大图与视频不占用 Gunicorn 工作线程，也支持字节范围请求（视频拖动进度）。没有该代理的部署仍可回退到 Django 自带的 `/media/` 路由。
-
-更新方式：
-
-```bash
-git pull
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-```
 
 ### 其他平台
 
 | 平台 | 配置文件 | 说明 |
 |----------|-------------|-------|
-| **Heroku** | `Procfile` + `app.json` | 从你的 GitHub 仓库导入。必须使用 Basic+ dyno（Eco dyno 会让 worker 无法工作）。 |
-| **Railway** | `railway.toml` | 模板会创建三个服务：web（Gunicorn，启动时执行 `migrate`）、worker（`python manage.py run_studio_worker`）与托管 PostgreSQL。Web 启动时的 `migrate` 会触发 `post_migrate` 钩子注册周期任务，因此排期开箱即用。 |
-| **Render** | `render.yaml` | Blueprint，含 web、worker 与 PostgreSQL。必须使用付费套餐。 |
+| **Heroku** | `Procfile` + `app.json` | 核对安装、迁移以及 Web 和独立 worker 的进程设置，确保后台任务不会因服务休眠而中断。 |
+| **Railway** | `railway.toml` | 核对 Web 服务、独立 worker 与 PostgreSQL 均已配置。上线前执行数据库迁移，不要假定导入仓库就自动完成。 |
+| **Render** | `render.yaml` | 用 Blueprint 核对 Web、worker 和 PostgreSQL 的配置与费用，再开始部署。 |
 
 所有使用临时文件系统的平台都需要 `STORAGE_BACKEND=s3`——S3 配置见 `.env.example`。
 
@@ -335,12 +368,12 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 
 **`MALLOC_ARENA_MAX`。** glibc 给每个线程一个 arena（最大 64 MB），上限为 `8 × nproc`，而容器会报告宿主机的核数，所以上限实际等于没有。本应用存在真实的线程抖动——发布器每 15 秒新建一个池，boto3 的托管传输每次下载再加十个线程——这些 arena 从不归还给系统。Heroku 上仓库的 `.profile` 已把它设为 2，web、worker、release 阶段与一次性 `heroku run` dyno 都生效；它写成默认值而非强制覆盖，所以你要调整时配置变量仍然优先。从 `Dockerfile` 构建的目标（Render、Railway、docker-compose）不读 `.profile`，若宿主机内存紧张，请在它们各自的环境配置里设置。
 
-各平台的详细步骤与成本拆分见 `architecture.md`。
+更多架构说明见[部署架构](development_specs/architecture.md)。
 
 <a id="signup-mode"></a>
 ### 限制注册
 
-自托管实例必须能从公网访问——平台要往这里回调 OAuth 与 Webhook——所以默认任何人找到域名都能注册。`SIGNUP_MODE` 用于控制：
+仅在本机试用无需开放公网。接收平台 OAuth 回调和 Webhook 时，请按平台要求提供可访问的 HTTPS 地址。默认允许公开注册，可用 `SIGNUP_MODE` 限制：
 
 | 取值 | 谁可以注册 |
 |---|---|
@@ -421,7 +454,8 @@ wanchurk-studio/
 
 ```bash
 python manage.py createsuperuser
-# Docker：docker compose exec app python manage.py createsuperuser
+# Docker：在上面的本机配置中用 dev，正式配置中用 prod
+# dev exec app python manage.py createsuperuser
 ```
 
 **回调地址：** 在任一平台注册应用时，把 OAuth 回调设为：
@@ -767,11 +801,13 @@ MCP 服务位于 `POST {APP_URL}/api/v1/mcp`，通过 Streamable HTTP 使用 JSO
 
 ## 故障排查
 
+以下 `dev` 命令对应[本机配置](#docker-setup)。如使用上面的 VPS 配置，改用 `prod`。
+
 **Docker：`postgres` 容器 unhealthy**
-`docker compose up` 后等 10–15 秒让健康检查通过再重试命令。用 `docker compose logs postgres` 查看日志。
+`dev up -d` 后等 10–15 秒让健康检查通过再重试命令。用 `dev logs postgres` 查看日志。
 
 **`python manage.py migrate` 报连接错误**
-确认 PostgreSQL 正在运行且健康。Docker 下 `docker compose ps` 应显示 postgres 为 "healthy"；本地下请确认 `.env` 里的 `DATABASE_URL` 与实际一致。
+确认 PostgreSQL 正在运行且健康。Docker 下 `dev ps` 应显示 postgres 为 "healthy"；本地下请确认 `.env` 里的 `DATABASE_URL` 与实际一致。
 
 **Tailwind 样式改动不生效**
 确认 Tailwind 监听在运行：`cd theme/static_src && npm run start`。仍不更新就 `npm run build` 完整重建。
@@ -783,7 +819,7 @@ MCP 服务位于 `POST {APP_URL}/api/v1/mcp`，通过 Streamable HTTP 使用 JSO
 Threads 用自己的 App ID，不是 Facebook 的。从 **Use cases → Access the Threads API → Settings** 取 `PLATFORM_THREADS_APP_ID` / `PLATFORM_THREADS_APP_SECRET`，并在同一面板注册 `{APP_URL}/social-accounts/callback/threads/`——Facebook 登录的回调列表不覆盖 Threads。详见 [Meta](#meta-connect) 一节。
 
 **后台任务没跑（帖子不发布）**
-确认 worker 在运行：`python manage.py run_studio_worker`。Docker 下看 `docker compose logs worker`。
+确认 worker 在运行：`python manage.py run_studio_worker`。Docker 下看 `dev logs worker`。
 
 **帖子一直卡在「发布中」**
 正常情况下不该停留。`confirm_pending_publishes` 每 60 秒运行一次并结清该状态：异步发布（TikTok 先接收上传再转码）会向平台确认，按平台给出的原因标记为已发布或失败；worker 在发布中途死掉的帖子会在 `PUBLISHER_STALE_PUBLISHING_TIMEOUT` 之后判为失败，从而重新可编辑、可重试。系统不会自动重发——无法区分「平台从未收到」与「平台已接收但我们崩溃前没记下」，而线上账号上的重复视频无法撤回。还有一种情况被刻意单独处理：平台已接收上传，但我们问不到结果，扫描会在 `PUBLISHER_UNCONFIRMED_TIMEOUT`（默认 6 小时）内持续核对，若始终得不到答案，则把帖子判为失败，文案提示用户**先到账号上确认再决定是否重发**，而不是直接重试——帖子可能已经在线。如果超过这个时间还卡在「发布中」，说明 worker 没在跑（见上）或被反复杀掉——检查它的内存。

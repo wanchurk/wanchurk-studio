@@ -1,14 +1,109 @@
 <p align="center">
-  <img src="static/img/wanchurk-studio-logo.png" alt="wanchurk-studio" width="150">
+  <a href="https://wanchurk-studio.com/"><img src="https://img.shields.io/badge/site-wanchurk--studio.com-176B56?style=for-the-badge" alt="Website: wanchurk-studio.com"></a>
+  <a href="https://kjpuzi.com"><img src="https://img.shields.io/badge/partner-kjpuzi.com-ea580c?style=for-the-badge" alt="Partner: kjpuzi.com"></a>
 </p>
+
+[简体中文](README.zh-CN.md) · [Product tour](https://wanchurk-studio.com/product/) · [First-post guide](https://wanchurk-studio.com/guide/)
+
+<img src="static/img/wanchurk-studio-logo.png" align="right" width="72" alt="wanchurk-studio">
 
 # wanchurk-studio
 
-**English** · [简体中文](README.zh-CN.md) &nbsp; | &nbsp; [Website](https://wanchurk-studio.com/) · [Product tour](https://wanchurk-studio.com/product/) · [User guide](https://wanchurk-studio.com/guide/)
+Manage multiple social accounts in one open-source workspace. Customize posts for each account, request client approval, schedule on a shared calendar and check delivery by destination.
 
-Plan a week of posts, review each account’s version and see which posts actually went live. Studio is an open-source social media workspace for teams that run more than one brand or channel. Use the [hosted site](https://wanchurk-studio.com/) or run it on your own infrastructure.
+**Prefer not to host it yourself?** Use [wanchurk-studio.com](https://wanchurk-studio.com/). [Sign up](https://wanchurk-studio.com/accounts/signup/) or [sign in](https://wanchurk-studio.com/accounts/login/), then connect the social accounts you manage. No server or installation required.
 
-[What’s new](#updates) · [Channels](#supported-platforms) · [Self-hosting](#self-host) · [API and MCP](#agents) · [License](LICENSE)
+**Want to self-host?** [Prepare your settings](#self-host), then choose [local Docker](#docker-setup) or [a production VPS](#vps-setup). You manage the server, integrations and backups.
+
+| Feature | What you need to do when self-hosting |
+| --- | --- |
+| Social platform APIs | Register your own apps where required, request permissions, set callback URLs and credentials, then authorize each account. The hosted site’s credentials, approvals and API quotas do not transfer. |
+| Studio REST API and MCP | Both run with the web app. Connect clients to your domain using authorization issued by your instance. No separate API server is needed. |
+| Collecting payments | Skip this for internal use. To charge customers, integrate your own merchant account and handle payment notifications, refunds and access. The hosted site’s subscription billing system is not included. It does not collect payments for you. |
+
+<a id="partners"></a>
+**Partner:** [跨境铺子 · kjpuzi.com](https://kjpuzi.com) provides product sourcing, marketplace operations and tools for cross-border sellers.
+
+[Installation](#self-host) · [APIs and payments](#connections) · [What’s new](#updates) · [Channels](#supported-platforms) · [API and MCP](#agents) · [License](LICENSE)
+
+<a id="self-host"></a>
+## Self-host Studio
+
+Install Git, Docker and a version of [Docker Compose](https://docs.docker.com/reference/compose-file/merge/) that supports `!override` and `!reset`. In a macOS or Linux terminal, complete step 1, then choose 2A or 2B. Keep development and production in separate directories. For upgrades, retain the existing `.env`, project name, volumes and encryption material.
+
+### 1. Download the code and prepare private settings
+
+```sh
+git clone https://github.com/wanchurk/wanchurk-studio.git
+cd wanchurk-studio
+umask 077
+printf '%s\n' '.git' '.env' '.env.*' 'media' 'backups' '*.sqlite3' >> .dockerignore
+cp -n .env.example .env
+```
+
+Open `.env` in an editor. Generate separate random values for `SECRET_KEY`, `ENCRYPTION_KEY_SALT` and `DB_PASSWORD`. A password manager can generate long hexadecimal strings that also work in a database URL. Replace the example values. Back up the key and salt and keep them stable across upgrades. Keep `.env` out of Git and the image build context.
+
+<a id="docker-setup"></a>
+### 2A. Try it on your computer
+
+Set `APP_URL` to `http://127.0.0.1:8000`. The development setup uses `DB_PASSWORD` to connect to the bundled PostgreSQL service. You can explore Studio without connecting social platforms or setting up payments.
+
+Save the YAML below as `../studio.local.yaml`, one directory above the repository. It binds the web app to your computer and keeps the database port private. Run the commands from the repository root in the same terminal.
+
+```yaml
+services:
+  app:
+    ports: !override ["127.0.0.1:8000:8000"]
+  postgres:
+    ports: !reset []
+```
+
+```sh
+dev() { docker compose -p studio-dev -f docker-compose.yml -f docker-compose.override.yml -f ../studio.local.yaml "$@"; }
+dev config -q && dev up -d --build
+dev ps -a
+dev exec app python manage.py createsuperuser
+curl -fsS http://127.0.0.1:8000/health/
+```
+
+Check that `migrate` exited successfully and that `app` and `worker` are running. Create the administrator when prompted, [sign in locally](http://127.0.0.1:8000/accounts/login/) and check the workspace and editor. For missing styles, inspect `dev logs tailwind` and run `dev exec tailwind npm run build` if needed. Keep this development setup off the public internet.
+
+<a id="vps-setup"></a>
+### 2B. Deploy to a VPS
+
+1. Point a domain you control to the server. Replace `studio.example.com` everywhere below. The bundled Caddy proxy needs ports 80 and 443 for HTTPS. Already running a proxy? Read the [deployment checklist](DEPLOY-kjpuzi.md) before starting another one.
+2. In `.env`, set `APP_DOMAIN=studio.example.com`, `APP_URL=https://studio.example.com`, `ALLOWED_HOSTS=studio.example.com` and `DEBUG=False`. Set `SIGNUP_MODE=invite` for invite-only registration or `SIGNUP_MODE=closed` for administrator-created accounts only. Configure your own email service for invitations and password resets.
+3. For the bundled database, set `DATABASE_URL` to use host `postgres`, port `5432`, database `wanchurk`, user `postgres` and the same password as `DB_PASSWORD`. Follow the URL format in `.env.example` and keep the value private.
+4. Save the YAML below as `../studio.edge.yaml`, one directory above the repository. This removes the default host ports for the web app and database. Run the commands from the repository root. **Stop if configuration or migration checks fail.**
+
+```yaml
+services:
+  app:
+    ports: !reset []
+  postgres:
+    ports: !reset []
+```
+
+```sh
+prod() { docker compose -p studio-prod -f docker-compose.yml -f docker-compose.prod.yml -f ../studio.edge.yaml "$@"; }
+prod config -q && prod up -d --build
+prod ps -a
+prod exec app python manage.py migrate --check
+prod exec app python manage.py check --deploy
+prod exec app python manage.py createsuperuser
+curl -fsS https://studio.example.com/health/
+```
+
+Check that `migrate` exited with code 0 and that `app`, `worker`, `postgres` and `caddy` are running. Verify HTTPS, sign-in, styles and draft storage, then set up backups using the [deployment checklist](DEPLOY-kjpuzi.md). The `dev` and `prod` functions last only for the current shell. In a new terminal, return to the repository root and define the relevant function again.
+
+<a id="connections"></a>
+### 3. Connect APIs and payments as needed
+
+- **Connect social accounts.** Expand the operator reference below and follow [Platform Credentials](#platform-credentials) for each channel. Register your own applications, use the exact HTTPS callbacks on your domain (not the hosted site) and supply credentials privately at runtime. Complete any required review, then have the account owner authorize access. Verify the selected account and permissions without publishing a test post.
+- **Call your Studio instance.** Sign in and open `/organizations/api-keys/docs/`. Authorize your client with the minimum workspace permissions and check them with a read-only `GET /api/v1/me/`. For MCP, use `https://studio.example.com/api/v1/mcp` with your domain.
+- **Charge customers.** Integrate your merchant account and build a checkout flow. A payment key alone cannot enable billing. Verify payment notifications, prevent duplicate access grants and update entitlements after refunds or cancellation. Test with the provider’s sandbox before collecting real payments.
+
+---
 
 ![Publishing calendar showing scheduled posts and filters by account and status](.github/assets/studio-calendar.webp)
 
@@ -58,23 +153,10 @@ The screenshots illustrate the workflow. Available channels, reports and control
 
 The table describes the code, not a guarantee that a hosted workspace has access. Platform approval, account type, operator settings and member permissions all matter. The optional manual commerce inbox is separate from the social inbox; it does not imply a live store connection.
 
-<a id="self-host"></a>
-## Start with Studio
-
-**Use the hosted service:** [Sign in](https://wanchurk-studio.com/accounts/login/) or [create an account](https://wanchurk-studio.com/accounts/signup/). The [first-post guide](https://wanchurk-studio.com/guide/) covers account selection, approval and delivery checks.
-
-**Self-host:** Start with [Docker Compose](#docker-setup), or use the [deployment checklist](DEPLOY-kjpuzi.md). Studio uses Django, PostgreSQL, HTMX, Alpine.js and Tailwind CSS. Bring your own domain and platform applications. Keep private configuration outside Git; the hosted service’s credentials and commercial configuration are not part of this repository.
-
 <a id="agents"></a>
 ## Connect a client
 
 The REST base is `/api/v1/` and the MCP endpoint is `/api/v1/mcp`. Start with a read-only scope check. Verify the workspace and permissions before you create, schedule or send anything. The [API and MCP reference](#integration-reference) lists the available operations.
-
-## Partners
-
-<a href="https://kjpuzi.com"><img src="https://img.shields.io/badge/partner-kjpuzi.com-ea580c?style=for-the-badge" alt="Partner: kjpuzi.com"></a>
-
-[kjpuzi.com](https://kjpuzi.com) is our partner for cross-border product sourcing, marketplace operations and tools for sellers.
 
 [Contributing](CONTRIBUTING.md) · [Report a security issue privately](SECURITY.md) · [AGPL-3.0](LICENSE)
 
@@ -82,10 +164,6 @@ The REST base is `/api/v1/` and the MCP endpoint is `/api/v1/mcp`. Start with a 
 
 <details>
 <summary><strong>Operator reference: installation, channel configuration, API and troubleshooting</strong></summary>
-
-### Hosted Version
-
-The [hosted service](https://wanchurk-studio.com/) is operated separately. The following instructions are for your own installation. Use the URL of **your** instance for all callbacks.
 
 ### Deploy from this repository
 
@@ -101,16 +179,18 @@ https://github.com/wanchurk/wanchurk-studio
 
 The repository must be public for a platform to fetch it on your behalf; otherwise connect your own GitHub account and select the repo. Manifests used on import: `Procfile` + `app.json` (Heroku), `render.yaml` (Render), `railway.toml` (Railway).
 
-After deploying, set these environment variables in your platform's dashboard:
+Review these settings before the first start. Each host supplies different defaults:
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `DJANGO_SETTINGS_MODULE` | Auto-set | `config.settings.production`. Set if deployment config has not placed it. |
-| `SECRET_KEY` | Auto-generated | Django secret key. Set from the platform manifest when you import the repo. |
-| `ENCRYPTION_KEY_SALT` | Auto-generated | Encryption salt. Set from the platform manifest when you import the repo. |
-| `DATABASE_URL` | Auto-provisioned | PostgreSQL connection string. Set automatically. |
+| `DJANGO_SETTINGS_MODULE` | Yes | Use `config.settings.production` in production. Verify the runtime setting. |
+| `SECRET_KEY` | Yes | Generate a Django secret or verify that the host generated one. |
+| `ENCRYPTION_KEY_SALT` | Yes | Generate and back up the encryption salt. Keep it stable on upgrades. |
+| `DATABASE_URL` | Yes | Verify the PostgreSQL connection URL. Some hosting manifests supply it. |
 | `ALLOWED_HOSTS` | Yes | Your app's domain, e.g. `studio.example.com` |
-| `APP_URL` | Yes | Full public URL, e.g. `https://studio.example.com` |
+| `APP_URL` | Yes | Full public origin, e.g. `https://studio.example.com`. |
+| `APP_DOMAIN` | Bundled Caddy | Hostname only, without a scheme or path. |
+| `DB_PASSWORD` | Bundled PostgreSQL | Generate a private value that matches your database URL. |
 | `STORAGE_BACKEND` | No | Set to `s3` for S3/R2 storage. Default: `local`. Heroku, Render, and Railway have ephemeral filesystems, so uploaded files are lost on redeploy without S3. |
 | `SERVE_MEDIA` | No | Only used with `STORAGE_BACKEND=local`. Default: `true`, so Django serves uploads at `/media/`. Those files are served **unauthenticated** — anyone with the path can fetch them. That is required in this mode: Instagram, Threads, Facebook, Pinterest, Google Business and dev.to fetch attachment URLs server-side when publishing, so `/media/` must be publicly reachable. Only the media library, avatars and workspace icons are exposed this way (`PUBLIC_MEDIA_PREFIXES` in `config/urls.py`); comment attachments go through a permission-checked view. Set to `false` only when a reverse proxy or CDN serves those prefixes on the same public path instead. |
 | `CADDY_MEDIA_ROOT` | No | docker-compose only. Where Caddy reads uploads from. Default: `/app/media`. Set to `/var/empty` when `STORAGE_BACKEND=s3` — the `media_data` volume survives the switch and Caddy cannot see `SERVE_MEDIA`, so it would otherwise keep serving whatever uploads were left behind. |
@@ -145,32 +225,6 @@ The manual shop inbox is off by default. To enable it, set `COMMERCE_INBOX_ENABL
 After signing in, open a workspace and choose **Commerce Messages** (电商消息) in the sidebar, or visit `/commerce/` to return to the current workspace's inbox. Members need `use_inbox` to see conversations and `reply_from_inbox` as well to record or edit them. This inbox stores manually entered conversations, drafts and status changes; it does not sync messages from shops or send replies to buyers.
 
 To turn it off, set `COMMERCE_INBOX_ENABLED=false` and recreate the web service. The sidebar entry disappears and its URLs return 404. Existing records and the social inbox are unchanged.
-
-<a id="docker-setup"></a>
-## Quick Start (Docker)
-
-```bash
-git clone https://github.com/wanchurk/wanchurk-studio.git
-cd wanchurk-studio
-cp .env.example .env
-```
-
-Set `DATABASE_URL` in your local `.env` to use the Compose service `postgres` as the database host. Match the database name and credentials configured in that container. Keep these values out of Git.
-
-Then start everything:
-
-```bash
-docker compose up -d --build
-docker compose exec app python manage.py createsuperuser
-```
-
-Database migrations run automatically via the `migrate` Compose service before
-the `app` and `worker` services start, so there is no separate migrate step.
-
-In the development stack, follow the stylesheet build with `docker compose logs -f tailwind`.
-
-Open http://localhost:8000 - you're running.
-
 
 ## Fully Local Development (without Docker)
 
@@ -290,42 +344,19 @@ ruff format .
 
 ## Production Deployment
 
-### Docker Compose on a VPS (recommended)
+### VPS installation and upgrades
 
-```bash
-# On your server:
-git clone https://github.com/wanchurk/wanchurk-studio.git
-cd wanchurk-studio
-cp .env.example .env
-# Edit .env:
-#   SECRET_KEY and ENCRYPTION_KEY_SALT: generate and store privately
-#   DEBUG=false
-#   ALLOWED_HOSTS=studio.example.com
-#   APP_URL=https://studio.example.com
-#   DATABASE_URL: set privately to match the database service
-
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.yml -f docker-compose.prod.yml exec app python manage.py createsuperuser
-```
-
-This starts 5 containers: app (Gunicorn), worker, PostgreSQL, Caddy (auto-HTTPS), and a one-shot migrate container that runs database migrations automatically on startup. Edit the `Caddyfile` with your domain.
+For a new installation, follow the [VPS steps](#vps-setup). Before upgrading, back up PostgreSQL and the media volume, review the migration plan and retain a rollback version. Reuse the original project name, override files and secrets. With the `prod` function above, run `prod config -q`, then `prod up -d --build` only after review. Check `prod ps -a` and `prod exec app python manage.py migrate --check`. Never recreate production with the development settings.
 
 With the default `STORAGE_BACKEND=local`, Caddy serves uploaded media directly from the `media_data` volume at `/media/`, so large images and video never occupy a Gunicorn worker thread and byte-range requests (video seeking) work. Django's own `/media/` route stays available as the fallback for deployments without this proxy.
-
-To update:
-
-```bash
-git pull
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-```
 
 ### Other Platforms
 
 | Platform | Config file | Notes |
 |----------|-------------|-------|
-| **Heroku** | `Procfile` + `app.json` | Import from your GitHub repo. Must use Basic+ dynos (Eco dynos break the worker). |
-| **Railway** | `railway.toml` | The template provisions three services: web (Gunicorn, runs `migrate` on startup), worker (`python manage.py run_studio_worker`), and managed PostgreSQL. The web service's startup `migrate` fires the `post_migrate` hooks that register the recurring tasks, so scheduling works out of the box. |
-| **Render** | `render.yaml` | Blueprint with web, worker, PostgreSQL. Must use paid tier. |
+| **Heroku** | `Procfile` + `app.json` | Check the release migration, web and worker process types. Use a setup that keeps the worker running. |
+| **Railway** | `railway.toml` | Verify that the web service, a separate worker and PostgreSQL are provisioned. Run migrations before serving traffic. Importing the repository alone does not verify these steps. |
+| **Render** | `render.yaml` | Review the Blueprint for web, worker and PostgreSQL settings and check costs before deploying. |
 
 All platforms with ephemeral filesystems require `STORAGE_BACKEND=s3` - see `.env.example` for S3 configuration.
 
@@ -337,14 +368,12 @@ All platforms with ephemeral filesystems require `STORAGE_BACKEND=s3` - see `.en
 
 **`MALLOC_ARENA_MAX`.** glibc gives each thread its own arena (up to 64 MB) capped at `8 x nproc`, and containers report the host's core count, so the cap is effectively unbounded. This app has real thread churn - the publisher builds a fresh pool every 15s and boto3's managed transfer adds ten threads per download - and those arenas are never returned to the OS. On Heroku this is already set to 2 by the repo's `.profile`, which applies to web, worker, the release phase and one-off `heroku run` dynos alike; it is written as a default rather than an override, so a config var still wins if you want to tune it. Deploy targets that build from the `Dockerfile` (Render, Railway, docker-compose) do not read `.profile` - set it in their own environment config if the host is memory-tight.
 
-See `architecture.md` for detailed per-platform instructions and cost breakdowns.
+See the [architecture notes](development_specs/architecture.md) for more detail.
 
 <a id="signup-mode"></a>
 ### Restricting Sign-up
 
-A self-hosted install has to be reachable from the internet — that is where
-the platforms deliver OAuth callbacks and webhooks — so by default anyone
-who finds the domain can create an account. `SIGNUP_MODE` controls that:
+Local evaluation does not require a public server. For OAuth callbacks and webhooks, provide a reachable HTTPS endpoint as required by each platform. Registration is open by default. Use `SIGNUP_MODE` to restrict it:
 
 | Value | Who may create an account |
 |---|---|
@@ -443,7 +472,8 @@ To connect social media accounts, you need API credentials from each platform's 
 
 ```bash
 python manage.py createsuperuser
-# Docker: docker compose exec app python manage.py createsuperuser
+# Docker: use dev for the local stack above or prod for production
+# dev exec app python manage.py createsuperuser
 ```
 
 **Redirect URI:** When registering your app on any platform, set the OAuth redirect URI to:
@@ -847,11 +877,13 @@ Add `{APP_URL}/api/v1/mcp` to an OAuth-capable client. Review the site, workspac
 
 ## Troubleshooting
 
+The `dev` commands below refer to the [local stack](#docker-setup). For the VPS setup above, use `prod` instead.
+
 **Docker: `postgres` container is unhealthy**
-Wait 10-15 seconds after `docker compose up` for the health check to pass, then retry your command. Check logs with `docker compose logs postgres`.
+Wait 10-15 seconds after `dev up -d` for the health check to pass, then retry your command. Check logs with `dev logs postgres`.
 
 **`python manage.py migrate` fails with connection errors**
-Make sure PostgreSQL is running and healthy. For Docker: `docker compose ps` should show postgres as "healthy". For local: verify the `DATABASE_URL` in `.env` matches your setup.
+Make sure PostgreSQL is running and healthy. For Docker: `dev ps` should show postgres as "healthy". For local: verify the `DATABASE_URL` in `.env` matches your setup.
 
 **Tailwind CSS changes not appearing**
 Make sure the Tailwind watcher is running: `cd theme/static_src && npm run start`. If styles still don't update, try `npm run build` for a full rebuild.
@@ -863,7 +895,7 @@ The redirect URI registered on the platform must exactly match `{APP_URL}/social
 Threads uses its own App ID, not the Facebook one. Set `PLATFORM_THREADS_APP_ID` / `PLATFORM_THREADS_APP_SECRET` from **Use cases → Access the Threads API → Settings**, and register `{APP_URL}/social-accounts/callback/threads/` in that same panel — the Facebook Login redirect URI list does not cover Threads. See the [Meta](#meta-connect) section.
 
 **Background tasks not running (posts not publishing)**
-Make sure the worker is running: `python manage.py run_studio_worker`. In Docker: check `docker compose logs worker`.
+Make sure the worker is running: `python manage.py run_studio_worker`. In Docker: check `dev logs worker`.
 
 **A post is stuck on "Publishing"**
 It shouldn't stay there. `confirm_pending_publishes` runs every 60s and settles anything in that status: asynchronous publishes (TikTok accepts the upload, then transcodes) are confirmed against the platform and marked published or failed with the platform's own reason, and a post whose worker died mid-publish is failed after `PUBLISHER_STALE_PUBLISHING_TIMEOUT` so it becomes editable and retryable again. It is never re-published automatically - we can't tell "the platform never saw it" from "the platform took it and we crashed before recording that", and a duplicate video on a live account can't be undone. A third case is kept distinct on purpose: when the platform accepted the upload but we can't reach it to ask what happened, the sweep keeps reconciling for `PUBLISHER_UNCONFIRMED_TIMEOUT` (6h by default) and, if it never learns the answer, fails the post with copy that tells the user to **check the account before republishing** rather than to try again - the post may already be live. If posts sit on "Publishing" for longer than that, the worker isn't running (see above) or is being killed repeatedly - check its memory.
