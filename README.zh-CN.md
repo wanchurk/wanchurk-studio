@@ -1,107 +1,92 @@
 <p align="center">
-  <img src="static/img/wanchurk-studio-logo.png" alt="wanchurk-studio" width="200">
+  <img src="static/img/wanchurk-studio-logo.png" alt="wanchurk-studio" width="150">
 </p>
 
-<p align="center">
-  <strong>开源的多平台社媒运营系统，面向跨境品牌、卖家与代运营团队。</strong>
-</p>
+# wanchurk-studio
 
-<p align="center">
-  <a href="README.md">English</a> · <strong>简体中文</strong>
-</p>
+[English](README.md) · **简体中文** &nbsp; | &nbsp; [官网](https://wanchurk-studio.com/) · [产品介绍](https://wanchurk-studio.com/product/) · [使用指南](https://wanchurk-studio.com/guide/)
 
-<p align="center">
-  <a href="https://wanchurk-studio.kjpuzi.com"><img src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E7%AB%99%E7%82%B9-wanchurk--studio.kjpuzi.com-16a34a?style=flat-square" alt="在线站点：wanchurk-studio.kjpuzi.com"></a>
-</p>
+把一周要发的内容排进日历，按账号调整文案和素材，交给同事或客户审核。发布后，逐个账号查看投递结果。wanchurk-studio 是面向跨境品牌、卖家和代运营团队的开源社媒工作台，可以[在线使用](https://wanchurk-studio.com/)，也可以自行部署。
 
-<p align="center">
-  <a href="https://kjpuzi.com"><img src="https://img.shields.io/badge/%E5%90%88%E4%BD%9C%E4%BC%99%E4%BC%B4-%E8%B7%A8%E5%A2%83%E9%93%BA%E5%AD%90%20kjpuzi.com-ea580c?style=for-the-badge" alt="合作伙伴：跨境铺子 kjpuzi.com"></a>
-</p>
+[近期更新](#updates) · [支持平台](#支持平台) · [自行部署](#self-host) · [API 与 MCP](#agents) · [许可证](LICENSE)
 
----
+![发布日历：查看排期，按账号和状态筛选帖子](.github/assets/studio-calendar.webp)
 
 ## 关于 wanchurk-studio
 
-wanchurk-studio 是自托管的多平台社媒运营系统，为跨境品牌、卖家与社媒代运营团队提供一个统一工作台：内容排期、多平台发布、统一收件箱、数据分析。界面以简体中文交付。
+比如周五要上新，Instagram 用多图展示细节，Facebook 需要附上商品链接，两份稿子都得等客户确认。你可以先写一份草稿，再给不同账号调整配图和文案。回到日历就能看出哪些帖子还在等审批、哪些已排好时间。如果只有一个账号投递异常，先查这个账号的记录，不必把整篇帖子再发一遍。
 
-**核心原则**
+<a id="updates"></a>
+## 近期更新
 
-- **直连官方 API** —— 发布与数据读取都走各平台一方接口，不经过第三方聚合层，每一次请求路径和失败原因都由你自己掌握。
-- **全渠道集中管理** —— Facebook、Instagram、TikTok、YouTube、Pinterest、Threads、Bluesky、Mastodon、Google Business Profile、DEV.to。
-- **团队与客户协作** —— 组织 → 工作区 → 成员三级权限；外部客户可用审批链接参与，无需注册账号。
-- **中文界面、可白标部署** —— 界面语言与品牌可替换，适合自有品牌与代运营交付。
-
-**技术栈**：Django + PostgreSQL + Tailwind CSS。一条 Docker 命令即可启动；可部署到 Railway、Render、Heroku，也可自建服务器。
-
-## 界面截图
-
-**发布与排期** —— 月历视图支持拖拽改期，配合投放时段队列、草稿、审批与已发布历史。
-
-![发布日历](.github/assets/studio-calendar.webp)
-
-| | |
-|---|---|
-| **内容编辑器** —— 逐平台改写文案与素材、实时预览、模板与字数统计。<br><img src=".github/assets/studio-post-editor.webp" alt="内容编辑器"> | **选题看板** —— 用看板流程先把选题排清楚，再转成帖子。<br><img src=".github/assets/studio-idea-board.webp" alt="选题看板"> |
-| **统一收件箱** —— 各渠道的评论、提及、私信与评价汇总到一个队列，支持常用回复。<br><img src=".github/assets/studio-social-inbox.webp" alt="社媒收件箱"> | **数据分析** —— 单帖与账号级指标、趋势图与互动拆解。<br><img src=".github/assets/studio-analytics.webp" alt="数据分析"> |
-| **素材库** —— 文件夹、标签、类型筛选，跨工作区共用选择器。<br><img src=".github/assets/studio-media-library.webp" alt="素材库"> | **接入平台** —— 使用你自己的开发者凭据接入支持的平台。<br><img src=".github/assets/studio-connect-channels.webp" alt="接入平台"> |
-| **已连接账号** —— 连接健康度、授权范围、令牌到期与逐账号状态。<br><img src=".github/assets/studio-connected-accounts.webp" alt="已连接账号"> | **团队成员** —— 组织 → 工作区 → 成员角色、邀请以及独立的客户角色。<br><img src=".github/assets/studio-members.webp" alt="团队成员"> |
-
-**通知** —— 按事件类型的偏好设置与工作区动态流。
-
-![通知](.github/assets/studio-notifications.webp)
+- **X 发布**：管理员可为指定组织开启。纯文字帖无需上传附件，也可在独立发布页添加支持的图片或视频。手动同步指标需单独开启。
+- **Discord 频道**：在 Discord 授权时选定目标频道，支持立即发送和定时发送。此功能不读取私人会话。
+- **登录与工作区**：Google 登录和 YouTube 渠道授权分开处理，已有账号需要本人确认关联。从个人主页切换工作区，排期前可检查失效的连接。
+- **REST 与 MCP**：客户端可先核对授权范围，再创建草稿。MCP 支持 OAuth、PKCE 和服务发现。详见[接入说明](#agents)。
 
 ## 功能
 
-| | |
-|---|---|
-| **多工作区与团队** | 不限数量的 组织 → 工作区 → 成员。细粒度 RBAC 与自定义角色、邀请，以及面向外部协作方的独立客户角色。 |
-| **内容编辑器** | 富文本编辑，逐平台改写文案与素材，版本历史、可复用模板、内容分类与标签、看板式选题板。 |
-| **日历与排期** | 可视化日历，按账号设置每周投放时段，命名队列自动把帖子排进下一个空位。 |
-| **发布引擎** | 直连一方 API（无聚合层）、自动重试、逐账号限流追踪，以及 90 天发布审计日志。 |
-| **审批流** | 可配置阶段（无 / 可选 / 内部 / 内部＋客户）、内部与外部串式评论、提醒与完整审计轨迹。 |
-| **统一社媒收件箱** | 各已接入平台的评论、提及、私信与评价集中一处，含情感分析、指派、串式回复与历史回填。 |
-| **数据分析** | 来自各平台原生 API 的单帖与账号级表现，含 KPI 卡片、7/30/90 天趋势图与可排序的全帖表（播放、互动、粉丝增长、触达、观看时长）。 |
-| **素材库** | 组织级与工作区级库，嵌套文件夹、自动生成的平台优化变体、替代文本（alt），编辑器内可直接搜索 Unsplash 图库。 |
-| **客户门户** | 免密 30 天魔法链接，客户无需注册即可审批或驳回帖子。 |
-| **通知** | 站内、邮件与 Webhook 三种投递，逐用户按事件类型配置偏好。 |
-| **安全与运维** | 令牌与凭据加密存储、Google SSO、Sentry 支持；组织删除设 14 天宽限期（YouTube 数据除外）。YouTube 连接与已复制的 API 数据在请求删除时立即移除。2FA（TOTP）在规划中。 |
-| **白标友好** | 按工作区配置品牌（Logo、配色）以及默认话题标签、首条评论与发布模板。 |
+| 工作环节 | 可以做什么 |
+| --- | --- |
+| 策划选题 | 在看板收集选题，套用发帖模板，从素材库挑选图片或视频。 |
+| 编写内容 | 选定目标账号，分别调整文案、附件和平台选项，对照预览效果。 |
+| 团队审批 | 提交内部审核，或邀请客户确认。团队备注和公开文案分开保存。 |
+| 安排发布 | 按工作区时区安排日期，或用固定时段队列排期。日历可按账号和状态筛选。 |
+| 处理互动 | 在社媒收件箱分派支持的评论、提及、私信和评价。回复可先存草稿。 |
+| 复盘表现 | 逐个账号查看投递结果，按时间范围对比平台返回的单帖和账号数据。 |
 
-## 合作伙伴
+## 界面截图
 
-<p>
-  <a href="https://kjpuzi.com"><img src="https://img.shields.io/badge/%E5%90%88%E4%BD%9C%E4%BC%99%E4%BC%B4-%E8%B7%A8%E5%A2%83%E9%93%BA%E5%AD%90%20kjpuzi.com-ea580c?style=for-the-badge" alt="合作伙伴：跨境铺子 kjpuzi.com"></a>
-</p>
+| 内容编辑器 | 数据分析 |
+| --- | --- |
+| ![选择账号、编辑文案和预览草稿](.github/assets/studio-post-editor.webp) | ![按时间范围查看渠道表现](.github/assets/studio-analytics.webp) |
 
-**[跨境铺子 kjpuzi.com](https://kjpuzi.com)** —— 跨境电商选品、平台运营与出海工具，本项目的中文运营实践伙伴。
+截图用于说明操作流程。实际可见的渠道、报表和操作取决于部署配置与账号权限。
 
 ## 支持平台
 
-| 平台 | 发布 | 评论 | 私信 | 数据 |
-|---|:---:|:---:|:---:|:---:|
-| <img src="https://cdn.simpleicons.org/facebook" width="16" height="16"> Facebook | ✓ | ✓ | ✓ | ✓ |
-| <img src="https://cdn.simpleicons.org/instagram" width="16" height="16"> Instagram | ✓ | ✓ | ✓ | ✓ |
-| <img src="https://cdn.simpleicons.org/instagram" width="16" height="16"> Instagram（直连） | ✓ | ✓ | ✓ | ✓ |
-| <img src="https://cdn.simpleicons.org/tiktok" width="16" height="16"> TikTok | ✓ | — | — | ✓ |
-| <img src="https://cdn.simpleicons.org/youtube" width="16" height="16"> YouTube | ✓ | ✓ | — | ✓ |
-| <img src="https://cdn.simpleicons.org/pinterest" width="16" height="16"> Pinterest | ✓ | — | — | ✓ |
-| <img src="https://cdn.simpleicons.org/threads" width="16" height="16"> Threads | ✓ | ✓ | — | ✓ |
-| <img src="https://cdn.simpleicons.org/bluesky" width="16" height="16"> Bluesky | ✓ | ✓ | — | — |
-| <img src="https://api.iconify.design/logos/google-icon.svg" width="16" height="16"> Google Business Profile | ✓ | — | — | ✓ |
-| <img src="https://cdn.simpleicons.org/mastodon" width="16" height="16"> Mastodon | ✓ | ✓ | — | — |
-| <img src="https://cdn.simpleicons.org/devdotto/000000" width="16" height="16"> DEV.to | ✓ | — | — | — |
+| 渠道 | 主要用途 |
+| --- | --- |
+| Facebook 公共主页、Instagram 专业账号 | 按授权范围发布、处理评论和私信、查看数据。Instagram 支持关联公共主页和直接登录两种接入方式。 |
+| TikTok | 确认创作者账号及发布选项后投递视频，按权限查看账号或视频数据。仅连接账号不会发布视频。 |
+| YouTube、Threads | 发布内容、处理评论、查看可用指标。 |
+| Pinterest、Google 商家资料 | 向获授权的账号发布内容，查看平台提供的数据。 |
+| Bluesky、Mastodon | 发布内容、参与对话。 |
+| DEV.to | 发布文章。 |
+| X、Discord | 可选的独立发布入口。X 限指定组织，Discord 只发往授权时选择的频道。 |
+
+这里列的是代码支持的功能，不代表托管站向每个工作区开放。能否使用取决于平台审批、账号类型、部署开关和成员权限。可选的手工电商信箱与社媒收件箱分开，出现信箱入口不代表已连通真实店铺。
+
+<a id="self-host"></a>
+## 开始使用
+
+**在线使用**：[登录](https://wanchurk-studio.com/accounts/login/)或[创建账号](https://wanchurk-studio.com/accounts/signup/)。[首次发帖指南](https://wanchurk-studio.com/guide/)介绍如何选择账号、送审、排期和核对结果。
+
+**自行部署**：可从 [Docker 快速开始](#docker-setup) 入手，正式上线前核对[部署清单](DEPLOY-kjpuzi.md)。项目使用 Django、PostgreSQL、HTMX、Alpine.js 和 Tailwind CSS。请使用自己的域名和平台应用，敏感配置放在仓库外。公开版本不包含托管站的凭据和商业配置。
+
+<a id="agents"></a>
+## 接入客户端
+
+REST 根路径为 `/api/v1/`，MCP 地址为 `/api/v1/mcp`。先用只读请求核对当前工作区和权限，再决定是否创建草稿、安排发布或发送消息。操作清单见 [API 与 MCP 参考](#integration-reference)。
+
+## 合作伙伴
+
+[跨境铺子 · kjpuzi.com](https://kjpuzi.com) 提供跨境卖家在多账号运营和内容排期中的使用反馈。
+
+[参与贡献](CONTRIBUTING.md) · [私下报告安全问题](SECURITY.md) · [AGPL-3.0 许可证](LICENSE)
 
 ---
 
+<details>
+<summary><strong>部署与开发文档：安装、渠道配置、API 和故障排查</strong></summary>
+
 ### 托管版
 
-托管版直接运行本仓库，无需自行安装与维护。
-
-想自托管，从下面任选一种方式。
+[在线服务](https://wanchurk-studio.com/)独立运营。以下说明供自行部署使用，回调地址请填写**你自己实例的域名**。
 
 ### 从本仓库部署
 
-复制本仓库地址，在你选择的平台上指向它即可。各平台读取仓库里已有的清单文件，无需预先配置：
+在部署平台中导入下方仓库，核对清单中的服务和存储配置后再部署。
 
 ```
 https://github.com/wanchurk/wanchurk-studio
@@ -121,8 +106,8 @@ https://github.com/wanchurk/wanchurk-studio
 | `SECRET_KEY` | 自动生成 | Django 密钥。导入仓库时由平台清单生成。 |
 | `ENCRYPTION_KEY_SALT` | 自动生成 | 加密盐。导入仓库时由平台清单生成。 |
 | `DATABASE_URL` | 自动提供 | PostgreSQL 连接串，自动设置。 |
-| `ALLOWED_HOSTS` | 是 | 你的域名，例如 `your-app.herokuapp.com` |
-| `APP_URL` | 是 | 完整公开地址，例如 `https://your-app.herokuapp.com` |
+| `ALLOWED_HOSTS` | 是 | 你的域名，例如 `studio.example.com` |
+| `APP_URL` | 是 | 完整公开地址，例如 `https://studio.example.com` |
 | `STORAGE_BACKEND` | 否 | 设为 `s3` 使用 S3/R2。默认 `local`。Heroku、Render、Railway 文件系统是临时的，不接 S3 时重新部署会丢上传文件。 |
 | `SERVE_MEDIA` | 否 | 仅在 `STORAGE_BACKEND=local` 时使用。默认 `true`，由 Django 在 `/media/` 提供上传文件。这些文件是**未经鉴权**的：拿到路径即可访问。该模式下这是必需的——Instagram、Threads、Facebook、Pinterest、Google Business 与 dev.to 在发布时会由服务端抓取附件地址，所以 `/media/` 必须可被公网访问。只有素材库、头像与工作区图标走这条路径（见 `config/urls.py` 的 `PUBLIC_MEDIA_PREFIXES`）；评论附件走带权限校验的视图。只有在反向代理或 CDN 于同一公开路径提供这些前缀时，才设为 `false`。 |
 | `CADDY_MEDIA_ROOT` | 否 | 仅 docker-compose 使用。Caddy 读取上传文件的位置，默认 `/app/media`。当 `STORAGE_BACKEND=s3` 时设为 `/var/empty`——`media_data` 卷在切换后仍然存在，而 Caddy 读不到 `SERVE_MEDIA`，否则会继续提供此前残留的上传文件。 |
@@ -136,10 +121,18 @@ https://github.com/wanchurk/wanchurk-studio
 | `EMAIL_HOST_PASSWORD` | 否 | SMTP 密码 |
 | `GOOGLE_AUTH_CLIENT_ID` | 否 | Google OAuth 登录用，见 [Google Cloud Console](https://console.cloud.google.com/) → Credentials。 |
 | `GOOGLE_AUTH_CLIENT_SECRET` | 否 | Google OAuth 密钥 |
-| `CUSTOM_SIGNUP_URL` | 否 | 「注册」链接指向的位置，例如候补名单或营销页：登录页的链接、向不存在账号的邮箱发重置邮件时的跳转、以及所有者删除组织后的跳转。必须是 `http(s)://` 地址或以 `/` 开头的路径。默认使用内置的 `/accounts/signup/`。在 `SIGNUP_MODE=open` 下该页面无论哪种设置都保持可访问（便于你的页面链回）；在 `invite` 或 `closed` 下，不允许注册的访客都会被重定向到这里（见[限制注册](#限制注册)）。已有待接受邀请的用户仍走内置注册页，因为只有它能接受邀请（`closed` 模式除外，该模式下邀请无法创建账号）。 |
+| `CUSTOM_SIGNUP_URL` | 否 | 「注册」链接指向的位置，例如候补名单或营销页：登录页的链接、向不存在账号的邮箱发重置邮件时的跳转、以及所有者删除组织后的跳转。必须是 `http(s)://` 地址或以 `/` 开头的路径。默认使用内置的 `/accounts/signup/`。在 `SIGNUP_MODE=open` 下该页面无论哪种设置都保持可访问（便于你的页面链回）；在 `invite` 或 `closed` 下，不允许注册的访客都会被重定向到这里（见[限制注册](#signup-mode)）。已有待接受邀请的用户仍走内置注册页，因为只有它能接受邀请（`closed` 模式除外，该模式下邀请无法创建账号）。 |
 | `UNSPLASH_ACCESS_KEY` | 否 | 启用编辑器内的 Unsplash 图库搜索。在 [unsplash.com/developers](https://unsplash.com/developers) 创建免费应用。 |
 
-社媒 API 密钥见[平台凭据](#平台凭据)。完整变量清单见 `.env.example`。
+社媒 API 密钥见[平台凭据](#平台凭据)。基础变量示例见 `.env.example`。
+
+### 独立渠道与工作区权限
+
+X 和 Discord 初始均关闭，使用专用的授权和发布页。回调路径分别为 `/social-accounts/callback/x/` 和 `/social-accounts/callback/discord/`。请使用自己的应用。两者都要求 HTTPS、数据库会话、已配置加密盐、关闭调试且未配置 Sentry DSN。启用前还需核实回调日志脱敏和发布权限。
+
+- X：`STUDIO_X_ENABLED` 还需要 `STUDIO_X_ORGANIZATION_ID` 指定一个组织。`STUDIO_X_METRICS_ENABLED` 单独控制手动指标同步。
+- Discord：`STUDIO_DISCORD_ENABLED` 是实例级开关，不是单组织开关。成员仍须有相应权限，并通过 Discord 选择目标频道。
+- Google 登录仅用于进入 Studio；管理 YouTube 账号还需走独立的渠道授权流程。
 
 ### 可选：电商消息
 
@@ -149,19 +142,16 @@ https://github.com/wanchurk/wanchurk-studio
 
 关闭方式：设置 `COMMERCE_INBOX_ENABLED=false` 并重建 Web 服务。侧栏入口消失，相关地址返回 404。已有记录与社媒收件箱不受影响。
 
+<a id="docker-setup"></a>
 ## 快速开始（Docker）
 
 ```bash
-git clone <your-repo-url> wanchurk-studio
+git clone https://github.com/wanchurk/wanchurk-studio.git
 cd wanchurk-studio
 cp .env.example .env
 ```
 
-编辑 `.env`，把 `DATABASE_URL` 指向 Docker 服务名：
-
-```
-DATABASE_URL=postgres://postgres:***@postgres:5432/wanchurk_studio
-```
+在本机的 `.env` 中将 `DATABASE_URL` 指向 Compose 内部的 `postgres` 服务，使用与数据库容器一致的库名、用户名和密码。不要把这些值提交到 Git。
 
 然后启动全部服务：
 
@@ -172,7 +162,7 @@ docker compose exec app python manage.py createsuperuser
 
 数据库迁移由 Compose 里的 `migrate` 服务在 `app` 与 `worker` 启动前自动执行，无需单独跑迁移。
 
-Tailwind 由 `tailwind` 服务自动编译。首次构建约需 60–90 秒（在新容器里执行 `npm install`），之后启动是秒级。可用 `docker compose logs -f tailwind` 观察进度。
+开发配置包含 Tailwind 服务。运行 `docker compose logs -f tailwind` 检查样式构建进度。
 
 打开 http://localhost:8000 即可使用。
 
@@ -190,7 +180,7 @@ Tailwind 由 `tailwind` 服务自动编译。首次构建约需 60–90 秒（�
 **1. 克隆并配置**
 
 ```bash
-git clone <your-repo-url> wanchurk-studio
+git clone https://github.com/wanchurk/wanchurk-studio.git
 cd wanchurk-studio
 cp .env.example .env
 ```
@@ -298,18 +288,18 @@ ruff format .
 
 ```bash
 # 在服务器上：
-git clone <your-repo-url> wanchurk-studio
+git clone https://github.com/wanchurk/wanchurk-studio.git
 cd wanchurk-studio
 cp .env.example .env
 # 编辑 .env：
-#   SECRET_KEY=<生成一段 50 位以上随机字符串>
+#   SECRET_KEY 和 ENCRYPTION_KEY_SALT：在本机生成并妥善保管，不要提交
 #   DEBUG=false
-#   ALLOWED_HOSTS=yourdomain.com
-#   APP_URL=https://yourdomain.com
-#   DATABASE_URL=postgres://postgres:***@postgres:5432/wanchurk_studio
+#   ALLOWED_HOSTS=studio.example.com
+#   APP_URL=https://studio.example.com
+#   DATABASE_URL：在部署环境中配置，需与数据库服务一致
 
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-docker compose exec app python manage.py createsuperuser
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec app python manage.py createsuperuser
 ```
 
 这会启动 5 个容器：app（Gunicorn）、worker、PostgreSQL、Caddy（自动 HTTPS），以及一个一次性 migrate 容器（启动时自动执行迁移）。把 `Caddyfile` 里的域名改成你的。
@@ -343,6 +333,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 
 各平台的详细步骤与成本拆分见 `architecture.md`。
 
+<a id="signup-mode"></a>
 ### 限制注册
 
 自托管实例必须能从公网访问——平台要往这里回调 OAuth 与 Webhook——所以默认任何人找到域名都能注册。`SIGNUP_MODE` 用于控制：
@@ -418,6 +409,8 @@ wanchurk-studio/
 
 ## 平台凭据
 
+下方配置块只列变量名。请在私有部署环境设置对应值，不要写入仓库。
+
 接入社媒账号需要各平台开发者后台的 API 凭据。可以通过 `.env` 环境变量配置（见 `.env.example`），也可以按组织在 Django admin（`{APP_URL}/admin/` → **Credentials → Platform credentials**，仅超级用户）里设置。两处都配置时，`.env` 优先。
 
 **admin 入口（仅超级用户）：** `{APP_URL}/admin/`（例如 `https://app.example.com/admin/`）仅限超级用户，只有他们能查看或编辑平台凭据。若还没有超级用户，先创建一个再登录打开 **Credentials → Platform credentials**：
@@ -437,6 +430,7 @@ python manage.py createsuperuser
 
 > **TikTok：** 用 `social1` 而不是 `tiktok` —— TikTok 会拒绝包含其品牌名的回调地址。详见 [TikTok](#tiktok) 一节。
 
+<a id="meta-connect"></a>
 ### Meta（Facebook、Instagram、Threads）
 
 Facebook 与 Instagram 共用同一套 Meta 应用凭据。Threads 运行在同一个 Meta 应用上但使用**独立的应用身份**——自己的 App ID、App Secret 与回调列表（见下方第 6–7 步）。
@@ -480,11 +474,11 @@ Facebook 与 Instagram 共用同一套 Meta 应用凭据。Threads 运行在同�
    > `comments` 与 `mentions` 属于 **Instagram** 对象而非 Page——Page 只接受自己的字段（`feed`、`mention`、`messages` 等）。连接时 Studio 会自动订阅 Instagram *账号*，但对象级配置只能在面板里做。不做的话，Instagram 评论只能通过 5 分钟轮询到达，提及完全收不到。
 6. 设置环境变量：
    ```
-   PLATFORM_FACEBOOK_APP_ID=your-app-id
-   PLATFORM_FACEBOOK_APP_SECRET=your-app-secret
+   PLATFORM_FACEBOOK_APP_ID
+   PLATFORM_FACEBOOK_APP_SECRET
    # 可选：面向机构/多主体的 Facebook Login for Business 配置 ID
-   PLATFORM_FACEBOOK_CONFIG_ID=your-configuration-id
-   FACEBOOK_WEBHOOK_VERIFY_TOKEN=your-random-verify-token
+   PLATFORM_FACEBOOK_CONFIG_ID
+   FACEBOOK_WEBHOOK_VERIFY_TOKEN
    ```
    设置 `PLATFORM_FACEBOOK_CONFIG_ID` 后，Facebook 与 Facebook 登录版 Instagram 连接器会使用该 Login for Business 配置，而不是临时下发 `scope` 列表。所需权限与资产选择都要在 Meta 的配置里设置，并纳入所有应可登录的业务主体。该配置同样要包含 `instagram_manage_messages` 与 `pages_manage_metadata`；改代码里的 scope 列表不会改变 Meta 的配置。
 7. **Threads：**「Access the Threads API」用例有自己的 App ID、App Secret 与回调。进入 **Use cases → Access the Threads API → Settings** 添加回调：
@@ -493,8 +487,8 @@ Facebook 与 Instagram 共用同一套 Meta 应用凭据。Threads 运行在同�
    ```
    然后复制 **Threads App ID** 与 **Threads App Secret**（也在 **App settings → Basic** 里，与 Facebook 的并列且不同），设置：
    ```
-   PLATFORM_THREADS_APP_ID=your-threads-app-id
-   PLATFORM_THREADS_APP_SECRET=your-threads-app-secret
+   PLATFORM_THREADS_APP_ID
+   PLATFORM_THREADS_APP_SECRET
    ```
    这两项没有回退：未同时设置前，Threads 在接入页显示为**未配置**。把 Facebook App ID 用于 Threads 会报错 `4476002`。
 
@@ -547,9 +541,9 @@ Instagram（直连）连接器使用 **Instagram API with Instagram Login**—�
    - **Verify token：** `.env` 里 `INSTAGRAM_LOGIN_WEBHOOK_VERIFY_TOKEN` 的值（任意随机串；先生成并写入环境变量再点 Verify and save）。验证通过后订阅 `messages`、`comments`、`mentions`。
 6. 设置环境变量：
    ```
-   PLATFORM_INSTAGRAM_APP_ID=your-instagram-app-id
-   PLATFORM_INSTAGRAM_APP_SECRET=your-instagram-app-secret
-   INSTAGRAM_LOGIN_WEBHOOK_VERIFY_TOKEN=your-random-verify-token
+   PLATFORM_INSTAGRAM_APP_ID
+   PLATFORM_INSTAGRAM_APP_SECRET
+   INSTAGRAM_LOGIN_WEBHOOK_VERIFY_TOKEN
    ```
 
 ### TikTok
@@ -564,8 +558,8 @@ Instagram（直连）连接器使用 **Instagram API with Instagram Login**—�
 5. 注意 TikTok 使用 **Client Key**（不是 Client ID）。从应用面板复制 **Client Key** 与 **Client Secret**
 6. 设置环境变量：
    ```
-   PLATFORM_TIKTOK_CLIENT_KEY=your-client-key
-   PLATFORM_TIKTOK_CLIENT_SECRET=your-client-secret
+   PLATFORM_TIKTOK_CLIENT_KEY
+   PLATFORM_TIKTOK_CLIENT_SECRET
    ```
 7. 生产审核时，在 TikTok **Sandbox** 上录制演示视频，展示所申请的每个 scope 的实际使用。
 
@@ -598,8 +592,8 @@ YouTube 分析使用原生频道报告：播放次数、总观看时长、平均
    - **Google Business Profile：** `https://www.googleapis.com/auth/business.manage`
 7. 设置环境变量：
    ```
-   PLATFORM_GOOGLE_CLIENT_ID=your-client-id
-   PLATFORM_GOOGLE_CLIENT_SECRET=your-client-secret
+   PLATFORM_GOOGLE_CLIENT_ID
+   PLATFORM_GOOGLE_CLIENT_SECRET
    ```
 
 ### Pinterest
@@ -613,8 +607,8 @@ YouTube 分析使用原生频道报告：播放次数、总观看时长、平均
 4. 必需 scope：`user_accounts:read`、`boards:read`、`boards:write`、`pins:read`、`pins:write`
 5. 设置环境变量：
    ```
-   PLATFORM_PINTEREST_APP_ID=your-app-id
-   PLATFORM_PINTEREST_APP_SECRET=your-app-secret
+   PLATFORM_PINTEREST_APP_ID
+   PLATFORM_PINTEREST_APP_SECRET
    ```
 
 ### Bluesky
@@ -641,7 +635,7 @@ YouTube 分析使用原生频道报告：播放次数、总观看时长、平均
 
 ## 收件箱：回填历史消息
 
-各平台的收件箱能力见上方[支持平台](#支持平台)表格。
+渠道概览见[支持平台](#支持平台)。能否获取消息还需逐项核对平台和授权范围。
 
 回填历史消息（例如最近 7 天）：
 
@@ -670,31 +664,16 @@ python manage.py diagnose_facebook --account-id <uuid>
 
 它会报告令牌实际获得的 scope（缺 `pages_manage_engagement` 就是首条评论失败的原因）、哪个应用订阅了该 Page 以及订阅了哪些字段（评论走 `feed`）、以及评论是否可读。加 `--subscribe` 可就地修复缺失的 Page 订阅，加 `--json` 输出便于粘贴进事故记录。
 
+<a id="integration-reference"></a>
 ## 面向 Agent 的 API 与 MCP
 
 wanchurk-studio 提供 REST API 与 MCP（Model Context Protocol）服务，便于 Agent 与脚本读取分析、管理素材、创建或排期帖子。两者共用同一套认证、权限模型、限流与审计日志。按你的客户端选择协议即可。
 
-**Base URL：** `{APP_URL}/api/v1/`（例如 `https://your-studio.example.com/api/v1/`）
+**Base URL：** `{APP_URL}/api/v1/`（例如 `https://studio.example.com/api/v1/`）
 
 ### 认证
 
-在 **组织 → API Keys** 签发 API key。Key 限定在工作区内，可白名单到指定社媒账号，并继承签发者工作区权限的子集。吊销立即生效。以 Bearer 方式发送：
-
-密钥以 `sk_live_…` 前缀签发。此前签发的前缀仍然有效，但新密钥不再使用它。
-
-推荐用请求头。只能拼 URL 的工具——例如 Bubble 的 API Connector——也可以把同一把 key 放在查询参数里。查询参数方式同样受 HTTPS 限制（明文 HTTP 一律拒绝），也计入同一套限流：
-
-```
-{APP_URL}/api/v1/me/?api_key=sk_live_...
-```
-
-注意：URL 里的 key 会进入服务器访问日志、浏览器历史与调用工具自身的请求记录。客户端能设请求头时请优先用请求头；一旦泄露立刻吊销。
-
-```
-Authorization: Bearer ***
-```
-
-同时发送标明客户端的 `User-Agent`（例如 `User-Agent: my-agent/1.0`）。托管服务默认开启 Cloudflare 的 Browser Integrity Check，它会在请求到达应用之前，用 `403` 加纯文本 `error code: 1010` 拒绝 Python 标准库默认值（`Python-urllib/3.x`）。任何自定义值都能通过；`requests`、`httpx`、curl 与 Node 客户端本身就会发送。
+先在工作区内查看可用权限，只授予客户端所需范围。优先使用 OAuth 授权。使用 API 密钥时，通过客户端的安全存储和 HTTPS 请求头传递，不写入网址、终端历史或版本库。`GET /api/v1/me/` 可核对调用方身份和工作区权限。
 
 权限键：`create_posts`、`publish_directly`、`upload_media`、`view_analytics`、`use_inbox`、`reply_from_inbox`。每个端点要求相应权限，缺失返回 `403`。
 
@@ -767,16 +746,7 @@ MCP 服务位于 `POST {APP_URL}/api/v1/mcp`，通过 Streamable HTTP 使用 JSO
 
 ### 连接 MCP 客户端
 
-服务位于 `{APP_URL}/api/v1/mcp`，支持两种认证方式，按你的客户端选择。
-
-**Claude Desktop（及其他原生 OAuth 连接器）。** 打开 **Settings → Connectors → Add custom connector**，命名并填入服务地址 `{APP_URL}/api/v1/mcp`。Claude 会自行注册（Dynamic Client Registration）并打开浏览器登录 wanchurk-studio 授权——**无需 API key**。任何工作区成员都可连接；连接以**其本人**的工作区权限运作（只读角色只拿到读取类工具，发布/排期/上传需相应权限），操作对象是其最近活跃的工作区。要求 Studio 通过公开的 **https** 地址提供服务。
-
-**Claude Code、Cursor、自定义 Agent（静态 API key）。** 客户端指向同一地址，以 Bearer 方式发送 API key（`Authorization: Bearer *** Code 示例：
-
-```bash
-claude mcp add --transport http wanchurk-studio {APP_URL}/api/v1/mcp \
-  --header "Authorization: Bearer ***"
-```
+在支持 OAuth 的客户端添加 `{APP_URL}/api/v1/mcp`，在浏览器中检查站点、工作区及权限后自行确认。支持 PKCE 的客户端可通过服务发现获取授权信息。先运行 `tools/list` 查看提供的工具，再使用只读工具。存回复草稿和实际发送是两个不同操作。
 
 ## 技术栈
 
@@ -806,7 +776,7 @@ claude mcp add --transport http wanchurk-studio {APP_URL}/api/v1/mcp \
 平台上注册的回调必须与 `{APP_URL}/social-accounts/callback/{platform}/` 完全一致。检查 `.env` 的 `APP_URL` 与你访问的地址是否一致（包括 `http`/`https` 与端口）。
 
 **Threads：报「No app ID was provided in the request」（错误 `4476002`）**
-Threads 用自己的 App ID，不是 Facebook 的。从 **Use cases → Access the Threads API → Settings** 取 `PLATFORM_THREADS_APP_ID` / `PLATFORM_THREADS_APP_SECRET`，并在同一面板注册 `{APP_URL}/social-accounts/callback/threads/`——Facebook 登录的回调列表不覆盖 Threads。详见 [Meta](#metafacebook-instagramthreads) 一节。
+Threads 用自己的 App ID，不是 Facebook 的。从 **Use cases → Access the Threads API → Settings** 取 `PLATFORM_THREADS_APP_ID` / `PLATFORM_THREADS_APP_SECRET`，并在同一面板注册 `{APP_URL}/social-accounts/callback/threads/`——Facebook 登录的回调列表不覆盖 Threads。详见 [Meta](#meta-connect) 一节。
 
 **后台任务没跑（帖子不发布）**
 确认 worker 在运行：`python manage.py run_studio_worker`。Docker 下看 `docker compose logs worker`。
@@ -816,6 +786,8 @@ Threads 用自己的 App ID，不是 Facebook 的。从 **Use cases → Access t
 
 **生产环境上传的图片 404（Instagram/Facebook/Pinterest 发帖失败）**
 `STORAGE_BACKEND=local` 时 `/media/` 必须可被公网访问。检查 `SERVE_MEDIA` 未设为 `false`（除非反向代理在同一路径提供 `MEDIA_ROOT`），并确认 `MEDIA_ROOT` 在持久化卷上。这些平台会在服务端抓取附件地址，那里的 404 会导致发布失败，不只是缩略图裂开。
+
+</details>
 
 ## 贡献
 

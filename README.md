@@ -1,113 +1,92 @@
 <p align="center">
-  <img src="static/img/wanchurk-studio-logo.png" alt="wanchurk-studio" width="200">
+  <img src="static/img/wanchurk-studio-logo.png" alt="wanchurk-studio" width="150">
 </p>
 
-<p align="center">
-  <strong>Open-source social media management for creators, agencies, and SMBs.</strong><br>
-  <sub>开源的多平台社媒运营系统，面向跨境品牌、卖家与代运营团队。</sub>
-</p>
+# wanchurk-studio
 
-<p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
-</p>
+**English** · [简体中文](README.zh-CN.md) &nbsp; | &nbsp; [Website](https://wanchurk-studio.com/) · [Product tour](https://wanchurk-studio.com/product/) · [User guide](https://wanchurk-studio.com/guide/)
 
-<p align="center">
-  <a href="https://wanchurk-studio.kjpuzi.com"><img src="https://img.shields.io/badge/live-wanchurk--studio.kjpuzi.com-16a34a?style=flat-square" alt="Live: wanchurk-studio.kjpuzi.com"></a>
-</p>
+Plan a week of posts, review each account’s version and see which posts actually went live. Studio is an open-source social media workspace for teams that run more than one brand or channel. Use the [hosted site](https://wanchurk-studio.com/) or run it on your own infrastructure.
 
-<p align="center">
-  <a href="https://kjpuzi.com"><img src="https://img.shields.io/badge/partner-kjpuzi.com-ea580c?style=for-the-badge" alt="Partner: kjpuzi.com"></a>
-</p>
+[What’s new](#updates) · [Channels](#supported-platforms) · [Self-hosting](#self-host) · [API and MCP](#agents) · [License](LICENSE)
 
----
+![Publishing calendar showing scheduled posts and filters by account and status](.github/assets/studio-calendar.webp)
 
 ## About wanchurk-studio
 
-wanchurk-studio is a self-hosted multi-platform social media operations platform for cross-border brands, sellers, and social media agencies. It brings content scheduling, multi-platform publishing, a unified inbox, and analytics into one workspace. The UI ships in Simplified Chinese.
+Suppose your team is launching a product on Friday. The Instagram post needs a carousel, the Facebook post needs a link and the client wants to sign off before either goes out. Start with one draft, adjust the copy and media by account, then check the approval status and scheduled time in the calendar. If one destination needs attention, check its delivery record before retrying.
 
-**Core principles**
+<a id="updates"></a>
+## What’s new
 
-- **Direct to official APIs** — Publishing and data reads go straight to each platform's first-party API, with no third-party aggregation layer, so you own every request path and failure reason.
-- **One place for every channel** — Facebook, Instagram, TikTok, YouTube, Pinterest, Threads, Bluesky, Mastodon, Google Business Profile, and DEV.to.
-- **Team and client collaboration** — Three-level permissions (organization → workspace → member). External clients can be given an approval link without creating an account.
-- **Localized UI, white-label deployment** — The interface language and brand can be replaced, which suits self-owned brands and agency setups.
-
-**Tech stack**: Django + PostgreSQL + Tailwind CSS. One-command start with Docker; deployable to Railway, Render, and Heroku.
-
-## Screenshots
-
-**Publish & schedule** — month calendar with drag-and-drop rescheduling, a queue with posting slots, drafts, approvals and published history.
-
-![Publish calendar](.github/assets/studio-calendar.webp)
-
-| | |
-|---|---|
-| **Post composer** — per-platform caption and media overrides, live preview, templates, and character counters.<br><img src=".github/assets/studio-post-editor.webp" alt="Post composer"> | **Idea board** — a Kanban flow to capture and plan content before it becomes a post.<br><img src=".github/assets/studio-idea-board.webp" alt="Idea board"> |
-| **Unified inbox** — comments, mentions, DMs and reviews from every channel in one queue, with saved replies.<br><img src=".github/assets/studio-social-inbox.webp" alt="Social inbox"> | **Analytics** — per-post and per-channel KPIs, trend charts and engagement breakdowns.<br><img src=".github/assets/studio-analytics.webp" alt="Analytics"> |
-| **Media library** — folders, tags, type filters and a picker shared across every workspace.<br><img src=".github/assets/studio-media-library.webp" alt="Media library"> | **Connect platforms** — Available integrations, each using your own developer credentials.<br><img src=".github/assets/studio-connect-channels.webp" alt="Connect a platform"> |
-| **Connected accounts** — connection health, scopes, token expiry and per-account status.<br><img src=".github/assets/studio-connected-accounts.webp" alt="Connected accounts"> | **Team members** — org → workspace → member roles, invitations and a separate Client role.<br><img src=".github/assets/studio-members.webp" alt="Team members"> |
-
-**Notifications** — per-event preferences and a workspace-wide activity feed.
-
-![Notifications](.github/assets/studio-notifications.webp)
-
-
+- **X publishing:** An administrator can enable X for a designated organization. Text-only posts no longer require an attachment. The dedicated publishing form also accepts supported media. Manual metrics are a separate option.
+- **Discord channels:** Choose a server channel through Discord, then send now or schedule a message. This optional connector does not read private conversations.
+- **Sign-in and workspaces:** Signing in with Google is separate from connecting a YouTube channel. Existing accounts require an explicit link. Switch workspaces from your personal home and check expired connections before scheduling.
+- **REST and MCP:** Inspect the permissions granted to your client before creating a draft. MCP clients can use OAuth with PKCE and resource discovery. See the [integration guide](#agents).
 
 ## Features
 
-| | |
-|---|---|
-| **Multi-workspace & teams** | Unlimited orgs → workspaces → members. Granular RBAC with custom roles, invitations, and a separate Client role for external collaborators. |
-| **Content composer** | Rich editor with per-platform caption/media overrides, version history, reusable templates, content categories & tags, a Kanban idea board. |
-| **Calendar & scheduling** | Visual calendar with recurring weekly posting slots per account and named queues that auto-assign posts to the next available slot. |
-| **Publishing engine** | Direct first-party API integrations (no aggregator), automatic retries, per-account rate-limit tracking, and a 90-day publish audit log. |
-| **Approval workflows** | Configurable stages (none / optional / internal / internal + client), threaded internal & external comments, reminders, and a full audit trail. |
-| **Unified social inbox** | Comments, mentions, DMs, and reviews from every connected platform in one place, with sentiment analysis, assignments, threaded replies, and historical backfill. |
-| **Analytics** | Per-post and channel-level performance from every connected platform's native API, with KPI cards, 7/30/90-day trend charts, and a sortable all-posts table for views, engagement, follower growth, reach, and watch time. |
-| **Media library** | Org- and workspace-scoped libraries with nested folders, auto-generated platform-optimized variants, alt text, and built-in Unsplash stock-photo search in the composer. |
-| **Client portal** | Passwordless 30-day magic-link access so clients can approve or reject posts without creating an account. |
-| **Notifications** | In-app, email, and webhook delivery with per-user preferences for every event type. |
-| **Security & ops** | Encrypted token & credential storage, Google SSO, Sentry support, and a 14-day org-deletion grace period for non-YouTube data. YouTube connections and copied API data are removed immediately when deletion is requested. 2FA (TOTP) is on the roadmap. |
-| **White-label friendly** | Per-workspace branding (logo, colors) and workspace defaults for hashtags, first comments, and posting templates. |
+| When you need to… | Where to start |
+| --- | --- |
+| Plan a campaign | Collect ideas on the board, reuse a post template and choose assets from the media library. |
+| Adapt a draft | Select the destination accounts. Adjust captions, attachments and supported options for each, then compare previews. |
+| Get sign-off | Route a draft through internal review or invite a client to approve it. Keep team notes out of the public caption. |
+| Pick a time | Use the workspace time zone, calendar or a queue with recurring posting slots. Filter by account and status. |
+| Handle replies | Assign supported comments, mentions, messages and reviews in the social inbox. Save a reply draft before sending. |
+| Check results | Review delivery per destination. Compare post and account metrics for the selected date range. |
 
-### A quick look
+## Screenshots
 
+| Post editor | Analytics |
+| --- | --- |
+| ![Choose an account, edit a caption and preview a draft](.github/assets/studio-post-editor.webp) | ![Channel performance over a selected date range](.github/assets/studio-analytics.webp) |
 
-## Partners
-
-<p>
-  <a href="https://kjpuzi.com"><img src="https://img.shields.io/badge/partner-kjpuzi.com-ea580c?style=for-the-badge" alt="Partner: kjpuzi.com"></a>
-</p>
-
-- **[kjpuzi.com](https://kjpuzi.com)** — cross-border commerce operations: product sourcing, marketplace operations and go-to-market tooling for sellers shipping out of China. The Chinese operations partner behind this project.
+The screenshots illustrate the workflow. Available channels, reports and controls depend on your deployment and permissions.
 
 ## Supported Platforms
 
-| Platform | Publish | Comments | DMs | Insights |
-|---|:---:|:---:|:---:|:---:|
-| <img src="https://cdn.simpleicons.org/facebook" width="16" height="16"> Facebook | ✓ | ✓ | ✓ | ✓ |
-| <img src="https://cdn.simpleicons.org/instagram" width="16" height="16"> Instagram | ✓ | ✓ | ✓ | ✓ |
-| <img src="https://cdn.simpleicons.org/instagram" width="16" height="16"> Instagram (Direct) | ✓ | ✓ | ✓ | ✓ |
-| <img src="https://cdn.simpleicons.org/tiktok" width="16" height="16"> TikTok | ✓ | — | — | ✓ |
-| <img src="https://cdn.simpleicons.org/youtube" width="16" height="16"> YouTube | ✓ | ✓ | — | ✓ |
-| <img src="https://cdn.simpleicons.org/pinterest" width="16" height="16"> Pinterest | ✓ | — | — | ✓ |
-| <img src="https://cdn.simpleicons.org/threads" width="16" height="16"> Threads | ✓ | ✓ | — | ✓ |
-| <img src="https://cdn.simpleicons.org/bluesky" width="16" height="16"> Bluesky | ✓ | ✓ | — | — |
-| <img src="https://api.iconify.design/logos/google-icon.svg" width="16" height="16"> Google Business Profile | ✓ | — | — | ✓ |
-| <img src="https://cdn.simpleicons.org/mastodon" width="16" height="16"> Mastodon | ✓ | ✓ | — | — |
-| <img src="https://cdn.simpleicons.org/devdotto/000000" width="16" height="16"> DEV.to | ✓ | — | — | — |
+| Destination | What Studio provides |
+| --- | --- |
+| Facebook Pages, Instagram professional accounts | Publishing, comments, messaging and insights where granted. Instagram supports Page-linked and direct sign-in flows. |
+| TikTok | Video publishing with creator choices and available account or video metrics. Connecting an account does not publish a video. |
+| YouTube, Threads | Publishing, comments and available performance data. |
+| Pinterest, Google Business Profile | Publishing and available metrics for authorized assets. |
+| Bluesky, Mastodon | Publishing and conversation tools. |
+| DEV.to | Article publishing. |
+| X, Discord | Optional, dedicated publishing flows. X is restricted to one configured organization. Discord targets the channel selected during authorization. |
+
+The table describes the code, not a guarantee that a hosted workspace has access. Platform approval, account type, operator settings and member permissions all matter. The optional manual commerce inbox is separate from the social inbox; it does not imply a live store connection.
+
+<a id="self-host"></a>
+## Start with Studio
+
+**Use the hosted service:** [Sign in](https://wanchurk-studio.com/accounts/login/) or [create an account](https://wanchurk-studio.com/accounts/signup/). The [first-post guide](https://wanchurk-studio.com/guide/) covers account selection, approval and delivery checks.
+
+**Self-host:** Start with [Docker Compose](#docker-setup), or use the [deployment checklist](DEPLOY-kjpuzi.md). Studio uses Django, PostgreSQL, HTMX, Alpine.js and Tailwind CSS. Bring your own domain and platform applications. Keep private configuration outside Git; the hosted service’s credentials and commercial configuration are not part of this repository.
+
+<a id="agents"></a>
+## Connect a client
+
+The REST base is `/api/v1/` and the MCP endpoint is `/api/v1/mcp`. Start with a read-only scope check. Verify the workspace and permissions before you create, schedule or send anything. The [API and MCP reference](#integration-reference) lists the available operations.
+
+## Partners
+
+[跨境铺子 · kjpuzi.com](https://kjpuzi.com) provides feedback from cross-border sellers on day-to-day publishing workflows.
+
+[Contributing](CONTRIBUTING.md) · [Report a security issue privately](SECURITY.md) · [AGPL-3.0](LICENSE)
 
 ---
 
+<details>
+<summary><strong>Operator reference: installation, channel configuration, API and troubleshooting</strong></summary>
+
 ### Hosted Version
 
-A hosted build runs this repository as-is, with no setup or maintenance required.
+The [hosted service](https://wanchurk-studio.com/) is operated separately. The following instructions are for your own installation. Use the URL of **your** instance for all callbacks.
 
-If you'd rather self-host, choose one of the options below.
+### Deploy from this repository
 
-### Deploy From This Repository
-
-Copy this repository's URL and point your platform at it. Each platform reads the manifest already in the repo, so there is nothing to pre-configure:
+Import this repository in your hosting provider’s dashboard. Check the services and storage in its deployment manifest before going live.
 
 ```
 https://github.com/wanchurk/wanchurk-studio
@@ -127,8 +106,8 @@ After deploying, set these environment variables in your platform's dashboard:
 | `SECRET_KEY` | Auto-generated | Django secret key. Set from the platform manifest when you import the repo. |
 | `ENCRYPTION_KEY_SALT` | Auto-generated | Encryption salt. Set from the platform manifest when you import the repo. |
 | `DATABASE_URL` | Auto-provisioned | PostgreSQL connection string. Set automatically. |
-| `ALLOWED_HOSTS` | Yes | Your app's domain, e.g. `your-app.herokuapp.com` |
-| `APP_URL` | Yes | Full public URL, e.g. `https://your-app.herokuapp.com` |
+| `ALLOWED_HOSTS` | Yes | Your app's domain, e.g. `studio.example.com` |
+| `APP_URL` | Yes | Full public URL, e.g. `https://studio.example.com` |
 | `STORAGE_BACKEND` | No | Set to `s3` for S3/R2 storage. Default: `local`. Heroku, Render, and Railway have ephemeral filesystems, so uploaded files are lost on redeploy without S3. |
 | `SERVE_MEDIA` | No | Only used with `STORAGE_BACKEND=local`. Default: `true`, so Django serves uploads at `/media/`. Those files are served **unauthenticated** — anyone with the path can fetch them. That is required in this mode: Instagram, Threads, Facebook, Pinterest, Google Business and dev.to fetch attachment URLs server-side when publishing, so `/media/` must be publicly reachable. Only the media library, avatars and workspace icons are exposed this way (`PUBLIC_MEDIA_PREFIXES` in `config/urls.py`); comment attachments go through a permission-checked view. Set to `false` only when a reverse proxy or CDN serves those prefixes on the same public path instead. |
 | `CADDY_MEDIA_ROOT` | No | docker-compose only. Where Caddy reads uploads from. Default: `/app/media`. Set to `/var/empty` when `STORAGE_BACKEND=s3` — the `media_data` volume survives the switch and Caddy cannot see `SERVE_MEDIA`, so it would otherwise keep serving whatever uploads were left behind. |
@@ -142,10 +121,18 @@ After deploying, set these environment variables in your platform's dashboard:
 | `EMAIL_HOST_PASSWORD` | No | SMTP password |
 | `GOOGLE_AUTH_CLIENT_ID` | No | For Google OAuth login. Get from [Google Cloud Console](https://console.cloud.google.com/) → Credentials. |
 | `GOOGLE_AUTH_CLIENT_SECRET` | No | Google OAuth secret |
-| `CUSTOM_SIGNUP_URL` | No | Where "Sign up" links point, e.g. a waitlist or marketing page: the login page's link, the email sent when someone resets the password of an address with no account, and the redirect after an owner deletes their organization. Must be an `http(s)://` URL or a path starting with `/`. Default: the built-in `/accounts/signup/`. With `SIGNUP_MODE=open` that page stays open either way (so your page can link back to it); with `invite` or `closed`, everyone who may not sign up is redirected here instead (see [Restricting Sign-up](#restricting-sign-up)). People with a pending invite are sent to the built-in signup, since only it accepts the invite (except with `closed`, where invites cannot create accounts). |
+| `CUSTOM_SIGNUP_URL` | No | Where "Sign up" links point, e.g. a waitlist or marketing page: the login page's link, the email sent when someone resets the password of an address with no account, and the redirect after an owner deletes their organization. Must be an `http(s)://` URL or a path starting with `/`. Default: the built-in `/accounts/signup/`. With `SIGNUP_MODE=open` that page stays open either way (so your page can link back to it); with `invite` or `closed`, everyone who may not sign up is redirected here instead (see [Restricting Sign-up](#signup-mode)). People with a pending invite are sent to the built-in signup, since only it accepts the invite (except with `closed`, where invites cannot create accounts). |
 | `UNSPLASH_ACCESS_KEY` | No | Enables Unsplash stock-photo search in the composer. Create a free app at [unsplash.com/developers](https://unsplash.com/developers). |
 
-For social media API keys, see [Platform Credentials](#platform-credentials). Full variable reference: `.env.example`.
+For social media API keys, see [Platform Credentials](#platform-credentials). See `.env.example` for the basic settings.
+
+### Dedicated publishing flows
+
+X and Discord are off by default. Use your own application registrations with the callbacks `/social-accounts/callback/x/` and `/social-accounts/callback/discord/` on your instance. Both require HTTPS, database-backed sessions, an encryption salt, debug mode off and no configured Sentry DSN. Verify log redaction and publishing permissions before enabling either integration.
+
+- X: `STUDIO_X_ENABLED` also requires a designated organization in `STUDIO_X_ORGANIZATION_ID`. `STUDIO_X_METRICS_ENABLED` controls manual metric requests independently.
+- Discord: `STUDIO_DISCORD_ENABLED` is an instance-wide setting, not an organization allowlist. Members still need permission and must choose a channel in Discord.
+- Google sign-in authenticates the Studio user. It does not grant access to a YouTube channel.
 
 ### Optional: Commerce Messages
 
@@ -155,19 +142,16 @@ After signing in, open a workspace and choose **Commerce Messages** (电商消�
 
 To turn it off, set `COMMERCE_INBOX_ENABLED=false` and recreate the web service. The sidebar entry disappears and its URLs return 404. Existing records and the social inbox are unchanged.
 
+<a id="docker-setup"></a>
 ## Quick Start (Docker)
 
 ```bash
-git clone <your-repo-url> wanchurk-studio
+git clone https://github.com/wanchurk/wanchurk-studio.git
 cd wanchurk-studio
 cp .env.example .env
 ```
 
-Edit `.env` - change `DATABASE_URL` to point to the Docker service name:
-
-```
-DATABASE_URL=postgres://postgres:***@postgres:5432/wanchurk_studio
-```
+Set `DATABASE_URL` in your local `.env` to use the Compose service `postgres` as the database host. Match the database name and credentials configured in that container. Keep these values out of Git.
 
 Then start everything:
 
@@ -179,9 +163,7 @@ docker compose exec app python manage.py createsuperuser
 Database migrations run automatically via the `migrate` Compose service before
 the `app` and `worker` services start, so there is no separate migrate step.
 
-Tailwind compiles automatically via the `tailwind` Compose service. First build
-takes ~60–90 seconds (running `npm install` in a fresh container); subsequent
-starts are instant. Watch progress with `docker compose logs -f tailwind`.
+In the development stack, follow the stylesheet build with `docker compose logs -f tailwind`.
 
 Open http://localhost:8000 - you're running.
 
@@ -200,7 +182,7 @@ Run everything natively - no Docker, no PostgreSQL install. Uses SQLite for the 
 **1. Clone and configure**
 
 ```bash
-git clone <your-repo-url> wanchurk-studio
+git clone https://github.com/wanchurk/wanchurk-studio.git
 cd wanchurk-studio
 cp .env.example .env
 ```
@@ -308,18 +290,18 @@ ruff format .
 
 ```bash
 # On your server:
-git clone <your-repo-url> wanchurk-studio
+git clone https://github.com/wanchurk/wanchurk-studio.git
 cd wanchurk-studio
 cp .env.example .env
 # Edit .env:
-#   SECRET_KEY=<generate a random 50+ char string>
+#   SECRET_KEY and ENCRYPTION_KEY_SALT: generate and store privately
 #   DEBUG=false
-#   ALLOWED_HOSTS=yourdomain.com
-#   APP_URL=https://yourdomain.com
-#   DATABASE_URL=postgres://postgres:***@postgres:5432/wanchurk_studio
+#   ALLOWED_HOSTS=studio.example.com
+#   APP_URL=https://studio.example.com
+#   DATABASE_URL: set privately to match the database service
 
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-docker compose exec app python manage.py createsuperuser
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec app python manage.py createsuperuser
 ```
 
 This starts 5 containers: app (Gunicorn), worker, PostgreSQL, Caddy (auto-HTTPS), and a one-shot migrate container that runs database migrations automatically on startup. Edit the `Caddyfile` with your domain.
@@ -353,6 +335,7 @@ All platforms with ephemeral filesystems require `STORAGE_BACKEND=s3` - see `.en
 
 See `architecture.md` for detailed per-platform instructions and cost breakdowns.
 
+<a id="signup-mode"></a>
 ### Restricting Sign-up
 
 A self-hosted install has to be reachable from the internet — that is where
@@ -448,6 +431,8 @@ wanchurk-studio/
 
 ## Platform Credentials
 
+The blocks below list variable names only. Set private values in your deployment environment, never in the repository.
+
 To connect social media accounts, you need API credentials from each platform's developer portal. You can set these via environment variables in `.env` (see `.env.example`) or, per organization, through the Django admin at `{APP_URL}/admin/` → **Credentials → Platform credentials** (superuser only). If a platform is configured in both places, the `.env` value takes precedence.
 
 **Admin UI access (superuser only):** The Django admin at `{APP_URL}/admin/` (for example `https://app.example.com/admin/`) is restricted to superuser accounts — only a superuser can view or edit platform credentials there. If you don't already have one, create a superuser, then sign in and open **Credentials → Platform credentials**:
@@ -467,6 +452,7 @@ For example, if your `APP_URL` is `https://app.example.com`, the Facebook redire
 
 > **TikTok:** use the slug `social1` instead of `tiktok` — TikTok rejects redirect URIs containing their brand name. See the [TikTok](#tiktok) section.
 
+<a id="meta-connect"></a>
 ### Meta (Facebook, Instagram, Threads)
 
 Facebook and Instagram share the same Meta app credentials. Threads runs on the same Meta app but uses a **separate app identity** — its own App ID, App Secret, and redirect URI list (steps 6-7 below).
@@ -510,11 +496,11 @@ Facebook and Instagram share the same Meta app credentials. Threads runs on the 
    > `comments` and `mentions` belong to the **Instagram** object, not the Page — a Page accepts only its own fields (`feed`, `mention`, `messages`, …). Studio subscribes the Instagram *account* automatically on connect, but the object-level configuration here can only be done in the dashboard. Without it, Instagram comments arrive only via the 5-minute poll and mentions not at all.
 6. Set the environment variables:
    ```
-   PLATFORM_FACEBOOK_APP_ID=your-app-id
-   PLATFORM_FACEBOOK_APP_SECRET=your-app-secret
+   PLATFORM_FACEBOOK_APP_ID
+   PLATFORM_FACEBOOK_APP_SECRET
    # Optional: Facebook Login for Business configuration ID for agency/multi-business onboarding
-   PLATFORM_FACEBOOK_CONFIG_ID=your-configuration-id
-   FACEBOOK_WEBHOOK_VERIFY_TOKEN=your-random-verify-token
+   PLATFORM_FACEBOOK_CONFIG_ID
+   FACEBOOK_WEBHOOK_VERIFY_TOKEN
    ```
    When `PLATFORM_FACEBOOK_CONFIG_ID` is set, Facebook and the Facebook-login
    Instagram connector use that Login for Business configuration instead of
@@ -529,8 +515,8 @@ Facebook and Instagram share the same Meta app credentials. Threads runs on the 
    ```
    Then copy the **Threads App ID** and **Threads App Secret** (also listed under **App settings → Basic**, alongside — and different from — your Facebook App ID) and set:
    ```
-   PLATFORM_THREADS_APP_ID=your-threads-app-id
-   PLATFORM_THREADS_APP_SECRET=your-threads-app-secret
+   PLATFORM_THREADS_APP_ID
+   PLATFORM_THREADS_APP_SECRET
    ```
    These have no fallback: until both are set, Threads shows as **Not Configured** on the connect page. Sending the Facebook App ID to Threads fails with error `4476002`.
 
@@ -612,9 +598,9 @@ The Instagram (Direct) connector uses the **Instagram API with Instagram Login**
    - **Verify token:** the value of `INSTAGRAM_LOGIN_WEBHOOK_VERIFY_TOKEN` from your `.env` (any random string; generate one and set the env var before clicking Verify and save). After verification, subscribe to the `messages`, `comments`, and `mentions` fields.
 6. Set the environment variables:
    ```
-   PLATFORM_INSTAGRAM_APP_ID=your-instagram-app-id
-   PLATFORM_INSTAGRAM_APP_SECRET=your-instagram-app-secret
-   INSTAGRAM_LOGIN_WEBHOOK_VERIFY_TOKEN=your-random-verify-token
+   PLATFORM_INSTAGRAM_APP_ID
+   PLATFORM_INSTAGRAM_APP_SECRET
+   INSTAGRAM_LOGIN_WEBHOOK_VERIFY_TOKEN
    ```
 
 ### TikTok
@@ -629,8 +615,8 @@ The Instagram (Direct) connector uses the **Instagram API with Instagram Login**
 5. Note: TikTok uses **Client Key** (not Client ID). Copy the **Client Key** and **Client Secret** from your app dashboard
 6. Set the environment variables:
    ```
-   PLATFORM_TIKTOK_CLIENT_KEY=your-client-key
-   PLATFORM_TIKTOK_CLIENT_SECRET=your-client-secret
+   PLATFORM_TIKTOK_CLIENT_KEY
+   PLATFORM_TIKTOK_CLIENT_SECRET
    ```
 7. For production review, record the demo video against a TikTok **Sandbox** showing every requested scope in use.
 
@@ -684,8 +670,8 @@ before enabling enforcement. Intelligence is outside this remediation.
    - **Google Business Profile:** `https://www.googleapis.com/auth/business.manage`
 7. Set the environment variables:
    ```
-   PLATFORM_GOOGLE_CLIENT_ID=your-client-id
-   PLATFORM_GOOGLE_CLIENT_SECRET=your-client-secret
+   PLATFORM_GOOGLE_CLIENT_ID
+   PLATFORM_GOOGLE_CLIENT_SECRET
    ```
 
 ### Pinterest
@@ -699,8 +685,8 @@ before enabling enforcement. Intelligence is outside this remediation.
 4. Required scopes: `user_accounts:read`, `boards:read`, `boards:write`, `pins:read`, `pins:write`
 5. Set the environment variables:
    ```
-   PLATFORM_PINTEREST_APP_ID=your-app-id
-   PLATFORM_PINTEREST_APP_SECRET=your-app-secret
+   PLATFORM_PINTEREST_APP_ID
+   PLATFORM_PINTEREST_APP_SECRET
    ```
 
 ### Bluesky
@@ -727,7 +713,7 @@ Posts publish as DEV.to articles (title + Markdown body). The key can be revoked
 
 ## Inbox: Backfill Historical Messages
 
-See the [Supported Platforms](#supported-platforms) matrix above for per-platform inbox capabilities.
+See [Supported Platforms](#supported-platforms) for an overview. Inbox access is specific to each platform and permission grant.
 
 To import historical messages (e.g., from the last 7 days):
 
@@ -756,31 +742,16 @@ python manage.py diagnose_facebook --account-id <uuid>
 
 It reports the token's granted scopes (a missing `pages_manage_engagement` is why first comments fail), which app is subscribed to the Page and to which fields (`feed` is what carries comments), and whether comments are readable at all. Add `--subscribe` to repair a missing Page subscription in place, or `--json` for output to paste into an incident.
 
+<a id="integration-reference"></a>
 ## API & MCP for Agents
 
 wanchurk-studio ships a REST API and an MCP (Model Context Protocol) server so agents and scripts can read analytics, manage media, and create or schedule posts. Both share the same authentication, permission model, rate limits, and audit log. Pick whichever protocol fits your client.
 
-**Base URL:** `{APP_URL}/api/v1/` (e.g. `https://your-studio.example.com/api/v1/`)
+**Base URL:** `{APP_URL}/api/v1/` (e.g. `https://studio.example.com/api/v1/`)
 
 ### Authentication
 
-Issue an API key from **Organization → API Keys**. Keys are workspace-scoped, can be allowlisted to specific social accounts, and inherit a subset of the issuer's workspace permissions. Revocation takes effect immediately. Send the key as a Bearer token:
-
-Keys are issued as `sk_live_…`. Keys minted before that prefix keep working; nothing new is issued with the old one.
-
-The header is the documented path. Tools that can only build a URL — Bubble's API Connector, for instance — may also pass the same key as a query parameter, which is still refused over plain HTTP and still counts against the same limits:
-
-```
-{APP_URL}/api/v1/me/?api_key=sk_live_...
-```
-
-Bear in mind that a key in a URL lands in server access logs, browser history and the calling tool's request history. Prefer the header wherever the client can set one, and revoke anything that leaks.
-
-```
-Authorization: Bearer ***
-```
-
-Also send a `User-Agent` header naming your client (e.g. `User-Agent: my-agent/1.0`). Cloudflare's Browser Integrity Check, which is on by default on the hosted service, rejects Python's standard-library default (`Python-urllib/3.x`) with `403` and a plain-text `error code: 1010` body before the request reaches the app. Any value of your own gets through; `requests`, `httpx`, curl, and Node clients already send one that does.
+Grant only the workspace permissions the client needs. Prefer OAuth where supported. For API keys, use the client’s secret store and an HTTPS authorization header. Never put credentials in a URL, shell history or version control. Check the caller and workspace permissions with `GET /api/v1/me/`.
 
 Permission keys: `create_posts`, `publish_directly`, `upload_media`, `view_analytics`, `use_inbox`, `reply_from_inbox`. Each endpoint requires the relevant permission; missing permissions return `403`.
 
@@ -853,21 +824,7 @@ The MCP server lives at `POST {APP_URL}/api/v1/mcp` and speaks JSON-RPC 2.0 over
 
 ### Connecting an MCP client
 
-The server is at `{APP_URL}/api/v1/mcp` and supports two authentication modes — pick whichever your client uses.
-
-**Claude Desktop (and other native OAuth connectors).** In Claude Desktop open **Settings → Connectors → Add custom connector**, name it, and enter the server URL `{APP_URL}/api/v1/mcp`. Claude registers itself (Dynamic Client Registration) and opens a browser to log in to wanchurk-studio and approve access — **no API key required**. Any workspace user can connect; the connection acts with **their own** workspace permissions (read-only roles get the read tools, while posting/scheduling/uploading require the matching permission), operating on their last-active workspace. Requires Studio to be served over a public **https** URL.
-
-**Claude Code, Cursor, custom agents (static API key).** Point the client at the same URL and send an API key as a Bearer token (`Authorization: Bearer *** For Claude Code:
-
-```bash
-claude mcp add --transport http wanchurk-studio {APP_URL}/api/v1/mcp \
-  --header "Authorization: Bearer ***"
-```
-
-### Pre-built agent skill
-
-
----
+Add `{APP_URL}/api/v1/mcp` to an OAuth-capable client. Review the site, workspace and requested permissions in the browser before granting access. Clients can use discovery and PKCE. Start with `tools/list` and a read-only call. Saving a reply draft is distinct from sending it.
 
 ## Tech Stack
 
@@ -899,7 +856,7 @@ Make sure the Tailwind watcher is running: `cd theme/static_src && npm run start
 The redirect URI registered on the platform must exactly match `{APP_URL}/social-accounts/callback/{platform}/`. Check that `APP_URL` in `.env` matches the URL you're accessing (including `http` vs `https` and port number).
 
 **Threads: "No app ID was provided in the request" (error `4476002`)**
-Threads uses its own App ID, not the Facebook one. Set `PLATFORM_THREADS_APP_ID` / `PLATFORM_THREADS_APP_SECRET` from **Use cases → Access the Threads API → Settings**, and register `{APP_URL}/social-accounts/callback/threads/` in that same panel — the Facebook Login redirect URI list does not cover Threads. See the [Meta](#meta-facebook-instagram-threads) section.
+Threads uses its own App ID, not the Facebook one. Set `PLATFORM_THREADS_APP_ID` / `PLATFORM_THREADS_APP_SECRET` from **Use cases → Access the Threads API → Settings**, and register `{APP_URL}/social-accounts/callback/threads/` in that same panel — the Facebook Login redirect URI list does not cover Threads. See the [Meta](#meta-connect) section.
 
 **Background tasks not running (posts not publishing)**
 Make sure the worker is running: `python manage.py run_studio_worker`. In Docker: check `docker compose logs worker`.
@@ -909,6 +866,8 @@ It shouldn't stay there. `confirm_pending_publishes` runs every 60s and settles 
 
 **Uploaded images 404 in production (and Instagram/Facebook/Pinterest posts fail)**
 With `STORAGE_BACKEND=local`, `/media/` must be publicly reachable. Check that `SERVE_MEDIA` is not set to `false` unless your reverse proxy serves `MEDIA_ROOT` at that same path, and that `MEDIA_ROOT` is on a persistent volume. Those platforms fetch attachment URLs server-side, so a 404 there fails the publish, not just the thumbnail.
+
+</details>
 
 ## Contributing
 
