@@ -3,11 +3,15 @@
   <a href="https://kjpuzi.com"><img src="https://img.shields.io/badge/partner-kjpuzi.com-ea580c?style=for-the-badge" alt="Partner: kjpuzi.com"></a>
 </p>
 
-[简体中文](README.zh-CN.md) · [Product tour](https://wanchurk-studio.com/product/) · [First-post guide](https://wanchurk-studio.com/guide/)
+<p align="center">
+  <a href="https://wanchurk-studio.com/"><img src="static/img/wanchurk-studio-logo.png" width="96" height="96" alt="wanchurk-studio"></a>
+</p>
 
-<img src="static/img/wanchurk-studio-logo.png" align="right" width="72" alt="wanchurk-studio">
+<h1 align="center">wanchurk-studio</h1>
 
-# wanchurk-studio
+<p align="center">
+  <a href="README.zh-CN.md">简体中文</a> · <a href="#supported-platforms">Supported Platforms</a> · <a href="https://wanchurk-studio.com/product/">Product tour</a> · <a href="https://wanchurk-studio.com/guide/">First-post guide</a>
+</p>
 
 Manage multiple social accounts in one open-source workspace. Customize posts for each account, request client approval, schedule on a shared calendar and check delivery by destination.
 
@@ -24,7 +28,33 @@ Manage multiple social accounts in one open-source workspace. Customize posts fo
 <a id="partners"></a>
 **Partner:** [跨境铺子 · kjpuzi.com](https://kjpuzi.com) provides product sourcing, marketplace operations and tools for cross-border sellers.
 
-[Installation](#self-host) · [APIs and payments](#connections) · [What’s new](#updates) · [Channels](#supported-platforms) · [API and MCP](#agents) · [License](LICENSE)
+[Installation](#self-host) · [APIs and payments](#connections) · [What’s new](#updates) · [API and MCP](#agents) · [License](LICENSE)
+
+## Supported Platforms
+
+✓ means Studio supports the feature. A dash means it is not integrated. Availability depends on account type, permissions and site settings.
+
+| Platform | Publish | Comments | DMs | Insights |
+|---|:---:|:---:|:---:|:---:|
+| <img src="https://cdn.simpleicons.org/facebook" alt="" width="18" height="18" align="middle">&nbsp;Facebook Pages | ✓ | ✓ | ✓ | ✓ |
+| <img src="https://cdn.simpleicons.org/instagram" alt="" width="18" height="18" align="middle">&nbsp;Instagram (Page-linked) | ✓ | ✓ | ✓ | ✓ |
+| <img src="https://cdn.simpleicons.org/instagram" alt="" width="18" height="18" align="middle">&nbsp;Instagram (Direct) | ✓ | ✓ | ✓ | ✓ |
+| <img src="https://cdn.simpleicons.org/tiktok/181818/FFFFFF" alt="" width="18" height="18" align="middle">&nbsp;TikTok | ✓ | — | — | ✓ |
+| <img src="https://cdn.simpleicons.org/youtube" alt="" width="18" height="18" align="middle">&nbsp;YouTube | ✓ | ✓ | — | ✓ |
+| <img src="https://cdn.simpleicons.org/pinterest" alt="" width="18" height="18" align="middle">&nbsp;Pinterest | ✓ | — | — | ✓ |
+| <img src="https://cdn.simpleicons.org/threads/181818/FFFFFF" alt="" width="18" height="18" align="middle">&nbsp;Threads | ✓ | ✓ | — | ✓ |
+| <img src="https://cdn.simpleicons.org/bluesky" alt="" width="18" height="18" align="middle">&nbsp;Bluesky | ✓ | — | — | — |
+| <img src="https://api.iconify.design/logos/google-icon.svg" alt="" width="18" height="18" align="middle">&nbsp;Google Business Profile | ✓ | — | — | ✓ |
+| <img src="https://cdn.simpleicons.org/mastodon" alt="" width="18" height="18" align="middle">&nbsp;Mastodon | ✓ | ✓ | — | — |
+| <img src="https://cdn.simpleicons.org/devdotto/181818/FFFFFF" alt="" width="18" height="18" align="middle">&nbsp;DEV.to | ✓ | — | — | — |
+| <img src="https://cdn.simpleicons.org/x/181818/FFFFFF" alt="" width="18" height="18" align="middle">&nbsp;X | ✓ | — | — | Opt-in |
+| <img src="https://cdn.simpleicons.org/discord" alt="" width="18" height="18" align="middle">&nbsp;Discord channels | ✓ | — | — | — |
+
+**Comments** covers first comments or replies, not necessarily a full inbox. **Insights** covers account or post metrics.
+
+- Connect an Instagram professional account through a Facebook Page or directly. TikTok requires creator choices before publishing a video. Connecting an account alone does not publish it.
+- X and Discord are off by default. X is limited to a designated organization, with a separate opt-in for manual metrics. Discord posts only to the channel chosen during authorization.
+- The optional commerce inbox is separate from the social inbox. A visible inbox does not mean a store is connected.
 
 <a id="self-host"></a>
 ## Self-host Studio
@@ -138,20 +168,6 @@ Suppose your team is launching a product on Friday. The Instagram post needs a c
 | ![Choose an account, edit a caption and preview a draft](.github/assets/studio-post-editor.webp) | ![Channel performance over a selected date range](.github/assets/studio-analytics.webp) |
 
 The screenshots illustrate the workflow. Available channels, reports and controls depend on your deployment and permissions.
-
-## Supported Platforms
-
-| Destination | What Studio provides |
-| --- | --- |
-| Facebook Pages, Instagram professional accounts | Publishing, comments, messaging and insights where granted. Instagram supports Page-linked and direct sign-in flows. |
-| TikTok | Video publishing with creator choices and available account or video metrics. Connecting an account does not publish a video. |
-| YouTube, Threads | Publishing, comments and available performance data. |
-| Pinterest, Google Business Profile | Publishing and available metrics for authorized assets. |
-| Bluesky, Mastodon | Publishing and conversation tools. |
-| DEV.to | Article publishing. |
-| X, Discord | Optional, dedicated publishing flows. X is restricted to one configured organization. Discord targets the channel selected during authorization. |
-
-The table describes the code, not a guarantee that a hosted workspace has access. Platform approval, account type, operator settings and member permissions all matter. The optional manual commerce inbox is separate from the social inbox; it does not imply a live store connection.
 
 <a id="agents"></a>
 ## Connect a client

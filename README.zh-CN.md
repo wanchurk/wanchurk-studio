@@ -3,11 +3,15 @@
   <a href="https://kjpuzi.com"><img src="https://img.shields.io/badge/%E5%90%88%E4%BD%9C%E4%BC%99%E4%BC%B4-%E8%B7%A8%E5%A2%83%E9%93%BA%E5%AD%90%20kjpuzi.com-ea580c?style=for-the-badge" alt="合作伙伴：跨境铺子 kjpuzi.com"></a>
 </p>
 
-[English](README.md) · [产品介绍](https://wanchurk-studio.com/product/) · [首次发帖指南](https://wanchurk-studio.com/guide/)
+<p align="center">
+  <a href="https://wanchurk-studio.com/"><img src="static/img/wanchurk-studio-logo.png" width="96" height="96" alt="wanchurk-studio"></a>
+</p>
 
-<img src="static/img/wanchurk-studio-logo.png" align="right" width="72" alt="wanchurk-studio">
+<h1 align="center">wanchurk-studio</h1>
 
-# wanchurk-studio
+<p align="center">
+  <a href="README.md">English</a> · <a href="#支持平台">支持平台</a> · <a href="https://wanchurk-studio.com/product/">产品介绍</a> · <a href="https://wanchurk-studio.com/guide/">首次发帖指南</a>
+</p>
 
 用一个工作台管理多个社媒账号：分别编辑文案和配图，邀请客户审核，在日历里排期，再按账号查看发布结果。
 
@@ -24,7 +28,33 @@
 <a id="合作伙伴"></a>
 **合作伙伴**：[跨境铺子 · kjpuzi.com](https://kjpuzi.com) 提供跨境电商选品、平台运营与出海工具。
 
-[部署步骤](#self-host) · [平台接入与收款](#connections) · [近期更新](#updates) · [支持平台](#支持平台) · [API 与 MCP](#agents) · [许可证](LICENSE)
+[部署步骤](#self-host) · [平台接入与收款](#connections) · [近期更新](#updates) · [API 与 MCP](#agents) · [许可证](LICENSE)
+
+## 支持平台
+
+✓ 表示 Studio 已支持，— 表示尚未接入。实际可用功能取决于账号类型、平台授权和站点配置。
+
+| 平台 | 发布 | 评论 | 私信 | 数据 |
+|---|:---:|:---:|:---:|:---:|
+| <img src="https://cdn.simpleicons.org/facebook" alt="" width="18" height="18" align="middle">&nbsp;Facebook 公共主页 | ✓ | ✓ | ✓ | ✓ |
+| <img src="https://cdn.simpleicons.org/instagram" alt="" width="18" height="18" align="middle">&nbsp;Instagram（关联主页） | ✓ | ✓ | ✓ | ✓ |
+| <img src="https://cdn.simpleicons.org/instagram" alt="" width="18" height="18" align="middle">&nbsp;Instagram（直连） | ✓ | ✓ | ✓ | ✓ |
+| <img src="https://cdn.simpleicons.org/tiktok/181818/FFFFFF" alt="" width="18" height="18" align="middle">&nbsp;TikTok | ✓ | — | — | ✓ |
+| <img src="https://cdn.simpleicons.org/youtube" alt="" width="18" height="18" align="middle">&nbsp;YouTube | ✓ | ✓ | — | ✓ |
+| <img src="https://cdn.simpleicons.org/pinterest" alt="" width="18" height="18" align="middle">&nbsp;Pinterest | ✓ | — | — | ✓ |
+| <img src="https://cdn.simpleicons.org/threads/181818/FFFFFF" alt="" width="18" height="18" align="middle">&nbsp;Threads | ✓ | ✓ | — | ✓ |
+| <img src="https://cdn.simpleicons.org/bluesky" alt="" width="18" height="18" align="middle">&nbsp;Bluesky | ✓ | — | — | — |
+| <img src="https://api.iconify.design/logos/google-icon.svg" alt="" width="18" height="18" align="middle">&nbsp;Google Business Profile | ✓ | — | — | ✓ |
+| <img src="https://cdn.simpleicons.org/mastodon" alt="" width="18" height="18" align="middle">&nbsp;Mastodon | ✓ | ✓ | — | — |
+| <img src="https://cdn.simpleicons.org/devdotto/181818/FFFFFF" alt="" width="18" height="18" align="middle">&nbsp;DEV.to | ✓ | — | — | — |
+| <img src="https://cdn.simpleicons.org/x/181818/FFFFFF" alt="" width="18" height="18" align="middle">&nbsp;X | ✓ | — | — | 可选 |
+| <img src="https://cdn.simpleicons.org/discord" alt="" width="18" height="18" align="middle">&nbsp;Discord 频道 | ✓ | — | — | — |
+
+**评论**包括首评或回复，不代表所有平台都有完整收件箱。**数据**指账号或单帖指标。
+
+- Instagram 支持关联 Facebook 公共主页或直接登录专业账号。TikTok 发布视频前需要确认创作者选项，仅绑定账号不会发布。
+- X 和 Discord 默认关闭。X 仅限指定组织，手动同步数据需单独启用。Discord 只向授权时选定的频道发送消息。
+- 电商信箱与社媒收件箱相互独立。看到电商信箱入口不代表已连接真实店铺。
 
 <a id="self-host"></a>
 ## 自行部署
@@ -138,20 +168,6 @@ curl -fsS https://studio.example.com/health/
 | ![选择账号、编辑文案和预览草稿](.github/assets/studio-post-editor.webp) | ![按时间范围查看渠道表现](.github/assets/studio-analytics.webp) |
 
 截图用于说明操作流程。实际可见的渠道、报表和操作取决于部署配置与账号权限。
-
-## 支持平台
-
-| 渠道 | 主要用途 |
-| --- | --- |
-| Facebook 公共主页、Instagram 专业账号 | 按授权范围发布、处理评论和私信、查看数据。Instagram 支持关联公共主页和直接登录两种接入方式。 |
-| TikTok | 确认创作者账号及发布选项后投递视频，按权限查看账号或视频数据。仅连接账号不会发布视频。 |
-| YouTube、Threads | 发布内容、处理评论、查看可用指标。 |
-| Pinterest、Google 商家资料 | 向获授权的账号发布内容，查看平台提供的数据。 |
-| Bluesky、Mastodon | 发布内容、参与对话。 |
-| DEV.to | 发布文章。 |
-| X、Discord | 可选的独立发布入口。X 限指定组织，Discord 只发往授权时选择的频道。 |
-
-这里列的是代码支持的功能，不代表托管站向每个工作区开放。能否使用取决于平台审批、账号类型、部署开关和成员权限。可选的手工电商信箱与社媒收件箱分开，出现信箱入口不代表已连通真实店铺。
 
 <a id="agents"></a>
 ## 接入客户端
