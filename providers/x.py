@@ -85,7 +85,13 @@ def request(path, *, token=None, data=None, token_form=None, append=False, media
             body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
     conn = None
     try:
+        # The workspace may have been admitted before another request paused X.
+        # Recheck at the transport boundary, including every video chunk and OAuth step.
+        from apps.social_accounts.x_channel import enabled, visible
+
         conn = http.client.HTTPSConnection("api.x.com", timeout=9)
+        if not enabled() or not visible():
+            raise XError("blocked")
         conn.request("POST" if body is not None else "GET", path, body=body, headers=headers)
         response = conn.getresponse()
         status = response.status

@@ -29,7 +29,7 @@ from .discord_delivery import attachment as validate_attachment
 from .discord_delivery import can_post, schedule
 from .error_messages import RECONNECT_MESSAGE
 from .models import SocialAccount, XDelivery, XFlow, XGrant
-from .x_channel import available, close_pending, enabled
+from .x_channel import available, close_pending, enabled, stop_on_credits
 
 SALT = "single-x-post-v1"
 
@@ -342,7 +342,7 @@ def fresh_token(account, grant):
         try:
             auth = api.tokens(dict(grant_type="refresh_token", refresh_token=grant.refresh_token))
         except api.XError as exc:
-            if exc.reason in ("credits", "forbidden", "limited"):
+            if exc.reason in ("blocked", "credits", "forbidden", "limited"):
                 raise
             # A timed-out refresh may already have rotated the previous token.
             raise api.XError("revoked") from None
@@ -359,6 +359,7 @@ def wait_for(grant, wait):
 
 def rejected(job, account, grant, exc, started):
     reason = exc.reason
+    stop_on_credits(reason)
     if reason == "revoked":
         invalidate(account, grant)
     if reason == "limited":
@@ -375,7 +376,7 @@ def rejected(job, account, grant, exc, started):
             )
             return
         reason = "limited"
-    if reason not in ("rejected", "revoked", "forbidden", "credits", "limited"):
+    if reason not in ("blocked", "rejected", "revoked", "forbidden", "credits", "limited"):
         reason = "unknown" if started else "media_failed"
     finish(job, reason)
 
@@ -507,6 +508,7 @@ def sync(request, workspace_id, account_id, delivery_id):
             invalidate(account, grant)
         elif isinstance(error, api.XError) and reason == "limited":
             wait_for(grant, error.wait)
+        stop_on_credits(reason)
         job.sync_status = reason
     else:
         job.metrics = result

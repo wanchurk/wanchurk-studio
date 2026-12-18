@@ -53,7 +53,7 @@
 **评论**包括首评或回复，不代表所有平台都有完整收件箱。**数据**指账号或单帖指标。
 
 - Instagram 支持关联 Facebook 公共主页或直接登录专业账号。TikTok 发布视频前需要确认创作者选项，仅绑定账号不会发布。
-- X 和 Discord 默认关闭。X 仅限指定组织，手动同步数据需单独启用。Discord 只向授权时选定的频道发送消息。
+- X 和 Discord 默认关闭。X 先限指定组织，可单独开启全站试用，手动指标同步独立控制。Discord 只向授权时选定的频道发送消息。
 - 电商信箱与社媒收件箱相互独立。看到电商信箱入口不代表已连接真实店铺。
 
 <a id="self-host"></a>
@@ -152,7 +152,7 @@ curl -fsS https://studio.example.com/health/
 <a id="updates"></a>
 ## 近期更新
 
-- **X 发布**：管理员可为指定组织开启。纯文字帖无需上传附件，也可在独立发布页添加支持的图片或视频。手动同步指标需单独开启。
+- **X 发布**：默认限指定组织，也可明确开启全站试用。各工作区独立授权，可在专用页面发布纯文字、图片或视频，纯文字无需附件。
 - **Discord 频道**：在 Discord 授权时选定目标频道，支持立即发送和定时发送。此功能不读取私人会话。
 - **登录与工作区**：Google 登录和 YouTube 渠道授权分开处理，已有账号需要本人确认关联。从个人主页切换工作区，排期前可检查失效的连接。
 - **REST 与 MCP**：客户端可先核对授权范围，再创建草稿。MCP 支持 OAuth、PKCE 和服务发现。详见[接入说明](#agents)。
@@ -237,7 +237,7 @@ https://github.com/wanchurk/wanchurk-studio
 
 X 和 Discord 初始均关闭，使用专用的授权和发布页。回调路径分别为 `/social-accounts/callback/x/` 和 `/social-accounts/callback/discord/`。请使用自己的应用。两者都要求 HTTPS、数据库会话、已配置加密盐、关闭调试且未配置 Sentry DSN。启用前还需核实回调日志脱敏和发布权限。
 
-- X：`STUDIO_X_ENABLED` 还需要 `STUDIO_X_ORGANIZATION_ID` 指定一个组织。`STUDIO_X_METRICS_ENABLED` 单独控制手动指标同步。
+- X：开启 `STUDIO_X_ENABLED` 并用 `STUDIO_X_ORGANIZATION_ID` 指定原组织。仅显式设置 `STUDIO_X_SITEWIDE=1` 才扩大至全站，改回 `0` 即恢复原组织范围。Web 和后台任务须同步配置。手动指标同步由 `STUDIO_X_METRICS_ENABLED` 独立控制。为 X 补齐缺失的连接页可见性记录，勿覆盖已有设置；在管理后台取消勾选即可隐藏入口并阻止新操作，保留绑定和历史。全站试用期间收到额度不足（HTTP 402）也会隐藏 X，需管理员手动恢复。恢复前先检查共享余额和未执行排期。
 - Discord：`STUDIO_DISCORD_ENABLED` 是实例级开关，不是单组织开关。成员仍须有相应权限，并通过 Discord 选择目标频道。
 - Google 登录仅用于进入 Studio；管理 YouTube 账号还需走独立的渠道授权流程。
 - 获客工作台：`STUDIO_PROSPECT_DESK_ENABLED` 默认为关闭。独立 HTTPS 地址和成员授权名单确认后，才可在私有环境配置。撤下 Studio 入口不会结束用户在独立工作台中的会话。

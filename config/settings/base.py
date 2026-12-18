@@ -24,6 +24,7 @@ APP_URL = env("APP_URL")
 # An opt-in, single-organization pilot. Never infer the tenant from membership order.
 STUDIO_X_ENABLED = env.bool("STUDIO_X_ENABLED", default=False)
 STUDIO_X_ORGANIZATION_ID = env("STUDIO_X_ORGANIZATION_ID", default="")
+STUDIO_X_SITEWIDE = env("STUDIO_X_SITEWIDE", default="") == "1"
 STUDIO_X_CLIENT_ID = env("STUDIO_X_CLIENT_ID", default="")
 STUDIO_X_CLIENT_SECRET = env("STUDIO_X_CLIENT_SECRET", default="")
 STUDIO_X_METRICS_ENABLED = env.bool("STUDIO_X_METRICS_ENABLED", default=False)

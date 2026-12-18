@@ -1,4 +1,4 @@
-"""Opt-in X account connections for a single operator-approved organization."""
+"""Opt-in X connections, restricted to one organization unless explicitly expanded."""
 
 import base64
 import hashlib
@@ -11,7 +11,7 @@ from urllib.parse import urlencode, urlsplit
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import connection, transaction
 from django.http import Http404
 from django.shortcuts import redirect
 from django.utils import timezone
@@ -19,6 +19,7 @@ from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_GET
 
 from apps.analytics.signals import suppress_analytics_backfills
+from apps.organizations.models import Organization
 from apps.ui_zh.language import is_chinese
 from providers import x as api
 from providers.types import AccountProfile
@@ -26,6 +27,12 @@ from providers.types import AccountProfile
 from .discord import access, current_login, digest, protected
 from .models import PlatformVisibility, SocialAccount, XDelivery, XFlow, XGrant
 from .x_privacy import CALLBACK
+
+
+def active_anchor():
+    # Expansion must fail closed when the organization owning the original trial goes away.
+    key = uuid.UUID(settings.STUDIO_X_ORGANIZATION_ID)
+    return key.int != 0 and Organization.objects.filter(pk=key, deleted_at=None, deletion_requested_at=None).exists()
 
 
 def enabled():
@@ -41,15 +48,34 @@ def enabled():
         and re.fullmatch(r"[a-zA-Z0-9._~=-]{12,256}", settings.STUDIO_X_CLIENT_ID)
         and re.fullmatch(r"[!-~]{16,512}", settings.STUDIO_X_CLIENT_SECRET)
         and re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", settings.STUDIO_X_ORGANIZATION_ID)
+        and (settings.STUDIO_X_SITEWIDE is not True or active_anchor())
     )
 
 
 def allowed(org_id):
-    return enabled() and str(org_id) == settings.STUDIO_X_ORGANIZATION_ID
+    if not enabled():
+        return False
+    if isinstance(org_id, uuid.UUID):
+        key = org_id
+    elif isinstance(org_id, str) and re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", org_id):
+        key = uuid.UUID(org_id)
+    else:
+        return False
+    return key.int != 0 and (settings.STUDIO_X_SITEWIDE is True or str(key) == settings.STUDIO_X_ORGANIZATION_ID)
+
+
+def visible():
+    return not PlatformVisibility.objects.filter(platform="x", is_visible=False).exists()
 
 
 def available(org_id):
-    return allowed(org_id) and not PlatformVisibility.objects.filter(platform="x", is_visible=False).exists()
+    return allowed(org_id) and visible()
+
+
+def stop_on_credits(reason):
+    # A 402 is shared by the whole app. Only an administrator can resume it.
+    if reason == "credits" and settings.STUDIO_X_SITEWIDE is True:
+        PlatformVisibility.objects.update_or_create(platform="x", defaults={"is_visible": False})
 
 
 @transaction.atomic
@@ -186,9 +212,12 @@ def bind(request, flow, target):
             raise PermissionDenied
     elif existing:
         raise PermissionDenied
-    # There is only one active binding for this X identity in the pilot.
+    # Organization locks alone cannot serialize the first bind in two different tenants.
+    lock_id = int.from_bytes(hashlib.sha256(f"x-bind:{uid}".encode()).digest()[:8], "big", signed=True)
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [lock_id])
     if (
-        XGrant.objects.filter(remote_id=uid, organization_id=ws.organization_id)
+        XGrant.objects.filter(remote_id=uid)
         .exclude(workspace_id=ws.pk)
         .exclude(account__connection_status="disconnected")
         .exists()
@@ -245,6 +274,7 @@ def callback(request):
         ws = bind(request, flow, api.exchange(flow, code))
     except Exception as error:
         reason = error.reason if isinstance(error, api.XError) else ""
+        stop_on_credits(reason)
         messages.error(request, notice(reason, zh))
         return protected(redirect("dashboard"))
     messages.success(request, "X 账号已连接。" if zh else "X account connected.")

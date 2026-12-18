@@ -53,7 +53,7 @@ Manage multiple social accounts in one open-source workspace. Customize posts fo
 **Comments** covers first comments or replies, not necessarily a full inbox. **Insights** covers account or post metrics.
 
 - Connect an Instagram professional account through a Facebook Page or directly. TikTok requires creator choices before publishing a video. Connecting an account alone does not publish it.
-- X and Discord are off by default. X is limited to a designated organization, with a separate opt-in for manual metrics. Discord posts only to the channel chosen during authorization.
+- X and Discord are off by default. X starts with a single organization and has a separate sitewide trial switch. Manual metrics are independent. Discord posts only to the channel chosen during authorization.
 - The optional commerce inbox is separate from the social inbox. A visible inbox does not mean a store is connected.
 
 <a id="self-host"></a>
@@ -152,7 +152,7 @@ Suppose your team is launching a product on Friday. The Instagram post needs a c
 <a id="updates"></a>
 ## What’s new
 
-- **X publishing:** An administrator can enable X for a designated organization. Text-only posts no longer require an attachment. The dedicated publishing form also accepts supported media. Manual metrics are a separate option.
+- **X publishing:** Start with one organization or explicitly enable a sitewide trial. Each workspace needs its own authorization. Text-only posts do not require an attachment. The dedicated form also supports images and video.
 - **Discord channels:** Choose a server channel through Discord, then send now or schedule a message. This optional connector does not read private conversations.
 - **Sign-in and workspaces:** Signing in with Google is separate from connecting a YouTube channel. Existing accounts require an explicit link. Switch workspaces from your personal home and check expired connections before scheduling.
 - **REST and MCP:** Inspect the permissions granted to your client before creating a draft. MCP clients can use OAuth with PKCE and resource discovery. See the [integration guide](#agents).
@@ -237,7 +237,7 @@ For social media API keys, see [Platform Credentials](#platform-credentials). Se
 
 X and Discord are off by default. Use your own application registrations with the callbacks `/social-accounts/callback/x/` and `/social-accounts/callback/discord/` on your instance. Both require HTTPS, database-backed sessions, an encryption salt, debug mode off and no configured Sentry DSN. Verify log redaction and publishing permissions before enabling either integration.
 
-- X: `STUDIO_X_ENABLED` also requires a designated organization in `STUDIO_X_ORGANIZATION_ID`. `STUDIO_X_METRICS_ENABLED` controls manual metric requests independently.
+- X: Set `STUDIO_X_ENABLED` and a valid `STUDIO_X_ORGANIZATION_ID` for the original organization. Only `STUDIO_X_SITEWIDE=1` extends access to other organizations. Set it back to `0` to return to the original scope. Apply settings to both web and worker. Manual metrics require `STUDIO_X_METRICS_ENABLED`. For a reversible sitewide pause, seed the X connect-page visibility row once without overriding an existing choice and turn it off in the admin. This hides the connector and blocks new operations without deleting accounts or history. In sitewide mode, a credit rejection (HTTP 402) also hides X until an administrator restores it. Check the shared balance and outstanding schedules before resuming.
 - Discord: `STUDIO_DISCORD_ENABLED` is an instance-wide setting, not an organization allowlist. Members still need permission and must choose a channel in Discord.
 - Google sign-in authenticates the Studio user. It does not grant access to a YouTube channel.
 - Prospect Desk: keep `STUDIO_PROSPECT_DESK_ENABLED` off until a separate HTTPS origin and individual grants have been approved. Configure the origin and grants privately. Revoking the Studio link does not end a session in the separate application.

@@ -989,3 +989,331 @@ def test_invalid_attachment_never_silently_becomes_text(client, bound, wire, cas
     else:
         response = client.post(path, data, secure=True)
     assert response.status_code == 400 and not XDelivery.objects.exists() and not wire.ops
+
+
+def test_sitewide_is_explicit_and_reversible(client, ws, settings):
+    from apps.social_accounts.views import _get_configured_platforms, _get_visible_platform_choices
+    from apps.social_accounts.x_channel import allowed
+
+    owner = ws.organization_id
+    other = uuid.uuid4()
+    assert allowed(owner) and not allowed(other)
+    settings.STUDIO_X_SITEWIDE = True
+    assert allowed(other), "A second valid organization must be eligible in sitewide mode"
+    assert allowed(owner) and allowed(str(other))
+    assert "x" in dict(_get_visible_platform_choices(other)) and "x" in _get_configured_platforms(other)
+    assert not any(allowed(k) for k in (None, "", "*", "invalid", uuid.UUID(int=0), True, 1))
+    settings.STUDIO_X_SITEWIDE = False
+    assert allowed(owner) and not allowed(other)
+    settings.STUDIO_X_SITEWIDE = True
+    settings.STUDIO_X_ENABLED = False
+    assert not allowed(owner) and not allowed(other)
+
+
+def test_sitewide_budget_exhaustion_stops_every_workspace(client, ws, settings, bound, wire):
+    from apps.social_accounts.x_channel import available
+
+    settings.STUDIO_X_SITEWIDE = True
+    PlatformVisibility.objects.update_or_create(platform="x", defaults={"is_visible": True})
+    second = uuid.uuid4()
+    assert available(second) and available(ws.organization_id)
+    assert submit(client, bound).status_code == 302
+    assert submit(client, bound, caption="Next scheduled update").status_code == 302
+    wire.failure["post"] = (402, {})
+    cycle()
+    assert wire.ops == ["post"] and XDelivery.objects.filter(status="credits").count() == 1
+    assert not available(second), "Exhausted shared credits must stop the entire trial"
+    assert not available(ws.organization_id) and not bound.can_reconnect
+    cycle()
+    assert wire.ops == ["post"] and XDelivery.objects.filter(status="blocked").count() == 1
+    assert XGrant.objects.count() == 1 and not settings.STUDIO_X_METRICS_ENABLED
+
+
+@pytest.fixture
+def customer(user, ws, settings):
+    from apps.members.models import OrgMembership
+    from apps.organizations.models import Organization
+
+    settings.STUDIO_X_SITEWIDE = True
+    other = type(user).objects.create_user(email="customer@example.com", tos_accepted_at=timezone.now())
+    org = Organization.objects.create(name="Second organization")
+    OrgMembership.objects.create(user=other, organization=org, org_role=OrgMembership.OrgRole.OWNER)
+    space = Workspace.objects.create(organization=org, name="Separate workspace")
+    WorkspaceMembership.objects.create(workspace=space, user=other, workspace_role="owner")
+    browser = Client(HTTP_HOST="studio.example.com")
+    browser.force_login(other)
+    return browser, space
+
+
+def test_sitewide_existing_identity_cannot_be_shared(client, ws, bound, customer, wire):
+    browser, second = customer
+    original = XGrant.objects.get().generation
+    auth = launch(browser, second)
+    finish(browser, auth)
+    assert not second.social_accounts.exists(), "One active X identity must not span independent organizations"
+    assert XGrant.objects.get().generation == original
+    assert bound.workspace_id == ws.pk
+    assert client.get(route("x_publish", ws, bound.pk), secure=True).status_code == 200
+
+
+def test_sitewide_customer_isolated_and_reversible(client, ws, bound, customer, settings, wire):
+    from apps.social_accounts.views import _get_configured_platforms, _get_visible_platform_choices
+
+    browser, second = customer
+    old_generation = bound.xgrant.generation
+    original = XGrant.objects.get(account=bound).access_token
+    wire.me.update(id=MEDIA, username="customer_x")
+    wire.token.update(access_token=wire.next_access, refresh_token=wire.rotated)
+    path = route("connect", second)
+    assert b'value="x"' in browser.get(path, secure=True).content
+    assert finish(browser, launch(browser, second)).url == route("list", second)
+    other = second.social_accounts.get(platform="x")
+    assert other.xgrant.organization_id == second.organization_id != ws.organization_id
+    assert other.xgrant.access_token != original and other.xgrant.workspace_id == second.pk
+    assert not settings.STUDIO_X_METRICS_ENABLED
+    wire.calls.clear()
+    for requester, space, foreign in [(client, ws, other), (browser, second, bound)]:
+        assert requester.get(route("x_publish", space, foreign.pk), secure=True).status_code in (403, 404)
+        assert requester.post(route("reconnect", space, foreign.pk), secure=True).status_code in (403, 404)
+    url, ticket = form(browser, other)
+    assert client.post(route("x_publish", ws, bound.pk), ticket, secure=True).status_code == 403
+    assert not XDelivery.objects.exists() and not wire.ops
+    assert submit(browser, other, caption="Customer post").status_code == 302
+    cycle()
+    job = XDelivery.objects.get()
+    assert job.status == "published" and job.organization_id == second.organization_id
+    assert wire.ops == ["post"] and wire.calls[0][2]["Authorization"] == "Bearer " + wire.next_access
+    wire.calls.clear()
+    auth = launch(browser, second, other)
+    settings.STUDIO_X_SITEWIDE = False
+    assert b'value="x"' not in browser.get(path, secure=True).content
+    assert browser.get(url, secure=True).status_code == 404
+    assert client.get(route("x_publish", ws, bound.pk), secure=True).status_code == 200
+    settings.STUDIO_X_SITEWIDE = True
+    toggle, _ = PlatformVisibility.objects.update_or_create(platform="x", defaults={"is_visible": False})
+    for key in (ws.organization_id, second.organization_id):
+        assert "x" not in dict(_get_visible_platform_choices(key)) and "x" not in _get_configured_platforms(key)
+    assert b'value="x"' not in browser.get(path, secure=True).content
+    assert browser.post(url, ticket, secure=True).status_code == 404
+    assert finish(browser, auth).url != route("list", second)
+    assert not wire.ops and not bound.can_reconnect and not other.can_reconnect
+    assert XDelivery.objects.get().status == "published" and XGrant.objects.count() == 2
+    toggle.is_visible = True
+    toggle.save()
+    assert browser.get(url, secure=True).status_code == 200
+    assert b'value="x"' in browser.get(path, secure=True).content
+    assert browser.post(route("disconnect", second, other.pk), secure=True).status_code == 302
+    assert not XGrant.objects.get(account=other).access_token
+    kept = XGrant.objects.get(account=bound)
+    assert kept.access_token == original and kept.generation == old_generation
+    assert kept.account.connection_status == "connected" and not wire.ops
+
+
+@pytest.mark.parametrize("case", ["menu", "workspace", "role", "archived", "org", "swapped", "scope"])
+def test_sitewide_still_checks_membership(client, ws, wire, customer, settings, case):
+    from apps.organizations.models import Organization
+
+    browser, second = customer
+    flow = launch(browser, second)
+    if case == "menu":
+        PlatformVisibility.objects.update_or_create(platform="x", defaults={"is_visible": False})
+    if case == "workspace":
+        XFlow.objects.update(workspace=ws)
+    if case == "role":
+        WorkspaceMembership.objects.filter(workspace=second).update(workspace_role="viewer")
+    if case == "archived":
+        Workspace.objects.filter(pk=second.pk).update(is_archived=True)
+    if case == "org":
+        Organization.objects.filter(pk=second.organization_id).update(deletion_requested_at=timezone.now())
+    if case == "swapped":
+        browser = client
+    if case == "scope":
+        settings.STUDIO_X_SITEWIDE = False
+    assert finish(browser, flow).url != route("list", second)
+    assert not XGrant.objects.exists() and not wire.ops
+
+
+@pytest.mark.parametrize("error", [401, 402, 403, 429])
+def test_sitewide_credit_stop_during_binding_only_on_payment_error(client, ws, customer, wire, error):
+    from apps.social_accounts.x_channel import available
+
+    browser, second = customer
+    wire.failure["me"] = (error, {})
+    assert finish(browser, launch(browser, second)).url != route("list", second)
+    assert not XGrant.objects.exists()
+    assert available(ws.organization_id) is (error != 402)
+    assert available(second.organization_id) is (error != 402)
+    assert wire.ops == ["token", "me"]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_sitewide_two_concurrent_first_binds(client, ws, customer):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from django.db import connections
+
+    browser, second = customer
+    operations = [(client, ws, launch(client, ws)), (browser, second, launch(browser, second))]
+    barrier = Barrier(2, timeout=10)
+
+    def exchange(flow, code):
+        barrier.wait()
+        return OWNER, "example_x", (secrets.token_urlsafe(30), secrets.token_urlsafe(32), 7200)
+
+    def done(args):
+        requester, space, auth = args
+        try:
+            response = finish(requester, auth)
+            assert response.status_code == 302
+            return response.url == route("list", space)
+        finally:
+            connections.close_all()
+
+    with patch("providers.x.exchange", side_effect=exchange) as mocked, ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(done, operations, timeout=18))
+    assert mocked.call_count == 2 and sum(outcomes) == 1
+    assert XGrant.objects.count() == SocialAccount.objects.filter(platform="x").count() == 1
+    assert XGrant.objects.get().organization_id == operations[outcomes.index(True)][1].organization_id
+
+
+@pytest.mark.parametrize("case", ["zero", "missing", "deleted", "deleting", "active"])
+def test_sitewide_requires_active_configured_organization(client, ws, customer, wire, settings, case):
+    from apps.organizations.models import Organization
+    from apps.social_accounts.x_channel import allowed, available
+
+    browser, second = customer
+    assert allowed(second.organization_id) and available(second.organization_id)
+    auth = launch(browser, second)
+    if case == "zero":
+        settings.STUDIO_X_ORGANIZATION_ID = str(uuid.UUID(int=0))
+    if case == "missing":
+        settings.STUDIO_X_ORGANIZATION_ID = str(uuid.uuid4())
+    if case in ("deleted", "deleting"):
+        field = "deleted_at" if case == "deleted" else "deletion_requested_at"
+        assert Organization.objects.filter(pk=ws.organization_id).update(**{field: timezone.now()}) == 1
+    active = case == "active"
+    assert allowed(second.organization_id) is active, "Invalid configured organization cannot expand X access"
+    assert available(second.organization_id) is active
+    assert (b'value="x"' in browser.get(route("connect", second), secure=True).content) is active
+    response = finish(browser, auth)
+    if active:
+        assert response.url == route("list", second) and wire.ops == ["token", "me"]
+        assert XGrant.objects.get().organization_id == second.organization_id
+    else:
+        assert response.status_code in (302, 404) and not wire.ops and not XGrant.objects.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_sitewide_other_organization_exhausts_credits_during_image_upload(client, ws, bound, customer, wire):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from django.db import connections
+
+    browser, second = customer
+    auth = launch(browser, second)
+    assert submit(client, bound, attachment=picture()).status_code == 302
+    second_wire = Wire()
+    second_wire.failure["me"] = (402, {})
+
+    def exhaust():
+        try:
+            with patch("http.client.HTTPSConnection", second_wire):
+                return finish(browser, auth).url != route("list", second)
+        finally:
+            connections.close_all()
+
+    def during_upload(op):
+        if op == "image":
+            # A different database connection commits the stop before the upload returns.
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                assert pool.submit(exhaust).result(timeout=12)
+
+    wire.after = during_upload
+    cycle()
+    assert second_wire.ops == ["token", "me"] and not PlatformVisibility.objects.get(platform="x").is_visible
+    assert wire.ops == ["image"], "Do not start the post after a shared credit stop"
+    job = XDelivery.objects.get()
+    assert job.status == "blocked" and not job.post_id and job.organization_id == ws.organization_id
+    assert XGrant.objects.get().account_id == bound.pk
+    PlatformVisibility.objects.filter(platform="x").update(is_visible=True)
+    cycle()
+    assert wire.ops == ["image"]
+
+
+@pytest.mark.parametrize("after", ["refresh", "init", "chunk", "check", "image"])
+def test_sitewide_pause_between_requests(client, ws, bound, customer, wire, after):
+    if after == "refresh":
+        XGrant.objects.update(expires_at=timezone.now())
+    content = picture() if after in ("image", "refresh") else clip()
+    assert submit(client, bound, attachment=content).status_code == 302
+
+    def pause(op):
+        if op == after:
+            PlatformVisibility.objects.update_or_create(platform="x", defaults={"is_visible": False})
+
+    wire.after = pause
+    cycle()
+    if after == "check":
+        assert XDelivery.objects.get().status == "processing"
+        XDelivery.objects.update(retry_at=None)
+        cycle()
+    assert after in wire.ops and not PlatformVisibility.objects.get(platform="x").is_visible
+    assert wire.ops[-1] == after, "Pause must be checked before each new X request"
+    assert XDelivery.objects.get().status == "blocked" and XGrant.objects.get().access_token
+    if after == "refresh":
+        assert XGrant.objects.get().refresh_token == wire.rotated
+
+
+def test_sitewide_pause_during_exchange(customer, wire):
+    browser, space = customer
+
+    def pause(op):
+        if op == "token":
+            PlatformVisibility.objects.update_or_create(platform="x", defaults={"is_visible": False})
+
+    wire.after = pause
+    assert finish(browser, launch(browser, space)).url != route("list", space)
+    assert wire.ops == ["token"], "Do not start identity reads after a pause"
+    assert not XGrant.objects.exists()
+
+
+def test_sitewide_pause_during_metrics_refresh(client, ws, bound, published, customer, wire):
+    XGrant.objects.update(expires_at=timezone.now())
+
+    def pause(op):
+        if op == "refresh":
+            PlatformVisibility.objects.update_or_create(platform="x", defaults={"is_visible": False})
+
+    wire.after = pause
+    assert read_metrics(client, ws, bound, published).status_code == 302
+    assert wire.ops == ["refresh"] and XGrant.objects.get().refresh_token == wire.rotated
+    published.refresh_from_db()
+    assert published.status == "published" and published.post_id == MESSAGE and published.sync_status == "blocked"
+
+
+def test_sitewide_pause_does_not_revoke_before_refresh(client, ws, bound, customer, wire):
+    from apps.social_accounts.x_delivery import fresh_token
+    from providers.x import XError
+
+    XGrant.objects.update(expires_at=timezone.now())
+    grant = XGrant.objects.get()
+    PlatformVisibility.objects.update_or_create(platform="x", defaults={"is_visible": False})
+    with pytest.raises(XError, match="^blocked$"):
+        fresh_token(bound, grant)
+    assert not wire.ops and XGrant.objects.get().refresh_token == wire.refresh
+    assert SocialAccount.objects.get(pk=bound.pk).connection_status == "connected"
+
+
+def test_sitewide_anchor_removed_after_queue(ws, customer, wire):
+    from apps.organizations.models import Organization
+
+    browser, second = customer
+    assert finish(browser, launch(browser, second)).url == route("list", second)
+    account = second.social_accounts.get(platform="x")
+    wire.calls.clear()
+    assert submit(browser, account).status_code == 302
+    assert Organization.objects.filter(pk=ws.organization_id).update(deletion_requested_at=timezone.now()) == 1
+    cycle()
+    assert not wire.ops and not XDelivery.objects.get().post_id
+    assert XGrant.objects.get(account=account).access_token and not account.can_reconnect
