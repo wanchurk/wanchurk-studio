@@ -15,23 +15,23 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
-from urllib.parse import urlparse
 
+from .instagram_pages import InstagramPages
+from .instagram_poll import active_read
+from .meta_messaging import InstagramMessageBatch
 from .types import InboxMessage
 
 logger = logging.getLogger(__name__)
 
 # Comment-poll bounds. The poll is a backstop for the ``comments`` webhook, so
 # it trades completeness on very busy accounts for a predictable per-cycle cost:
-# one media call plus at most INSTAGRAM_COMMENT_PAGE_LIMIT follow-ups per item.
+# first media page plus a shared, capped follow-up budget for all edges.
 INSTAGRAM_MEDIA_SCAN_LIMIT = 25
 # Lower than Facebook's 50: with ``replies`` nested this is a three-level
 # expansion, and Graph starts refusing large node counts outright.
 INSTAGRAM_COMMENTS_PER_MEDIA = 25
 INSTAGRAM_REPLIES_PER_COMMENT = 5
-INSTAGRAM_COMMENT_PAGE_LIMIT = 4
-# How far back the *media* scan reaches. Comments on older media are only
-# reachable via the webhook.
+# How far back routine polls scan media. History walks do not use this cutoff.
 INSTAGRAM_MEDIA_WINDOW_DAYS = 30
 # Overlap applied to the caller's ``since``. The inbox passes the newest
 # received_at across *all* message types for the account, so on an
@@ -227,41 +227,51 @@ def fetch_instagram_comments(
     # customer message. Refuse to poll rather than do that.
     if not owner_id and not owner_handle:
         logger.warning("Skipping %s comment poll: no owner id or handle in credentials", platform)
-        return []
+        return InstagramMessageBatch(outcome="unavailable")
 
     # ``since`` on the /media edge filters by MEDIA timestamp, not comment time
     # — the same trap as Facebook's /feed. It can only bound how far back we
     # look for *media*; passing the caller's ``since`` here would hide every new
     # comment on an older post. Comments are filtered on their own timestamp.
-    media_floor = datetime.now(UTC) - timedelta(days=INSTAGRAM_MEDIA_WINDOW_DAYS)
-    media_items = _fetch_media(request, platform, media_url, access_token, media_floor)
+    read = active_read.get()
+    historical = read is not None and read.historical
+    messages = InstagramMessageBatch()
+    seen: set[str] = set()
+    pages = InstagramPages(request, host, access_token, messages, channel="comment", owner=owner_id or owner_handle)
+    first_page = None
+    if not pages.saved:
+        # History filters the message itself: even very old media can have
+        # recent replies. Never certify a requested window after a 30-day scan.
+        media_floor = None if historical else datetime.now(UTC) - timedelta(days=INSTAGRAM_MEDIA_WINDOW_DAYS)
+        first_page, reply_fields = _fetch_media(request, platform, media_url, access_token, media_floor)
+        if not reply_fields:
+            # Finish reading usable top-level pages. A complete sweep with
+            # reply expansion is still required before reporting success.
+            pages.missing_replies = True
 
-    # Normalize once here so the per-comment compare can never mix an aware
-    # Graph timestamp with a naive caller-supplied ``since``.
     cutoff = None
     if since:
-        cutoff = (since if since.tzinfo else since.replace(tzinfo=UTC)) - timedelta(
-            hours=INSTAGRAM_COMMENT_LOOKBACK_HOURS
-        )
+        cutoff = since if since.tzinfo else since.replace(tzinfo=UTC)
+        if not historical:
+            cutoff -= timedelta(hours=INSTAGRAM_COMMENT_LOOKBACK_HOURS)
 
-    messages: list[InboxMessage] = []
-    seen: set[str] = set()
-
-    for media in media_items:
-        # One unreadable or over-paginated media item must not discard the
-        # comments already collected from every earlier item in this poll.
+    for comment, media, parent_id in pages.records(first_page):
         try:
-            comments = media.get("comments") or {}
-            for comment in _iter_comments(request, host, access_token, comments):
-                messages.extend(_comment_to_messages(comment, media, owner_id, owner_handle, cutoff, seen))
+            item = _to_message(comment, media, owner_id, owner_handle, cutoff, seen, parent_id=parent_id)
         except Exception as exc:
-            logger.warning("Skipping %s comments for media %s: %s", platform, media.get("id"), exc)
+            pages.incomplete("error", restart=True)
+            logger.warning("Skipping %s comment: error_type=%s", platform, type(exc).__name__)
+            continue
+        if item is not None:
+            messages.append(item)
 
     logger.debug("%s comment poll produced %d message(s)", platform, len(messages))
     return messages
 
 
-def _fetch_media(request, platform: str, media_url: str, access_token: str, media_floor: datetime) -> list[dict]:
+def _fetch_media(
+    request, platform: str, media_url: str, access_token: str, media_floor: datetime | None
+) -> tuple[dict, bool]:
     """Read recent media with their comments expanded, degrading the field set.
 
     Only a 400 earns a shorter field set: an auth failure, a 5xx or a rate limit
@@ -279,7 +289,7 @@ def _fetch_media(request, platform: str, media_url: str, access_token: str, medi
                 params={
                     "fields": (f"id,timestamp,permalink,comments.limit({INSTAGRAM_COMMENTS_PER_MEDIA}){{{fields}}}"),
                     "limit": INSTAGRAM_MEDIA_SCAN_LIMIT,
-                    "since": int(media_floor.timestamp()),
+                    **({"since": int(media_floor.timestamp())} if media_floor else {}),
                 },
             )
         except Exception as exc:
@@ -288,64 +298,14 @@ def _fetch_media(request, platform: str, media_url: str, access_token: str, medi
             last_error = exc
             logger.info("%s rejected the comment field set; retrying with fewer fields", platform)
             continue
-        return resp.json().get("data", [])
+        page = resp.json()
+        if not isinstance(page.get("data"), list):
+            raise ValueError("Invalid Instagram media page")
+        return page, "replies.limit(" in fields
 
     # The field-set tuple is never empty, so a fall-through means every set was
     # rejected with a 400 and last_error is set.
     raise last_error  # type: ignore[misc]
-
-
-def _iter_comments(request, host: str, access_token: str, comments: dict):
-    """Yield a media item's comments, following at most a bounded number of pages."""
-    pages = 0
-    while comments:
-        yield from comments.get("data", [])
-
-        next_url = (comments.get("paging") or {}).get("next")
-        pages += 1
-        if not next_url or pages >= INSTAGRAM_COMMENT_PAGE_LIMIT:
-            if next_url:
-                logger.debug("Instagram comment pagination capped at %d pages", INSTAGRAM_COMMENT_PAGE_LIMIT)
-            return
-        # Pin the cursor to the provider's own host — this is a URL from a
-        # response body. And re-send the token: ``_request`` authenticates with
-        # an Authorization header, so Graph builds ``paging.next`` from a query
-        # string that never contained one.
-        if urlparse(next_url).netloc != urlparse(host).netloc:
-            logger.warning("Ignoring off-host Instagram comment paging URL")
-            return
-        comments = request("GET", next_url, access_token=access_token).json()
-
-
-def _comment_to_messages(
-    comment: dict,
-    media: dict,
-    owner_id: str,
-    owner_handle: str,
-    cutoff: datetime | None,
-    seen: set[str],
-) -> list[InboxMessage]:
-    """Convert one comment and its replies to inbox messages."""
-    messages = []
-    top = _to_message(comment, media, owner_id, owner_handle, cutoff, seen, parent_id="")
-    if top is not None:
-        messages.append(top)
-
-    # A skipped parent does not skip its replies: a customer answering our own
-    # first comment is exactly the message we must not lose.
-    for reply in (comment.get("replies") or {}).get("data", []):
-        message = _to_message(
-            reply,
-            media,
-            owner_id,
-            owner_handle,
-            cutoff,
-            seen,
-            parent_id=str(comment.get("id") or ""),
-        )
-        if message is not None:
-            messages.append(message)
-    return messages
 
 
 def _to_message(

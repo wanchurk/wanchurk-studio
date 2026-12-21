@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 
 from .base import SocialProvider
 from .exceptions import APIError, MessagingError, OAuthError, ProviderError, PublishError, WebhookChannelError
+from .instagram_poll import InstagramRead, read_messages
 from .meta_accounts import fetch_me_accounts, page_can_publish
 from .meta_comments import (
     fetch_instagram_comments,
@@ -581,29 +582,20 @@ class InstagramProvider(SocialProvider):
     # Inbox
     # ------------------------------------------------------------------
 
-    def get_messages(self, access_token: str, since: datetime | None = None) -> list[InboxMessage]:
-        messages = InstagramMessageBatch()
-        failures = []
-        for label, fetch in (("comment", self._fetch_media_comments), ("DM", self._fetch_direct_messages)):
-            try:
-                batch = fetch(access_token, since)
-                messages.extend(batch)
-                if isinstance(batch, InstagramMessageBatch):
-                    messages.poll_state = batch.poll_state
-            except Exception as exc:
-                failures.append(exc)
-                logger.warning("Instagram %s poll failed: error_type=%s", label, type(exc).__name__)
-        if failures and not messages and messages.poll_state is None:
-            raise failures[0]
-        return messages
+    def get_messages(
+        self, access_token: str, since: datetime | None = None, *, poll: InstagramRead | None = None
+    ) -> list[InboxMessage]:
+        return read_messages(
+            (("comment", self._fetch_media_comments), ("dm", self._fetch_direct_messages)), access_token, since, poll
+        )
 
     def _fetch_direct_messages(self, access_token: str, since: datetime | None = None) -> list[InboxMessage]:
         page_id = self.credentials.get("ig_user_id" if self.credentials.get("instagram_unified") else "page_id")
         # Legacy comment-only connections can still sync their comments.
         if not page_id or self.credentials.get("messaging_access") is False:
-            return []
+            return InstagramMessageBatch(outcome="unavailable")
         if "instagram_manage_messages" in self.credentials.get("missing_scopes", []):
-            return []
+            return InstagramMessageBatch(outcome="unavailable")
         return fetch_instagram_page_messages(
             self._request,
             base_url=BASE_URL,
@@ -648,7 +640,7 @@ class InstagramProvider(SocialProvider):
             # that is a different account whose media we would poll into this
             # workspace's inbox.
             logger.warning("Skipping Instagram comment poll: no ig_user_id in credentials")
-            return []
+            return InstagramMessageBatch(outcome="unavailable")
 
         return fetch_instagram_comments(
             self._request,

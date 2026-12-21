@@ -22,6 +22,7 @@ from providers import get_provider
 from providers.exceptions import ProviderError, QuotaExceededError, TokenExpiredError
 from providers.google_errors import google_error_reasons
 
+from .instagram import read_window, record_read
 from .models import InboxMessage, InboxSLAConfig
 from .sentiment import analyze_sentiment
 
@@ -146,13 +147,13 @@ def youtube_message_kwargs(account, *, since, deep: bool = False, skip_stored_re
     return kwargs
 
 
-def _is_recent(ts):
+def _is_recent(ts, *, as_of=None):
     """True if a provider message timestamp falls within the backlog-notify window."""
     if ts is None:
         return False
     if timezone.is_naive(ts):
         ts = timezone.make_aware(ts, timezone.get_default_timezone())
-    return ts >= timezone.now() - INBOX_BACKLOG_NOTIFY_WINDOW
+    return ts >= (as_of or timezone.now()) - INBOX_BACKLOG_NOTIFY_WINDOW
 
 
 def _related_post_key(extra: dict | None) -> str:
@@ -225,8 +226,11 @@ class InboxSyncEngine:
         for account in accounts:
             try:
                 self._sync_account(account, quota_cache=quota_cache, spend=spend, budget=budget)
-            except Exception:
-                logger.exception("Inbox sync failed for account %s", account.id)
+            except Exception as exc:
+                if account.platform in {"instagram", "instagram_login"}:
+                    logger.warning("Instagram import failed: error_type=%s", type(exc).__name__)
+                else:
+                    logger.exception("Inbox sync failed for account %s", account.id)
 
         if spend:
             logger.info(
@@ -392,6 +396,8 @@ class InboxSyncEngine:
         page_token = (account.inbox_deep_sweep_cursor or None) if deep else None
         next_page_token = None
         history_message_ids: set[int] = set()
+        instagram = account.platform in {"instagram", "instagram_login"}
+        poll = read_window(account) if instagram else None
 
         try:
             if account.platform == "youtube":
@@ -411,6 +417,14 @@ class InboxSyncEngine:
                             next_page_token = account.inbox_initial_backfill_cursor
                     elif account.inbox_initial_backfill_cursor:
                         next_page_token = account.inbox_initial_backfill_cursor
+            elif poll is not None:
+                try:
+                    messages = provider.get_messages(access_token=account.oauth_access_token, since=since, poll=poll)
+                except Exception:
+                    # A provider may raise when one read failed and the other
+                    # completed empty. No messages from that empty read need import.
+                    record_read(account, poll, failed=set())
+                    raise
             else:
                 messages = provider.get_messages(access_token=account.oauth_access_token, since=since)
         except NotImplementedError:
@@ -421,23 +435,20 @@ class InboxSyncEngine:
             # next poll five minutes later would spend another doomed request.
             quota.trip_from_exception(account.platform, credential, exc, cache=quota_cache)
             return
-        except ProviderError as exc:
-            status, reason = _provider_failure_details(exc)
-            logger.warning(
-                "get_messages() failed for account %s (%s): status=%s reason=%s",
-                account.id,
-                account.platform,
-                status,
-                reason,
-            )
-            self._mark_polled(account)
-            return
-        except Exception:
-            logger.exception(
-                "get_messages() failed for account %s (%s)",
-                account.id,
-                account.platform,
-            )
+        except Exception as exc:
+            if instagram:
+                logger.warning("Instagram inbox poll failed: error_type=%s", type(exc).__name__)
+            elif isinstance(exc, ProviderError):
+                status, reason = _provider_failure_details(exc)
+                logger.warning(
+                    "get_messages() failed for account %s (%s): status=%s reason=%s",
+                    account.id,
+                    account.platform,
+                    status,
+                    reason,
+                )
+            else:
+                logger.exception("get_messages() failed for account %s (%s)", account.id, account.platform)
             self._mark_polled(account)
             return
         finally:
@@ -452,6 +463,32 @@ class InboxSyncEngine:
             return
         if account.platform == "youtube":
             logger.info("YouTube inbox poll completed for account %s: %s messages", account.id, len(messages))
+
+        if poll is not None and poll.results:
+            # A failed write in one channel must not discard the other read,
+            # even when that read is empty or has only a resumable cursor.
+            failures: dict[str, Exception] = {}
+            for channel, batch in poll.batches.items():
+                try:
+                    related = resolve_related_posts(account, batch)
+                    initial = channel not in poll.initialized
+                    # Do not age new arrivals into silent history during a long
+                    # pagination delay. Use the first attempt for this stream.
+                    anchor = poll.history_start.get(channel) or poll.results[channel][0]
+                    for msg in batch:
+                        self._upsert_message(
+                            account,
+                            msg,
+                            notify=not initial or _is_recent(msg.timestamp, as_of=anchor),
+                            related_post_id=related.get(_related_post_key(msg.extra)),
+                        )
+                except Exception as exc:
+                    failures[channel] = exc
+            record_read(account, poll, failed=set(failures))
+            self._mark_polled(account)
+            if failures:
+                raise next(iter(failures.values()))
+            return
 
         related_posts = resolve_related_posts(account, messages)
 
@@ -619,6 +656,11 @@ class InboxSyncEngine:
                 setattr(obj, key, value)
             obj.save(update_fields=list(defaults))
         if created:
+            if not notify and account.platform in {"instagram", "instagram_login"}:
+                # A silent historical import has no new-response deadline.
+                # Do not change the SLA of existing live items on backfill.
+                obj.extra = {**obj.extra, "ig_silent_history": True}
+                obj.save(update_fields=["extra"])
             obj.sentiment = analyze_sentiment(obj.body)
             obj.save(update_fields=["sentiment"])
             if notify:
@@ -655,11 +697,17 @@ class InboxSyncEngine:
 
         for config in configs:
             threshold = timezone.now() - timedelta(minutes=config.target_response_minutes)
-            overdue_messages = InboxMessage.objects.filter(
-                workspace=config.workspace,
-                status__in=[InboxMessage.Status.UNREAD, InboxMessage.Status.OPEN],
-                received_at__lte=threshold,
-            ).exclude(extra__has_key="sla_notified")
+            overdue_messages = (
+                InboxMessage.objects.filter(
+                    workspace=config.workspace,
+                    status__in=[InboxMessage.Status.UNREAD, InboxMessage.Status.OPEN],
+                    received_at__lte=threshold,
+                )
+                .exclude(extra__has_key="sla_notified")
+                .exclude(
+                    social_account__platform__in=("instagram", "instagram_login"), extra__has_key="ig_silent_history"
+                )
+            )
 
             for message in overdue_messages:
                 self._notify_sla_overdue(message, config)

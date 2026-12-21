@@ -20,6 +20,8 @@ from urllib.parse import urlencode
 
 from .base import SocialProvider
 from .exceptions import APIError, OAuthError, ProviderError, PublishError
+from .instagram_pages import InstagramPages
+from .instagram_poll import InstagramRead, read_messages
 from .meta_comments import (
     fetch_instagram_comments,
     find_own_instagram_comment,
@@ -27,6 +29,7 @@ from .meta_comments import (
 )
 from .meta_insights import fetch_insights_safe
 from .meta_messaging import (
+    InstagramMessageBatch,
     build_send_payload,
     dm_extra,
     require_message_id,
@@ -541,28 +544,12 @@ class InstagramLoginProvider(SocialProvider):
     # Inbox
     # ------------------------------------------------------------------
 
-    def get_messages(self, access_token: str, since: datetime | None = None) -> list[InboxMessage]:
-        """Poll DMs and comments, letting either half fail on its own.
-
-        The two need different permissions —
-        ``instagram_business_manage_messages`` and
-        ``instagram_business_manage_comments`` — so an account granted only one
-        of them must still get the half it can read. Only a poll that produced
-        nothing at all reports failure upward.
-        """
-        messages: list[InboxMessage] = []
-        failures: list[Exception] = []
-
-        for label, fetch in (("DM", self._fetch_direct_messages), ("comment", self._fetch_media_comments)):
-            try:
-                messages.extend(fetch(access_token, since))
-            except Exception as exc:
-                failures.append(exc)
-                logger.warning("Instagram Login %s poll failed: error_type=%s", label, type(exc).__name__)
-
-        if failures and not messages:
-            raise failures[0]
-        return messages
+    def get_messages(
+        self, access_token: str, since: datetime | None = None, *, poll: InstagramRead | None = None
+    ) -> list[InboxMessage]:
+        return read_messages(
+            (("dm", self._fetch_direct_messages), ("comment", self._fetch_media_comments)), access_token, since, poll
+        )
 
     def _fetch_media_comments(self, access_token: str, since: datetime | None = None) -> list[InboxMessage]:
         """Poll comments on the account's recent media.
@@ -586,39 +573,39 @@ class InstagramLoginProvider(SocialProvider):
         params: dict = {"fields": "id,participants,messages{id,message,from,created_time,attachments}"}
         if since:
             params["since"] = int(since.timestamp())
-
-        resp = self._request(
-            "GET",
-            f"{API_BASE}/me/conversations",
-            access_token=access_token,
-            params=params,
-        )
-        conversations = resp.json().get("data", [])
-
         own_id = str(self.credentials.get("ig_user_id", ""))
-
-        messages: list[InboxMessage] = []
-        for convo in conversations:
-            for msg in convo.get("messages", {}).get("data", []):
-                sender = msg.get("from", {})
-                sender_id = str(sender.get("id", ""))
-                # A conversation contains both sides. Without this the account's
-                # own replies come back on the next poll as fresh inbound DMs,
-                # re-notifying the team and restarting their SLA clock.
-                if own_id and sender_id == own_id:
-                    continue
-                messages.append(
-                    InboxMessage(
-                        platform_message_id=msg["id"],
-                        sender_id=sender_id,
-                        sender_name=sender.get("name", sender.get("username", "")),
-                        text=msg.get("message", ""),
-                        timestamp=datetime.fromisoformat(msg["created_time"].replace("+0000", "+00:00")),
-                        message_type="dm",
-                        # sender_id is the IGSID the messaging endpoint replies to.
-                        extra=dm_extra(msg, sender_id=sender_id, conversation_id=convo["id"]),
-                    )
+        messages = InstagramMessageBatch()
+        pages = InstagramPages(self._request, API_BASE, access_token, messages, channel="dm", owner=own_id)
+        response = None
+        if not pages.saved:
+            response = self._request(
+                "GET",
+                f"{API_BASE}/me/conversations",
+                access_token=access_token,
+                params=params,
+            ).json()
+            if not isinstance(response.get("data"), list):
+                raise ValueError("Invalid conversation page")
+        for msg, convo, _ in pages.records(response):
+            sender = msg.get("from", {})
+            sender_id = str(sender.get("id", ""))
+            # A conversation contains both sides. Without this the account's
+            # own replies come back on the next poll as fresh inbound DMs,
+            # re-notifying the team and restarting their SLA clock.
+            if own_id and sender_id == own_id:
+                continue
+            messages.append(
+                InboxMessage(
+                    platform_message_id=msg["id"],
+                    sender_id=sender_id,
+                    sender_name=sender.get("name", sender.get("username", "")),
+                    text=msg.get("message", ""),
+                    timestamp=datetime.fromisoformat(msg["created_time"].replace("+0000", "+00:00")),
+                    message_type="dm",
+                    # sender_id is the IGSID the messaging endpoint replies to.
+                    extra=dm_extra(msg, sender_id=sender_id, conversation_id=convo["id"]),
                 )
+            )
         return messages
 
     def reply_to_message(

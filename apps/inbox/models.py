@@ -8,6 +8,30 @@ from django.db import models
 from apps.common.managers import WorkspaceScopedManager
 
 
+class InstagramPoll(models.Model):
+    """One independent, non-content progress record per account and read stream."""
+
+    social_account = models.ForeignKey(
+        "social_accounts.SocialAccount", on_delete=models.CASCADE, related_name="instagram_polls"
+    )
+    channel = models.CharField(max_length=8)
+    last_attempt_at = models.DateTimeField()
+    last_success_at = models.DateTimeField(null=True, blank=True)
+    outcome = models.CharField(max_length=20)
+    failures = models.PositiveBigIntegerField(default=0)
+    consecutive_failures = models.PositiveBigIntegerField(default=0)
+    # Empty reads establish liveness, not completion of the first backlog.
+    received_any = models.BooleanField(default=False)
+    history_complete = models.BooleanField(default=False)
+    continuation = models.JSONField(default=dict, blank=True)
+    sweep_started_at = models.DateTimeField(null=True, blank=True)
+    # An empty tail can finish a sweep without revisiting its first page.
+    initial_interrupted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["social_account", "channel"], name="ig_poll_account_channel")]
+
+
 class InboxMessage(models.Model):
     api_refreshed_at = models.DateTimeField(null=True, blank=True, db_index=True)
 
