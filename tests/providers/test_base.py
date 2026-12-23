@@ -32,6 +32,7 @@ class TestProviderRegistry:
             "whatsapp",
             "discord",
             "x",
+            "wordpress",
         }
         assert set(PROVIDER_REGISTRY.keys()) == expected
 

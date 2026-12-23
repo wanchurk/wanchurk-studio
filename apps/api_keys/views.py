@@ -200,7 +200,9 @@ def _row_context(api_key: ApiKey, *, user, memo: dict) -> dict:
                 SocialAccount.objects.filter(
                     workspace=workspace,
                     connection_status=SocialAccount.ConnectionStatus.CONNECTED,
-                ).order_by("platform", "account_name")
+                )
+                .exclude(platform="wordpress")
+                .order_by("platform", "account_name")
             )
             memo["accounts"][workspace.id] = connected
 
@@ -284,10 +286,14 @@ def workspace_options_partial(request):
 
     # Show all connected accounts; the issue endpoint re-checks the
     # account → workspace mapping before persisting.
-    accounts = SocialAccount.objects.filter(
-        workspace=workspace,
-        connection_status=SocialAccount.ConnectionStatus.CONNECTED,
-    ).order_by("platform", "account_name")
+    accounts = (
+        SocialAccount.objects.filter(
+            workspace=workspace,
+            connection_status=SocialAccount.ConnectionStatus.CONNECTED,
+        )
+        .exclude(platform="wordpress")
+        .order_by("platform", "account_name")
+    )
 
     # Permission catalog scoped to what THIS issuer can grant in THIS
     # workspace — see ``_grantable_permissions`` for the rule.
@@ -389,7 +395,9 @@ def _resolve_account_allowlist(account_ids, workspace) -> tuple[list, str | None
     Shared by ``issue_key`` and ``edit_key`` so the two endpoints agree.
     """
     try:
-        accounts = list(SocialAccount.objects.filter(id__in=account_ids, workspace=workspace))
+        accounts = list(
+            SocialAccount.objects.filter(id__in=account_ids, workspace=workspace).exclude(platform="wordpress")
+        )
     except (ValueError, DjangoValidationError):
         return [], "Some selected accounts do not belong to that workspace."
     if len(accounts) != len(set(account_ids)):

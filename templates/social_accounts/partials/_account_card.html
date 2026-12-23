@@ -35,6 +35,7 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
                 {% if account.can_reconnect %}
                 {% include "social_accounts/partials/_status_badge.html" with status=account.connection_status error=account.last_error %}
                 {% endif %}
+                {% if account.platform == "wordpress" and account.can_reconnect and sidebar_can_create_posts %}<a data-wp-compose href="{% url 'social_accounts:wp_editor' workspace_id account.id %}" class="text-sm font-semibold text-orange-700 underline">{% if ui_is_zh %}文章与发布记录{% else %}Articles and history{% endif %}</a>{% endif %}
                 {% if account.platform == "x" and account.can_reconnect and sidebar_can_create_posts %}<a data-x-compose href="{% url 'social_accounts:x_publish' workspace_id account.id %}" class="text-sm font-semibold text-orange-700 underline">{% if ui_is_zh %}X 发布与记录{% else %}X composer and history{% endif %}</a>{% endif %}
                 {% if account.platform == "discord" and sidebar_can_create_posts %}<a data-discord-compose href="{% url 'social_accounts:discord_publish' workspace_id account.id %}" class="text-sm font-semibold text-orange-700 underline">{% if ui_is_zh %}频道发布与记录{% else %}Channel composer and history{% endif %}</a>{% endif %}
                 <a href="{% url 'social_accounts:detail' workspace_id=workspace_id account_id=account.id %}" class="text-xs font-medium text-stone-700 underline underline-offset-2">{% trans "View account profile" %}</a>
@@ -48,7 +49,7 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
             <span class="text-xs text-stone-600">{% if ui_is_zh %}暂不可用{% else %}Unavailable{% endif %}</span>
             {% elif not account.can_reconnect %}
             <span class="text-xs text-stone-600">{% if ui_is_zh %}已停止接入{% else %}Integration retired{% endif %}</span>
-            {% elif account.needs_reconnect or account.platform == "discord" or account.platform == "x" %}
+            {% elif account.needs_reconnect or account.platform == "discord" or account.platform == "x" or account.platform == "wordpress" %}
             <form method="post" action="{% url 'social_accounts:reconnect' workspace_id=workspace_id account_id=account.id %}">
                 {% csrf_token %}
                 <button type="submit" class="inline-flex items-center px-3 py-1.5 text-xs font-semibold text-orange-700 bg-orange-50 rounded-full hover:bg-orange-100 transition-colors">
@@ -57,7 +58,7 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
             </form>
             {% endif %}
 
-            {% if account.platform != "discord" and account.platform != "x" or account.connection_status != "disconnected" %}
+            {% if account.platform != "discord" and account.platform != "x" and account.platform != "wordpress" or account.connection_status != "disconnected" %}
             <!-- Disconnect. A bare ✕ was the only way in and read as "dismiss this
                  card", so the control now says what it does in words. -->
             <button @click="confirmDisconnect = true" type="button"
@@ -80,7 +81,9 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
                 the whole person and would sever their other connected accounts.
                 {% endcomment %}
                 <p class="text-xs text-stone-500 mb-2">
-                    {% if account.platform == "x" %}
+                    {% if account.platform == "wordpress" %}
+                        {% if ui_is_zh %}断开将清除本站保存的应用密码，取消待发任务并保留文章。请在 WordPress 个人资料中另行撤销应用密码。{% else %}Disconnecting clears the local credential and cancels pending work. Articles are kept. Revoke the application password separately in your WordPress profile.{% endif %}
+                    {% elif account.platform == "x" %}
                         {% if ui_is_zh %}断开将清除本站保存的 X 授权并取消待发帖，保留发布记录。若需撤销应用授权，请前往 X 设置。{% else %}Disconnecting clears the local X credentials and cancels pending posts. History is kept. Revoke app access separately in X settings.{% endif %}
                     {% elif account.platform == "discord" %}
                         {% if ui_is_zh %}断开后取消待发消息，保留发布记录。Discord 服务器中的 Webhook 不会被删除，可在服务器设置的「整合」中移除。{% else %}Disconnecting cancels pending messages and keeps delivery history. The webhook stays in Discord until removed in Server Settings → Integrations.{% endif %}
@@ -93,7 +96,8 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
                     {% endif %}
                 </p>
                 <p class="text-xs text-stone-500 mb-3">
-                    {% if account.platform == "x" %}{% if ui_is_zh %}已发布的 X 帖子不受影响。{% else %}Posts already on X are unaffected.{% endif %}
+                    {% if account.platform == "wordpress" %}{% if ui_is_zh %}不会删除远端草稿、文章或图片。{% else %}Remote drafts, posts and images stay on the site.{% endif %}
+                    {% elif account.platform == "x" %}{% if ui_is_zh %}已发布的 X 帖子不受影响。{% else %}Posts already on X are unaffected.{% endif %}
                     {% elif account.platform == "discord" %}
                         {% if ui_is_zh %}已经发出的消息不受影响。{% else %}Messages already sent are unaffected.{% endif %}
                     {% elif account.platform == "youtube" %}
@@ -125,7 +129,7 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
         </div>
     </div>
 
-    {% if account.can_reconnect and account.platform != "discord" and account.platform != "x" %}
+    {% if account.can_reconnect and account.platform != "discord" and account.platform != "x" and account.platform != "wordpress" %}
     {% comment %}
     Meta drops permissions it has not approved, or that the user declined,
     without failing the grant — so the connection reports healthy and only

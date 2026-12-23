@@ -31,6 +31,13 @@ def run_publish_cycle():
 
     from django.conf import settings
 
+    if settings.STUDIO_WORDPRESS_ENABLED:
+        from apps.social_accounts.wp_delivery import run_due as run_wp
+
+        try:
+            run_wp()
+        except Exception:
+            logger.error("WordPress processing interrupted. Check local article status.")
     if settings.STUDIO_X_ENABLED:
         from apps.social_accounts.x_delivery import run_due as run_x
 

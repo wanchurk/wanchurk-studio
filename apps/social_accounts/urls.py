@@ -1,10 +1,14 @@
 from django.urls import path
 
-from . import discord, discord_delivery, views, x_channel, x_delivery
+from . import discord, discord_delivery, views, wordpress, wp_delivery, x_channel, x_delivery
 
 app_name = "social_accounts"
 
 urlpatterns = [
+    path("<uuid:workspace_id>/<uuid:account_id>/wordpress/", wp_delivery.editor, name="wp_editor"),
+    path("<uuid:workspace_id>/<uuid:account_id>/wordpress/<uuid:article_id>/", wp_delivery.editor, name="wp_article"),
+    path("<uuid:workspace_id>/connect/wordpress/", wordpress.connect, name="wp_connect"),
+    path("<uuid:workspace_id>/<uuid:account_id>/wordpress/reconnect/", wordpress.connect, name="wp_reconnect"),
     path("<uuid:workspace_id>/<uuid:account_id>/discord/", discord_delivery.publish, name="discord_publish"),
     path(
         "<uuid:workspace_id>/<uuid:account_id>/discord/<uuid:delivery_id>/cancel/",

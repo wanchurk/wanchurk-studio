@@ -23,6 +23,7 @@ from .threads import ThreadsProvider
 from .tiktok import TikTokProvider
 from .types import PostType
 from .whatsapp import WhatsAppProvider
+from .wordpress import WordPressProvider
 from .x import XProvider
 from .youtube import YouTubeProvider
 
@@ -42,6 +43,7 @@ PROVIDER_REGISTRY: dict[str, type[SocialProvider]] = {
     "mastodon": MastodonProvider,
     "devto": DevtoProvider,
     "discord": DiscordProvider,
+    "wordpress": WordPressProvider,
     "x": XProvider,
     "whatsapp": WhatsAppProvider,
 }

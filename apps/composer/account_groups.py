@@ -44,7 +44,7 @@ def _error(request, message, status=400):
 def _connected(workspace_id):
     return (
         SocialAccount.objects.for_workspace(workspace_id)
-        .exclude(platform__in=("discord", "x"))
+        .exclude(platform__in=("discord", "x", "wordpress"))
         .filter(connection_status=SocialAccount.ConnectionStatus.CONNECTED)
     )
 

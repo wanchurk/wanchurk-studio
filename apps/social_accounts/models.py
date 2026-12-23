@@ -304,6 +304,10 @@ class SocialAccount(models.Model):
     @property
     def can_reconnect(self) -> bool:
         """A historical account can still be viewed after its connector is retired."""
+        if self.platform == "wordpress":
+            from .wordpress import available as wp_available
+
+            return wp_available()
         if self.platform == "x":
             from .x_channel import available as x_available
 
@@ -423,6 +427,7 @@ class SocialAccount(models.Model):
         "google_business": 1500,
         "mastodon": 500,
         "devto": 25000,
+        "wordpress": 50000,
         "x": 280,
         "discord": 2000,
     }
@@ -450,6 +455,7 @@ class SocialAccount(models.Model):
 
     # Platform-specific field configuration (which platforms need extra fields)
     PLATFORM_FIELD_CONFIG: dict[str, dict[str, Any]] = {
+        "wordpress": {"supports_first_comment": False},
         "x": {"supports_first_comment": False},
         "discord": {"supports_first_comment": False},
         "youtube": {
@@ -768,9 +774,12 @@ class PlatformVisibility(models.Model):
         """
         hidden = set(cls.objects.filter(is_visible=False).values_list("platform", flat=True))
         from .discord import enabled
+        from .wordpress import enabled as wp_enabled
         from .x_channel import allowed
 
         choices = PlatformCredential.connection_choices()
+        if wp_enabled():
+            choices.append(("wordpress", "WordPress"))
         if allowed(organization_id):
             choices.append(("x", "X (Twitter)"))
         if enabled():
@@ -831,3 +840,46 @@ class AnalyticsPlatformConfig(models.Model):
         """
         rows = dict(cls.objects.values_list("platform", "is_enabled"))
         return [value for value, _label in PlatformCredential.connection_choices() if rows.get(value, True)]
+
+
+class WordPressGrant(models.Model):
+    account = models.OneToOneField(SocialAccount, primary_key=True, on_delete=models.CASCADE)
+    workspace_id = models.UUIDField()
+    organization_id = models.UUIDField()
+    site = models.URLField(max_length=240)
+    author_id = models.PositiveBigIntegerField()
+    credential_id = models.UUIDField()
+    authorization = EncryptedTextField(editable=False)
+    generation = models.UUIDField(default=uuid.uuid4)
+    connected_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["workspace_id", "site"], name="wp_one_site_per_workspace")]
+
+
+class WordPressArticle(models.Model):
+    id = models.UUIDField(primary_key=True, editable=False)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    workspace = models.ForeignKey("workspaces.Workspace", on_delete=models.CASCADE)
+    organization_id = models.UUIDField()
+    account = models.ForeignKey(SocialAccount, on_delete=models.CASCADE, related_name="wp_articles")
+    generation = models.UUIDField()
+    revision = models.PositiveIntegerField(default=1)
+    title = models.CharField(max_length=240)
+    body = models.TextField()
+    excerpt = models.TextField(blank=True)
+    size = models.PositiveIntegerField(default=0)
+    cover = models.BinaryField(default=bytes)
+    inline = models.BinaryField(default=bytes)
+    media = models.JSONField(default=dict)
+    remote_id = models.PositiveBigIntegerField(null=True)
+    remote_fingerprint = models.CharField(max_length=64, blank=True)
+    remote_status = models.CharField(max_length=20, blank=True)
+    status = models.CharField(max_length=20, default="local", db_index=True)
+    error = models.CharField(max_length=24, blank=True)
+    intent = models.CharField(max_length=15, blank=True)
+    due = models.DateTimeField(null=True, db_index=True)
+    changed = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["account", "remote_id"], name="wp_article_remote_id")]

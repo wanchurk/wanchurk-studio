@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% load tz %}
+{% block title %}WordPress · {{ workspace.name }}{% endblock %}
+{% block content %}
+<section hx-history="false" hx-boost="false" id="wp-desk" class="max-w-4xl mx-auto space-y-5">
+ <div class="flex items-center justify-between text-sm text-stone-600">
+ {% if sidebar_can_manage_channels %}<a class="underline" href="{% url 'social_accounts:list' workspace_id %}">{% if ui_is_zh %}返回渠道{% else %}Back to channels{% endif %}</a>{% else %}<a class="underline" href="{% url 'composer:compose' workspace_id %}">{% if ui_is_zh %}返回编辑器{% else %}Back to composer{% endif %}</a>{% endif %}
+ <a class="font-semibold text-orange-700 underline" href="{% url 'social_accounts:wp_editor' workspace_id account.id %}">{% if ui_is_zh %}新建文章{% else %}New article{% endif %}</a></div>
+ <header><h1 class="text-xl font-semibold text-stone-900">{% if ui_is_zh %}WordPress 文章{% else %}WordPress article{% endif %}</h1>
+ <p class="text-sm text-stone-600 mt-2"><span translate="no">{{ site }}</span> · {% if ui_is_zh %}作者编号{% else %}Author ID{% endif %} {{ author }}</p></header>
+ {% if error %}<p role="alert" class="text-sm text-red-700">{{ error }}</p>{% endif %}
+ {% if article %}<div role="status" class="text-sm font-medium text-stone-700" data-state="{{ article.status }}">{{ article.label }} {{ article.reason }}
+ {% if article.remote_id and article.status == 'unknown' %} · WordPress #{{ article.remote_id }}{% elif article.remote_id %} · <a target="_blank" rel="noopener noreferrer" class="underline" href="{{ site }}/?p={{ article.remote_id }}{% if article.remote_status == 'draft' %}&amp;preview=true{% endif %}">{% if article.remote_status == 'draft' %}{% if ui_is_zh %}查看远端草稿（需登录）{% else %}View remote draft (sign in){% endif %}{% elif ui_is_zh %}查看原文{% else %}View post{% endif %} #{{ article.remote_id }}</a>{% endif %}</div>
+ {% if article.status == 'scheduled' or article.status == 'sending' %}<div class="flex flex-wrap gap-3 items-center text-sm">{% if article.intent == 'sync' %}{% if ui_is_zh %}仅同步草稿{% else %}Draft sync only{% endif %}{% else %}{% if ui_is_zh %}发布时间{% else %}Publish at{% endif %} {{ article.due|timezone:zone|date:'Y-m-d H:i' }} · {{ zone }}{% endif %}
+ <a class="underline" href="{% url 'social_accounts:wp_article' workspace_id account.id article.id %}">{% if ui_is_zh %}刷新状态{% else %}Refresh status{% endif %}</a>
+ {% if article.status == 'scheduled' %}<form method="post">{% csrf_token %}<input type="hidden" name="ticket" value="{{ ticket }}"><button class="underline" name="action" value="cancel">{% if ui_is_zh %}取消任务{% else %}Cancel task{% endif %}</button></form>{% endif %}</div>{% endif %}
+ <details class="rounded-xl bg-white border border-stone-200 p-5" {% if not editable %}open{% endif %}><summary class="cursor-pointer text-sm font-semibold">{% if ui_is_zh %}预览已保存的内容{% else %}Preview saved article{% endif %}</summary>
+ <article class="space-y-4 mt-4 mx-auto" style="max-width:65ch;overflow-wrap:anywhere">
+ {% if cover %}<img alt="" src="{{ cover }}" style="width:100%;max-height:22rem;object-fit:contain">{% endif %}
+ <h2 class="text-xl font-semibold"><span translate="no">{{ article.title }}</span></h2>
+ <p class="text-sm text-stone-600"><span translate="no">{{ article.excerpt }}</span></p>
+ <p style="white-space:pre-wrap;line-height:1.8"><span translate="no">{{ article.body }}</span></p>
+ {% if inline %}<img alt="" src="{{ inline }}" style="max-height:22rem;max-width:100%">{% endif %}</article></details>
+ {% endif %}
+ {% if editable %}
+ <form id="wp-form" class="bg-white rounded-xl border border-stone-200 p-5 space-y-4" method="post" enctype="multipart/form-data">
+ {% csrf_token %}<input type="hidden" name="ticket" value="{{ ticket }}">
+ <label class="block text-sm font-semibold">{% if ui_is_zh %}标题{% else %}Title{% endif %}<input class="w-full bg-white rounded-lg border border-stone-200 px-3 py-2 mt-2 text-lg text-stone-900" required name="title" maxlength="240" value="{{ values.title }}" translate="no"></label>
+ <label class="block text-sm font-medium">{% if ui_is_zh %}摘要{% else %}Excerpt{% endif %}<textarea class="w-full bg-white rounded-lg border border-stone-200 px-3 py-2 mt-2 text-stone-900" rows="2" name="excerpt" maxlength="1000" translate="no">{{ values.excerpt }}</textarea></label>
+ <label class="block text-sm font-medium">{% if ui_is_zh %}正文（纯文本）{% else %}Article body (plain text){% endif %}<textarea class="w-full bg-white rounded-lg border border-stone-200 px-3 py-2 mt-2 text-stone-900" rows="8" maxlength="50000" name="body" translate="no">{{ values.body }}</textarea></label>
+ {% if upload %}<div class="flex flex-wrap gap-4 text-sm">
+ <div><label class="block">{% if ui_is_zh %}封面图{% else %}Featured image{% endif %}<input class="block mt-2" type="file" name="cover" accept="image/png,image/jpeg"></label>{% if cover %}<label><input type="checkbox" name="remove_cover" value="yes"> {% if ui_is_zh %}移除封面{% else %}Remove cover{% endif %}</label>{% endif %}</div>
+ <div><label class="block">{% if ui_is_zh %}文末配图{% else %}End-of-article image{% endif %}<input class="block mt-2" type="file" name="inline" accept="image/png,image/jpeg"></label>{% if inline %}<label><input type="checkbox" name="remove_inline" value="yes"> {% if ui_is_zh %}移除配图{% else %}Remove image{% endif %}</label>{% endif %}</div>
+ </div><p class="text-xs text-stone-600">{% if ui_is_zh %}每张 JPEG 或 PNG 最多 4 MB。不重新选图则保留。{% else %}JPEG or PNG, up to 4 MB each. Leave blank to keep saved images.{% endif %}</p>{% endif %}
+ <div class="flex flex-wrap gap-3 items-center"><button type="submit" name="action" value="save" formnovalidate class="bg-stone-100 hover:bg-stone-200 px-4 py-2 rounded-lg text-sm font-semibold">{% if ui_is_zh %}保存本地草稿并预览{% else %}Save locally and preview{% endif %}</button><span class="text-sm text-stone-600">{% if ui_is_zh %}不会上传至 WordPress。{% else %}Nothing is sent to WordPress.{% endif %}</span></div>
+ {% if publish %}<div class="border-t border-stone-200 pt-4 space-y-3 text-sm"><label class="block"><input type="checkbox" name="confirm" value="yes" required> {% if ui_is_zh %}确认发送到上方站点。即使是草稿，上传的图片也可能公开。{% else %}Send to the site shown above. Uploaded images may be public even for drafts.{% endif %}</label>
+ <div class="flex flex-wrap items-center gap-3"><label>{% if ui_is_zh %}由本站定时 · 工作区时间{% else %}Schedule here · Workspace time{% endif %} <span translate="no">{{ zone }}</span> <input type="datetime-local" name="when" class="bg-white text-stone-900 rounded-lg border border-stone-200 px-3 py-2"></label>
+ <button class="font-semibold px-3 py-2 bg-stone-100 hover:bg-stone-200 rounded-lg" name="action" value="schedule">{% if ui_is_zh %}定时发布{% else %}Schedule{% endif %}</button></div>
+ <div class="flex flex-wrap items-center gap-3"><button name="action" value="sync" class="underline">{% if ui_is_zh %}同步为 WordPress 草稿{% else %}Sync as WordPress draft{% endif %}</button><button class="rounded-lg border border-orange-200 bg-orange-50 text-orange-700 font-semibold px-4 py-2 hover:bg-orange-100" name="action" value="now">{% if ui_is_zh %}立即发布{% else %}Publish now{% endif %}</button></div></div>
+ {% else %}<p class="text-sm text-stone-600">{% if ui_is_zh %}仅可保存本地草稿。对外同步需要直发权限，且工作区不能要求强制审批。{% else %}Local drafts only. Sync requires direct publishing permission and no mandatory approval.{% endif %}</p>{% endif %}
+ </form>{% elif not article %}<p>{% if ui_is_zh %}请联系渠道管理员重新连接。{% else %}Ask a channel manager to reconnect the site.{% endif %}</p>{% endif %}
+ <h2 class="text-base font-semibold">{% if ui_is_zh %}我的文章与发布记录{% else %}My articles and publishing history{% endif %}</h2>
+ {% for row in history %}<div class="border-t border-stone-200 py-3 text-sm flex flex-wrap items-center justify-between gap-3"><a href="{% url 'social_accounts:wp_article' workspace_id account.id row.pk %}" class="font-semibold underline" style="overflow-wrap:anywhere"><span translate="no">{{ row.title }}</span></a><span>{{ row.label }} {% if row.status == 'scheduled' %}· {{ row.due|timezone:zone|date:'Y-m-d H:i' }} {{ zone }}{% endif %}</span></div>{% empty %}<p class="text-sm text-stone-600">{% if ui_is_zh %}保存第一篇文章后，可在这里继续编辑。{% else %}Save your first article to continue editing here.{% endif %}</p>{% endfor %}
+ <nav class="flex gap-3 text-sm">{% if history.has_previous %}<a class="underline" href="?page={{ history.previous_page_number }}">{% if ui_is_zh %}上一页{% else %}Previous{% endif %}</a>{% endif %}{% if history.has_next %}<a class="underline" href="?page={{ history.next_page_number }}">{% if ui_is_zh %}下一页{% else %}Next{% endif %}</a>{% endif %}</nav>
+</section>
+{% endblock %}

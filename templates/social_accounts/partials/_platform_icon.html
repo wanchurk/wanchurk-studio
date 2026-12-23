@@ -2,7 +2,8 @@
 {% comment %}
 Platform SVG icon partial. Usage: {% include "social_accounts/partials/_platform_icon.html" with platform="facebook" size="5" %}
 {% endcomment %}
-{% if platform == "x" %}<span translate="no" class="font-semibold" aria-label="X (Twitter)">X</span>
+{% if platform == "wordpress" %}<span translate="no" aria-label="WordPress" style="font: bold 1em Georgia,serif;border:1px solid currentColor;border-radius:50%;padding:0 .12em">W</span>
+{% elif platform == "x" %}<span translate="no" class="font-semibold" aria-label="X (Twitter)">X</span>
 {% elif platform == "discord" %}
 <svg class="w-{{ size|default:'5' }} h-{{ size|default:'5' }}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 3 6 21M18 3l-4 18M4 9h17M3 15h17"/></svg>
 {% elif platform == "facebook" %}

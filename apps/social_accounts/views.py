@@ -82,8 +82,11 @@ def _get_configured_platforms(org_id):
             configured.add(platform)
 
     from .discord import enabled
+    from .wordpress import available as wp_available
     from .x_channel import available as x_available
 
+    if not wp_available():
+        configured.discard("wordpress")
     configured.discard("x")
     if x_available(org_id):
         configured.add("x")
@@ -358,6 +361,8 @@ def connect_platform(request, workspace_id):
         return redirect("social_accounts:connect", workspace_id=workspace_id)
 
     # Special auth flows
+    if platform == "wordpress":
+        return redirect("social_accounts:wp_connect", workspace_id=workspace_id)
     if platform == "x":
         from .x_channel import begin as start_x
 
@@ -421,7 +426,7 @@ def oauth_callback(request, platform):
     or comparison against the signed state.
     """
     platform = from_url_slug(platform)
-    if platform in RETIRED_PLATFORMS:
+    if platform == "wordpress" or platform in RETIRED_PLATFORMS:
         raise Http404
     error = request.GET.get("error")
     if error:
@@ -638,7 +643,7 @@ def select_account(request):
         messages.error(request, gettext("No accounts to select. Please start over."))
         return redirect("dashboard")
 
-    if page_data["platform"] in ("x", "discord") or page_data["platform"] in RETIRED_PLATFORMS:
+    if page_data["platform"] in ("x", "discord", "wordpress") or page_data["platform"] in RETIRED_PLATFORMS:
         raise Http404
     workspace_id = page_data["workspace_id"]
     _require_channel_manager(request.user, workspace_id)
@@ -1026,6 +1031,8 @@ def reconnect(request, workspace_id, account_id):
         raise Http404
     platform = account.platform
 
+    if platform == "wordpress":
+        return redirect("social_accounts:wp_reconnect", workspace_id=workspace_id, account_id=account_id)
     if platform == "x":
         from .x_channel import begin as start_x
 
@@ -1089,7 +1096,7 @@ def retry_webhooks(request, workspace_id, account_id):
     platform on a request thread.
     """
     account = get_object_or_404(SocialAccount.objects.for_workspace(workspace_id), id=account_id)
-    if account.platform in ("x", "discord") or not account.can_reconnect:
+    if account.platform in ("x", "discord", "wordpress") or not account.can_reconnect:
         raise Http404
 
     # A dead connection cannot carry a subscription: the call would spend a
@@ -1142,6 +1149,10 @@ def _render_account_card(request, account, workspace_id):
 def disconnect(request, workspace_id, account_id):
     """Disconnect a social account."""
     account = get_object_or_404(SocialAccount.objects.for_workspace(workspace_id), id=account_id)
+    if account.platform == "wordpress":
+        from .wordpress import disconnect as wp_disconnect
+
+        return wp_disconnect(request, account)
     if account.platform == "x":
         from .x_channel import disconnect_x
 
@@ -1154,7 +1165,7 @@ def disconnect(request, workspace_id, account_id):
 
 
 def _disconnect_account(request, account, workspace_id):
-    if account.platform in ("discord", "x"):
+    if account.platform in ("discord", "x", "wordpress"):
         account.connection_status = "disconnected"
         account.last_error = ""
         account.save(update_fields=["connection_status", "last_error", "updated_at"])
@@ -1399,7 +1410,7 @@ def _create_or_update_account(
     if created:
         from apps.calendar.services import create_default_queue_and_slots
 
-        if platform not in ("discord", "x"):
+        if platform not in ("discord", "x", "wordpress"):
             create_default_queue_and_slots(account)
 
     if platform == "youtube":
@@ -1408,7 +1419,7 @@ def _create_or_update_account(
         SocialAccount.objects.filter(pk=account.pk).update(youtube_data_generation=F("youtube_data_generation") + 1)
         account.refresh_from_db()
 
-    if platform not in ("discord", "x"):
+    if platform not in ("discord", "x", "wordpress"):
         subscribe_account_webhooks_task(str(account.id))
 
     return account

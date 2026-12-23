@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}WordPress · {{ workspace.name }}{% endblock %}
+{% block content %}
+<section class="max-w-2xl mx-auto space-y-5" hx-history="false" hx-boost="false" id="wp-connection">
+ <a class="text-sm text-stone-600 underline" href="{% url 'social_accounts:connect' workspace_id %}">{% if ui_is_zh %}返回渠道列表{% else %}Back to channels{% endif %}</a>
+ <h1 class="text-xl font-semibold text-stone-900">{% if ui_is_zh %}连接自托管 WordPress{% else %}Connect self-hosted WordPress{% endif %}</h1>
+ <p class="text-sm text-stone-600">{% if ui_is_zh %}请使用能编辑、发布文章和上传媒体的账号。在 WordPress「用户 → 个人资料 → 应用密码」为本站单独生成一个密码。无需管理员权限。不支持 WordPress.com 或 Jetpack 授权。{% else %}Use an account that can edit and publish posts and upload media. In WordPress, go to Users → Profile → Application Passwords and generate a dedicated password. No admin access needed. WordPress.com and Jetpack sign-in are not supported.{% endif %}</p>
+ {% if error %}<p role="alert" class="text-red-700 text-sm">{{ error }}</p>{% endif %}
+ {% if site %}<p class="text-sm text-stone-600">{% if ui_is_zh %}仅可重连原站点和作者。成功后会取消待发任务。{% else %}Reconnect the original site and author only. This cancels pending posts.{% endif %}</p>{% endif %}
+ <form method="post" autocomplete="off" class="bg-white border border-stone-200 rounded-xl space-y-4 p-5">
+ {% csrf_token %}<input type="hidden" name="ticket" value="{{ ticket }}">
+ <label class="block text-sm font-medium">{% if ui_is_zh %}站点地址（HTTPS）{% else %}Site address (HTTPS){% endif %}<input type="url" class="mt-2 w-full rounded-lg border border-stone-200 bg-white text-stone-900 px-3 py-2" name="site" maxlength="240" required placeholder="https://blog.example.com" value="{{ site }}" {% if site %}readonly{% endif %}></label>
+ <label class="block text-sm font-medium">{% if ui_is_zh %}WordPress 用户名{% else %}WordPress username{% endif %}<input name="username" class="mt-2 w-full rounded-lg border border-stone-200 bg-white text-stone-900 px-3 py-2" spellcheck="false" required maxlength="60"></label>
+ <label class="block text-sm font-medium">{% if ui_is_zh %}应用密码（不是后台登录密码）{% else %}Application password (never your login password){% endif %}<input name="application_password" class="mt-2 w-full rounded-lg border border-stone-200 bg-white text-stone-900 px-3 py-2" type="password" autocomplete="new-password" maxlength="29" required></label>
+ <label class="block text-sm"><input name="confirm" type="checkbox" value="app" required> {% if ui_is_zh %}我已核对站址，仅向该站发送独立的应用密码进行验证。{% else %}I verified the site address and am using a dedicated application password for that site.{% endif %}</label>
+ <button type="submit" class="px-4 py-2 text-sm font-semibold rounded-lg bg-orange-50 text-orange-700 border border-orange-200 hover:bg-orange-100">{% if ui_is_zh %}验证并连接{% else %}Verify and connect{% endif %}</button>
+ </form>
+</section>
+{% endblock %}

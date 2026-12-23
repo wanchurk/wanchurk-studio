@@ -312,7 +312,7 @@ def connection_oauth_start(request, token):
         return redirect("onboarding:connection_page", token=token)
 
     platform = request.POST.get("platform", "").strip()
-    if platform in ("x", "discord") or platform in RETIRED_PLATFORMS:
+    if platform in ("x", "discord", "wordpress") or platform in RETIRED_PLATFORMS:
         raise Http404
     if platform not in dict(PlatformCredential.connection_choices()):
         return redirect("onboarding:connection_page", token=token)
@@ -359,7 +359,7 @@ def connection_oauth_callback(request, platform):
     platform-keyed lookup or state comparison.
     """
     platform = from_url_slug(platform)
-    if platform in ("x", "discord") or platform in RETIRED_PLATFORMS:
+    if platform in ("x", "discord", "wordpress") or platform in RETIRED_PLATFORMS:
         raise Http404
     error = request.GET.get("error")
     if error:
