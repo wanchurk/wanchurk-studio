@@ -67,9 +67,10 @@ def _migrate(target: str) -> None:
 
 @pytest.fixture
 def restore_migrations():
-    """Leave the database at the migration head however the test ends."""
+    """Leave the database at the migration head for every app however the test ends."""
+    heads = MigrationExecutor(connection).loader.graph.leaf_nodes()
     yield
-    _migrate(_head())
+    MigrationExecutor(connection).migrate(heads)
 
 
 @pytest.mark.django_db(transaction=True)
