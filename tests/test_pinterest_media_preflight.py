@@ -1,6 +1,10 @@
 """Only staged, readable primary video and bounded covers may reach transport."""
 
 import base64
+import functools
+import subprocess
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -11,8 +15,37 @@ from providers.exceptions import PublishError
 from providers.pinterest import PinterestProvider
 from providers.types import PublishContent
 
-# Synthetic MP4 signature; the publisher has already classified staged assets.
-CLIP = b"\x00\x00\x00\x14ftypisom\x00\x00\x02\x00mp41" + b"payload" * 8
+
+@functools.cache
+def sample_mp4() -> bytes:
+    """Generate a minimal single-frame MP4 accepted by the real ffmpeg video check."""
+    with tempfile.NamedTemporaryFile(suffix=".mp4") as out:
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=blue:s=16x16:d=0.04",
+                "-frames:v",
+                "1",
+                "-c:v",
+                "mpeg4",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+                "-f",
+                "mp4",
+                out.name,
+            ],
+            check=True,
+        )
+        return Path(out.name).read_bytes()
 
 
 def assert_refused(content, tmp_path):
@@ -43,13 +76,13 @@ def test_primary_video_required_before_registration(tmp_path, case):
     elif case == "empty":
         main.touch()
     elif case == "unreadable":
-        main.write_bytes(CLIP)
+        main.write_bytes(sample_mp4())
         with patch("builtins.open", side_effect=PermissionError(str(main))):
             assert_refused(content, tmp_path)
         return
     elif case == "wrong-first":
         later = tmp_path / "later.mp4"
-        later.write_bytes(CLIP)
+        later.write_bytes(sample_mp4())
         content.media_files.append(str(later))
         content.media_types.append("video")
     elif case == "image":
@@ -80,7 +113,7 @@ def test_legacy_video_flag_is_not_a_primary_video(tmp_path, case):
 @pytest.mark.parametrize("fmt", ["JPEG", "PNG"])
 def test_over_budget_cover_rejected_before_pixel_decode(tmp_path, settings, fmt):
     video = tmp_path / "main.mp4"
-    video.write_bytes(CLIP)
+    video.write_bytes(sample_mp4())
     cover = tmp_path / "cover"
     Image.new("RGB", (8, 6)).save(cover, fmt)
     settings.MEDIA_LIBRARY_MAX_IMAGE_PIXELS = 47
@@ -94,8 +127,9 @@ def test_over_budget_cover_rejected_before_pixel_decode(tmp_path, settings, fmt)
 
 @pytest.mark.parametrize("fmt", ["JPEG", "PNG", None])
 def test_streams_checked_video_and_exact_cover_at_limit(tmp_path, settings, fmt):
+    clip = sample_mp4()
     path = tmp_path / "primary.bin"
-    path.write_bytes(CLIP)
+    path.write_bytes(clip)
     content = PublishContent(media_types=["video"], media_files=[str(path)], extra={"board_id": "2", "is_video": False})
     expected = {"source_type": "video_id", "media_id": "7"}
     if fmt:
@@ -121,8 +155,8 @@ def test_streams_checked_video_and_exact_cover_at_limit(tmp_path, settings, fmt)
             replacement.replace(path)
             return SimpleNamespace(json=lambda: {"media_id": "7", "upload_url": "offline://put"})
         if endpoint == "offline://put":
-            assert kwargs["data"].read() == CLIP
-            assert kwargs["headers"]["Content-Length"] == str(len(CLIP))
+            assert kwargs["data"].read() == clip
+            assert kwargs["headers"]["Content-Length"] == str(len(clip))
             return None
         assert endpoint.endswith("/pins") and kwargs["json"]["media_source"] == expected
         return SimpleNamespace(json=lambda: {"id": "8"})

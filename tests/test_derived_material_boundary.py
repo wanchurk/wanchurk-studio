@@ -13,6 +13,7 @@ from PIL import Image
 from apps.media_library import services, tasks
 from apps.media_library.models import MediaAsset
 from tests import test_editor_material_scope as qa
+from tests.test_pinterest_media_preflight import sample_mp4
 
 pytestmark = pytest.mark.django_db
 ws = qa.ws
@@ -24,9 +25,7 @@ def original(page, user, kind="image", mode="RGB"):
     data = io.BytesIO()
     Image.new(mode, (12, 7), "blue").save(data, "PNG")
     filename, content, mime = (
-        ("frame.png", data.getvalue(), "image/png")
-        if kind == "image"
-        else ("base.mp4", b"synthetic motion", "video/mp4")
+        ("frame.png", data.getvalue(), "image/png") if kind == "image" else ("base.mp4", sample_mp4(), "video/mp4")
     )
     return MediaAsset.objects.create(
         workspace=page.workspace,
@@ -258,7 +257,7 @@ def test_card_and_final_material_use_exact_restored_cover(page, user, platform, 
     with shown.file.open("rb") as image:
         expected = image.read()
     captured = capture_material(row)
-    assert captured["suffix"] == suffix and captured["video"] == b"synthetic motion"
+    assert captured["suffix"] == suffix and captured["video"] == sample_mp4()
     if platform == "youtube":
         assert captured["declared"] == mime and captured["youtube"] == expected
     else:
