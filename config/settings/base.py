@@ -33,6 +33,8 @@ STUDIO_X_METRICS_ENABLED = env.bool("STUDIO_X_METRICS_ENABLED", default=False)
 STUDIO_PROSPECT_DESK_ENABLED = env.bool("STUDIO_PROSPECT_DESK_ENABLED", default=False)
 STUDIO_PROSPECT_DESK_ORIGIN = env("STUDIO_PROSPECT_DESK_ORIGIN", default="")
 STUDIO_PROSPECT_DESK_GRANTS = env.list("STUDIO_PROSPECT_DESK_GRANTS", default=[])
+# This switch permits local synthetic blog records only; there is no Shopify network transport.
+STUDIO_SHOPIFY_BLOG_SANDBOX_ENABLED = env.bool("STUDIO_SHOPIFY_BLOG_SANDBOX_ENABLED", default=False)
 STUDIO_DISCORD_ENABLED = env.bool("STUDIO_DISCORD_ENABLED", default=False)
 STUDIO_DISCORD_CLIENT_ID = env("STUDIO_DISCORD_CLIENT_ID", default="")
 
@@ -78,6 +80,7 @@ LOCAL_APPS = [
     "apps.social_accounts",
     "apps.media_library",
     "apps.composer",
+    "apps.shopify_blog",
     "apps.calendar",
     "apps.publisher",
     "apps.notifications",

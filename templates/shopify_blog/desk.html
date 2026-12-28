@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Shopify Blog · {% if ui_is_zh %}本机模拟{% else %}Local simulation{% endif %} · {{ brand_name }}{% endblock %}
+{% block content %}
+<article class="ops-module w-full max-w-3xl" data-blog-desk hx-history="false" hx-boost="false" data-revision="{{ revision }}" data-lang="{{ ui_lang }}">
+  <header class="ops-module-header">
+    <div><p class="ops-eyebrow">{% if ui_is_zh %}本机模拟{% else %}Local simulation{% endif %}</p>
+      <h1>Shopify Blog</h1>
+      <p>{% if ui_is_zh %}在此工作区起草文章。草稿仅自己可见，不会发送到 Shopify。{% else %}Draft articles in this workspace. Only you can see them. Nothing is sent to Shopify.{% endif %}</p>
+    </div>
+  </header>
+  {% if targets|length > 1 %}
+  <section class="ops-panel p-4" aria-labelledby="destinations"><h2 id="destinations">{% if ui_is_zh %}选择模拟博客{% else %}Choose a simulated blog{% endif %}</h2>
+    <ul class="mt-2">{% for item in targets %}<li><a class="btn-link break-words" href="{% url 'integrations:shopify_blog:target_desk' workspace_id=request.workspace.pk target_id=item.pk %}"{% if item == target %} aria-current="true"{% endif %}><span translate="no">{{ item.shop }}</span> · {% if ui_is_zh %}博客{% else %}Blog{% endif %} #{{ item.blog_id }}</a></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+  {% if target %}
+  <p class="ops-footnote break-words" data-destination>{% if ui_is_zh %}模拟店铺{% else %}Simulated shop{% endif %} <strong><span translate="no">{{ target.shop }}</span></strong> · {% if ui_is_zh %}博客{% else %}Blog{% endif %} #{{ target.blog_id }}</p>
+  {% if detail_id %}
+  <section class="ops-panel p-4" data-detail-url="{% url 'integrations:shopify_blog:read_draft' workspace_id=request.workspace.pk shop=target.shop blog_id=target.blog_id draft_id=detail_id %}">
+    <p class="ops-eyebrow">{% if ui_is_zh %}我的隐藏草稿{% else %}My hidden draft{% endif %}</p>
+    <h2 class="text-xl font-semibold break-words" data-read-title translate="no"></h2>
+    <p class="mt-3 whitespace-pre-wrap break-words" data-read-body translate="no"></p>
+    <p role="status" class="ops-footnote" data-status>{% if ui_is_zh %}正在读取草稿…{% else %}Reading draft…{% endif %}</p>
+  </section>
+  <p><a class="btn-link" data-back href="{% url 'integrations:shopify_blog:target_desk' workspace_id=request.workspace.pk target_id=target.pk %}">← {% if ui_is_zh %}返回我的草稿{% else %}Back to my drafts{% endif %}</a></p>
+  {% else %}
+  <section class="ops-panel p-4 mb-4" aria-labelledby="write-title"><h2 class="font-semibold" id="write-title">{% if ui_is_zh %}新建隐藏草稿{% else %}New hidden draft{% endif %}</h2>
+    <form class="ops-form mt-3" method="post" action="{% url 'integrations:shopify_blog:create_draft' workspace_id=request.workspace.pk shop=target.shop blog_id=target.blog_id %}" data-write data-key="{{ request_key }}" data-target="{{ target.pk }}" data-open-url="{% url 'integrations:shopify_blog:desk_draft' workspace_id=request.workspace.pk target_id=target.pk draft_id=blank_id %}" data-inquiry-url="{% url 'integrations:shopify_blog:reconcile' workspace_id=request.workspace.pk shop=target.shop blog_id=target.blog_id request_id=blank_id %}">
+      {% csrf_token %}
+      <label for="sb-title">{% if ui_is_zh %}文章标题{% else %}Article title{% endif %}</label><input id="sb-title" name="title" disabled class="form-input-styled w-full" maxlength="255" required>
+      <label for="sb-body">{% if ui_is_zh %}正文{% else %}Body{% endif %}</label><textarea id="sb-body" name="body" disabled class="form-input-styled w-full" rows="4" maxlength="32000" required></textarea>
+      <div class="ops-actions"><button class="btn-brand rounded-lg px-4 py-2 font-medium" type="submit" disabled data-save>{% if ui_is_zh %}保存隐藏草稿{% else %}Save hidden draft{% endif %}</button></div>
+      <p role="status" class="ops-footnote" data-status></p>
+    </form>
+  </section>
+  <section class="ops-panel p-4" aria-labelledby="draft-list"><h2 class="font-semibold" id="draft-list">{% if ui_is_zh %}我的草稿{% else %}My drafts{% endif %}</h2>
+  <ul class="mt-2">{% for d in drafts %}<li class="py-2"><a class="btn-link break-words" data-own-draft href="{% url 'integrations:shopify_blog:desk_draft' workspace_id=request.workspace.pk target_id=target.pk draft_id=d.pk %}"><span translate="no">{{ d.title }}</span></a></li>
+  {% empty %}<li class="ops-footnote" data-desk-empty>{% if ui_is_zh %}还没有隐藏草稿。保存后，可以在这里重新打开。{% else %}No hidden drafts yet. Save one to reopen it here.{% endif %}</li>{% endfor %}</ul>
+  {% if drafts.has_other_pages %}<nav class="ops-pagination" aria-label="{% if ui_is_zh %}草稿分页{% else %}Draft pages{% endif %}">{% if drafts.has_previous %}<a href="?page={{ drafts.previous_page_number }}">{% if ui_is_zh %}上一页{% else %}Previous{% endif %}</a>{% endif %}<span>{{ drafts.number }} / {{ drafts.paginator.num_pages }}</span>{% if drafts.has_next %}<a href="?page={{ drafts.next_page_number }}">{% if ui_is_zh %}下一页{% else %}Next{% endif %}</a>{% endif %}</nav>{% endif %}
+  </section>
+  {% endif %}
+  <noscript>{% if ui_is_zh %}请启用 JavaScript，以保存或读取模拟草稿。{% else %}Enable JavaScript to save or read simulated drafts.{% endif %}</noscript>
+  {% endif %}
+</article>
+{% endblock %}
+{% block extra_js %}<script src="{% static 'js/shopify-blog-desk.js' %}" defer nonce="{{ request.csp_nonce }}"></script>{% endblock %}

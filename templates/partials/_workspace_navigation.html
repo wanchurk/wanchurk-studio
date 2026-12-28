@@ -31,6 +31,15 @@
     </div>
 </details>
 
+{% if sidebar_shopify_blog_desk %}
+<a href="{% url 'integrations:shopify_blog:desk' workspace_id=request.workspace.id %}" data-shopify-desk-nav hx-boost="false"
+   class="sidebar-nav-item sidebar-workspace-root{% if route.url_name == 'desk' or route.url_name == 'target_desk' or route.url_name == 'desk_draft' %} active{% endif %}"
+   title="Shopify Blog · {% if ui_is_zh %}本机模拟{% else %}Local simulation{% endif %}" aria-label="Shopify Blog"{% if route.url_name == 'desk' or route.url_name == 'target_desk' or route.url_name == 'desk_draft' %} aria-current="page"{% endif %}>
+    {% include 'partials/_workspace_nav_icon.html' with icon='commerce' only %}
+    <span class="sidebar-nav-label">Shopify Blog</span>
+</a>
+{% endif %}
+
 {% if sidebar_can_open_prospect_desk %}
 <a href="{% url 'integrations:prospect_desk' workspace_id=request.workspace.id %}" data-workspace-section="prospects"
    class="sidebar-nav-item sidebar-workspace-root" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"

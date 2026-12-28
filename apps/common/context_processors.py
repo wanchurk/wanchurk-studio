@@ -41,6 +41,7 @@ def sidebar_context(request):
     from apps.integrations.prospect_desk import desk_login
     from apps.members.decorators import membership_permissions
     from apps.members.models import WorkspaceMembership
+    from apps.shopify_blog.desk import show_in_navigation
     from apps.social_accounts.models import AnalyticsPlatformConfig, PlatformVisibility, SocialAccount
 
     permissions = membership_permissions(request)
@@ -156,6 +157,7 @@ def sidebar_context(request):
     return {
         "sidebar_workspaces": sidebar_workspaces,
         "sidebar_can_open_prospect_desk": bool(desk_login(request)),
+        "sidebar_shopify_blog_desk": show_in_navigation(request, workspace),
         "can_create_workspace": can_create_workspace,
         "sidebar_channel_groups": sidebar_channel_groups,
         "sidebar_active_channel_id": sidebar_active_channel_id,
