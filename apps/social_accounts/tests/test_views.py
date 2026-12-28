@@ -88,8 +88,8 @@ class TestAccountListView:
             "Comment notifications are connected. Reconnect Instagram to enable DM notifications on its linked Page.",
         ],
     )
-    @override_settings(UI_LANGUAGE="zh-hans")
     def test_saved_dm_warning_tracks_current_scope_flag(self, authenticated_client, workspace, settings, flag, error):
+        settings.UI_LANGUAGE = "zh-hans"
         settings.PLATFORM_INSTAGRAM_FACEBOOK_DM_SCOPES_ENABLED = flag
         account = SocialAccount.objects.create(
             workspace=workspace,
@@ -129,10 +129,10 @@ class TestAccountListView:
             ("An unrecognised subscription failure.", ["instagram_manage_messages"], True),
         ],
     )
-    @override_settings(UI_LANGUAGE="zh-hans")
     def test_disabling_dm_scopes_preserves_other_webhook_warnings(
         self, authenticated_client, workspace, settings, remaining_error, missing_scopes, needs_reconnect
     ):
+        settings.UI_LANGUAGE = "zh-hans"
         settings.PLATFORM_INSTAGRAM_FACEBOOK_DM_SCOPES_ENABLED = False
         dm_error = "DM notifications require messaging permissions and Page messaging access. Reconnect Instagram."
         account = SocialAccount.objects.create(
@@ -155,8 +155,8 @@ class TestAccountListView:
             assert WEBHOOK_TRANSLATIONS.get(dm_error, dm_error) not in body
         assert account.webhook_warning.needs_reconnect is needs_reconnect
 
-    @override_settings(UI_LANGUAGE="zh-hans")
     def test_saved_dm_warning_does_not_hide_missing_metadata(self, authenticated_client, workspace, settings):
+        settings.UI_LANGUAGE = "zh-hans"
         settings.PLATFORM_INSTAGRAM_FACEBOOK_DM_SCOPES_ENABLED = False
         SocialAccount.objects.create(
             workspace=workspace,
@@ -175,10 +175,10 @@ class TestAccountListView:
         assert "重新连接" in body
 
     @pytest.mark.parametrize("flag", [False, True])
-    @override_settings(UI_LANGUAGE="zh-hans")
     def test_intentionally_omitted_dm_permission_does_not_prompt_reconnect(
         self, authenticated_client, workspace, settings, flag
     ):
+        settings.UI_LANGUAGE = "zh-hans"
         settings.PLATFORM_INSTAGRAM_FACEBOOK_DM_SCOPES_ENABLED = flag
         account = SocialAccount.objects.create(
             workspace=workspace,
