@@ -120,6 +120,10 @@ jobs:
       - name: makemigrations --check
         run: python manage.py makemigrations --check --dry-run
 
+      - name: Ensure ffmpeg is available
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg; fi
+
       - name: pytest
         run: pytest --cov=apps --cov-report=term-missing
 
