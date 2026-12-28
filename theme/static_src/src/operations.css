@@ -110,6 +110,19 @@
   box-shadow: none;
   font-size: .82rem;
 }
+.ops-module .btn-brand:disabled {
+  opacity: .65;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+.ops-module .btn-link { color: var(--brand-700); }
+.ops-module .btn-link[aria-current="true"] {
+  background: var(--primary-soft);
+  color: var(--brand-700);
+  font-weight: 650;
+}
+.ops-module .btn-link:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; }
 .ops-notice { margin-block: 0 1.15rem; padding: .72rem .9rem; border: 1px solid var(--border); border-inline-start: 3px solid var(--brand-500); border-radius: var(--radius-lg); background: var(--surface-1); }
 .ops-notice strong { font-size: .81rem; font-weight: 700; }
 .ops-notice p { margin: .15rem 0 0; color: var(--text-secondary); font-size: .79rem; line-height: 1.5; }
@@ -119,6 +132,7 @@
 .ops-filter { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-bottom: .65rem; color: var(--text-secondary); font-size: .78rem; }
 .ops-filter select { min-width: 0; flex: 1; }
 .ops-filter select, .ops-form :is(input,select,textarea) { border: 1px solid var(--border-hover); border-radius: var(--radius-md); padding: .48rem .58rem; background: var(--surface-0); color: var(--text-primary); font: inherit; }
+.ops-form :is(input,select,textarea):is(:disabled,[readonly]) { background: var(--surface-1); color: var(--text-secondary); }
 .ops-filter :is(select,button):focus-visible, .ops-form :is(input,select,textarea,button):focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; }
 .ops-filters { display: flex; flex-wrap: wrap; gap: .2rem; padding: .17rem; border-radius: var(--radius-lg); background: var(--surface-2); }
 .ops-filters a { flex: 1 1 auto; padding: .33rem .27rem; border-radius: var(--radius-md); color: var(--text-secondary); font-size: .72rem; text-align: center; }
@@ -157,6 +171,7 @@
 .ops-form textarea { min-height: 6.5rem; resize: vertical; }
 .ops-form .btn-brand { justify-self: start; }
 .ops-footnote { color: var(--text-secondary); font-size: .76rem; line-height: 1.55; }
+.ops-footnote strong { color: var(--text-primary); }
 .ops-form-panel { max-width: 46rem; padding: clamp(.9rem, 2.5vw, 1.4rem); }
 .ops-form-panel .ops-form { margin-top: 0; }
 .ops-form-panel h2 + .ops-form { margin-top: .8rem; }

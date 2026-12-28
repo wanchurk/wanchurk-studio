@@ -207,3 +207,123 @@ def test_anonymous_read_never_discloses_the_desk(desk, client, settings, enabled
     for address in [p + "desk/", p + f"desk/targets/{t.pk}/", p + f"desk/targets/{t.pk}/read/{uuid4()}/"]:
         r = client.get(address)
         assert r.status_code in (302, 403, 404) and b"data-blog-desk" not in r.content
+
+
+def _extract_shopify_desk_nav_attrs(html: str) -> dict[str, str]:
+    from html.parser import HTMLParser
+
+    found: dict[str, str] | None = None
+
+    class _Parser(HTMLParser):
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            nonlocal found
+            if tag == "a" and any(k == "data-shopify-desk-nav" for k, _ in attrs):
+                found = {k: (v or "") for k, v in attrs}
+
+    _Parser().feed(html)
+    assert found is not None, "Shopify Blog navigation link not rendered"
+    return found
+
+
+def test_navigation_highlights_only_shopify_blog_desk_routes(desk, client, org_owner):
+    from django.template.loader import render_to_string
+    from django.test import RequestFactory
+    from django.urls import ResolverMatch
+
+    from apps.shopify_blog.models import SandboxDraft
+
+    ws, _, t, prefix = desk
+    draft = SandboxDraft.objects.create(
+        target=t, author=org_owner, article_input={"title": "Nav Check", "body": "Body", "isPublished": False}
+    )
+
+    for path in [
+        prefix + "desk/",
+        prefix + f"desk/targets/{t.pk}/",
+        prefix + f"desk/targets/{t.pk}/read/{draft.pk}/",
+    ]:
+        res = client.get(path)
+        assert res.status_code == 200
+        assert res.wsgi_request.resolver_match.namespace == "integrations:shopify_blog"
+        attrs = _extract_shopify_desk_nav_attrs(res.content.decode())
+        assert "active" in attrs.get("class", "").split()
+        assert attrs.get("aria-current") == "page"
+
+    home = client.get("/")
+    assert home.status_code == 200
+    home_attrs = _extract_shopify_desk_nav_attrs(home.content.decode())
+    assert "active" not in home_attrs.get("class", "").split()
+    assert "aria-current" not in home_attrs
+
+    rf = RequestFactory()
+    for url_name in ("desk", "target_desk", "desk_draft"):
+        for namespaces in (["other_app"], ["integrations"], [], ["other", "shopify_blog"]):
+            req = rf.get("/")
+            req.workspace = ws
+            req.resolver_match = ResolverMatch(
+                func=lambda _r: None,
+                args=(),
+                kwargs={},
+                url_name=url_name,
+                app_names=namespaces,
+                namespaces=namespaces,
+            )
+            rendered = render_to_string(
+                "partials/_workspace_navigation.html",
+                {"sidebar_shopify_blog_desk": True, "ui_is_zh": False},
+                request=req,
+            )
+            attrs = _extract_shopify_desk_nav_attrs(rendered)
+            assert "active" not in attrs.get("class", "").split(), (url_name, namespaces)
+            assert "aria-current" not in attrs, (url_name, namespaces)
+
+    req_other_route = rf.get("/")
+    req_other_route.workspace = ws
+    req_other_route.resolver_match = ResolverMatch(
+        func=lambda _r: None,
+        args=(),
+        kwargs={},
+        url_name="catalog",
+        app_names=["integrations", "shopify_blog"],
+        namespaces=["integrations", "shopify_blog"],
+    )
+    rendered_catalog = render_to_string(
+        "partials/_workspace_navigation.html",
+        {"sidebar_shopify_blog_desk": True, "ui_is_zh": False},
+        request=req_other_route,
+    )
+    catalog_attrs = _extract_shopify_desk_nav_attrs(rendered_catalog)
+    assert "active" not in catalog_attrs.get("class", "").split()
+    assert "aria-current" not in catalog_attrs
+
+
+@pytest.mark.parametrize(
+    ("lang", "expected_list", "expected_detail"),
+    [
+        (
+            "zh",
+            ("本机模拟", "新建隐藏草稿", "保存隐藏草稿", "我的草稿"),
+            ("我的隐藏草稿", "正在读取草稿", "返回我的草稿"),
+        ),
+        (
+            "en",
+            ("Local simulation", "New hidden draft", "Save hidden draft", "My drafts"),
+            ("My hidden draft", "Reading draft", "Back to my drafts"),
+        ),
+    ],
+)
+def test_desk_template_renders_bilingual_copy(desk, client, org_owner, lang, expected_list, expected_detail):
+    from apps.shopify_blog.models import SandboxDraft
+
+    _, _, t, prefix = desk
+    draft = SandboxDraft.objects.create(
+        target=t, author=org_owner, article_input={"title": "Bilingual Fixture", "body": "Body", "isPublished": False}
+    )
+    client.cookies["ui_lang"] = lang
+    list_html = client.get(prefix + f"desk/targets/{t.pk}/").content.decode()
+    assert f'data-lang="{lang}"' in list_html
+    for snippet in expected_list:
+        assert snippet in list_html
+    detail_html = client.get(prefix + f"desk/targets/{t.pk}/read/{draft.pk}/").content.decode()
+    for snippet in expected_detail:
+        assert snippet in detail_html
