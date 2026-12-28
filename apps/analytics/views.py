@@ -18,9 +18,10 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET
 
 from apps.composer.models import PlatformPost
-from apps.members.decorators import require_permission
+from apps.members.decorators import membership_permissions, require_permission
 from apps.members.models import WorkspaceMembership
 from apps.social_accounts.models import AnalyticsPlatformConfig, SocialAccount
+from apps.social_accounts.profile import verified_follower_count
 from apps.workspaces.models import Workspace
 
 from . import services
@@ -48,7 +49,7 @@ def _get_workspace(request, workspace_id):
     return workspace
 
 
-def _analytics_accounts(workspace, enabled_platforms):
+def _analytics_accounts(workspace, enabled_platforms, permissions=None):
     """Every connected account in the workspace, annotated with why (if at all)
     analytics is unavailable for it.
 
@@ -58,6 +59,7 @@ def _analytics_accounts(workspace, enabled_platforms):
     list now and carries its verdict, which the switcher and the page body both
     render.
     """
+    perms = permissions if permissions is not None else {"view_analytics": True}
     accounts = list(
         SocialAccount.objects.filter(
             workspace=workspace,
@@ -68,6 +70,7 @@ def _analytics_accounts(workspace, enabled_platforms):
         verdict = services.analytics_availability(account.platform, enabled_platforms)
         account.analytics_verdict = verdict
         account.analytics_unavailable_reason = verdict.message if verdict else None
+        account.verified_follower_count = verified_follower_count(account, perms)
     return accounts
 
 
@@ -132,7 +135,7 @@ def analytics_index(request: HttpRequest, workspace_id) -> HttpResponse:
     enabled = AnalyticsPlatformConfig.enabled_platforms()
     if not enabled:
         raise Http404("Analytics is disabled.")
-    accounts = _analytics_accounts(workspace, enabled)
+    accounts = _analytics_accounts(workspace, enabled, membership_permissions(request))
     if not accounts:
         return render(
             request,
@@ -155,7 +158,7 @@ def analytics_account(request: HttpRequest, workspace_id, account_id) -> HttpRes
     if not enabled:
         raise Http404("Analytics is disabled.")
 
-    accounts = _analytics_accounts(workspace, enabled)
+    accounts = _analytics_accounts(workspace, enabled, membership_permissions(request))
     if not accounts:
         return render(request, "analytics/no_accounts.html", {"workspace": workspace})
 
@@ -290,7 +293,7 @@ def analytics_combined(request: HttpRequest, workspace_id) -> HttpResponse:
     enabled = AnalyticsPlatformConfig.enabled_platforms()
     if not enabled:
         raise Http404("Analytics is disabled.")
-    accounts = _analytics_accounts(workspace, enabled)
+    accounts = _analytics_accounts(workspace, enabled, membership_permissions(request))
     if not accounts:
         return render(request, "analytics/no_accounts.html", {"workspace": workspace})
 

@@ -126,6 +126,7 @@
 
 {% block content %}
 <div class="inbox-shell" x-data="inboxController()"
+     @htmx:config-request="configureFilters($event.detail)"
      @htmx:before-request="if ($event.detail.requestConfig.headers['X-Inbox-Controls']) pauseSelection($event.detail.xhr)"
      @htmx:before-swap="guardListSwap($event)" @htmx:after-swap="afterInboxSwap($event)">
 
@@ -161,6 +162,7 @@
 
             <!-- Filters -->
             {% include "inbox/partials/_filter_bar.html" %}
+            <p id="inbox-filter-error" x-ref="filterError" role="alert" class="text-xs text-red-600 px-4 py-2 break-words empty:hidden"></p>
 
             {% if can_bulk_action %}
             {% url 'inbox:bulk_action' workspace_id=workspace.id as bulk_url %}
@@ -175,7 +177,7 @@
                 </label>
                 <span role="status" aria-live="polite" aria-atomic="true"><span x-text="selectedCount">0</span> {% if ui_is_zh %}项已选{% else %}selected{% endif %}</span>
                 <button type="button" disabled :disabled="visibleCount === 0" @click="invertVisible()">{% trans "Invert visible" %}</button>
-                <button type="button" disabled :disabled="!selectedCount" @click="selectVisible(false)">{% trans "Clear selection" %}</button>
+                <button type="button" disabled :disabled="!selectedCount" @click="selectVisible(false)">{% if ui_is_zh %}清除选择{% else %}Clear selection{% endif %}</button>
                 <button type="button" disabled :disabled="!hasUnreadSelection" hx-post="{{ bulk_url }}" name="action" value="mark_read">{% trans "Mark as read" %}</button>
                 <button type="button" disabled :disabled="!selectedCount" hx-post="{{ bulk_url }}" name="action" value="resolve">{% trans "Resolve" %}</button>
                 <button type="button" disabled :disabled="!selectedCount" hx-post="{{ bulk_url }}" name="action" value="archive">{% trans "Archive" %}</button>
@@ -216,7 +218,8 @@
 {% include "inbox/partials/_panel_script.html" %}
 <script nonce="{{ request.csp_nonce }}">
 function inboxController() {
-    let rowObserver;
+    let rowObserver, searchTimer;
+    let pendingQuery = null, activeFilter = null;
     return {
         activePanel: 'list',
         activeConversation: null,
@@ -241,9 +244,75 @@ function inboxController() {
             rowObserver.observe(list, {subtree: true, attributes: true,
                 attributeFilter: ['hidden', 'inert', 'aria-hidden', 'aria-disabled', 'disabled', 'class', 'style']});
         },
-        destroy() { rowObserver?.disconnect(); },
+        destroy() {
+            clearTimeout(searchTimer);
+            rowObserver?.disconnect();
+        },
+
+        queueSearch(field) {
+            this.pauseSelection();
+            htmx.trigger(this.$root, 'htmx:abort');
+            searchTimer = setTimeout(() => {
+                if (field.isConnected) htmx.trigger(field, 'inbox-search');
+            }, 400);
+        },
+
+        stepFilter(event) {
+            // Only step a closed single-select. Leave an open picker, modified
+            // shortcuts, text inputs, and assistive keyboard events alone.
+            const field = event.target;
+            if (!field.matches('select:enabled:not([multiple])') || event.defaultPrevented || event.isComposing ||
+                event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+                !CSS.supports('selector(:open)') || field.matches(':open')) return;
+            const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+            if (!step) return;
+            event.preventDefault();
+            const options = field.options;
+            let next = field.selectedIndex + step;
+            while (options[next]?.matches(':disabled, [hidden]')) next += step;
+            if (!options[next]) return;
+            field.selectedIndex = next;
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+            field.dispatchEvent(new Event('change', { bubbles: true }));
+        },
+
+        configureFilters(request) {
+            if (request.verb !== 'get' || !request.headers['X-Inbox-Controls']) return;
+            const tab = request.elt.closest('#inbox-view-tabs a');
+            const bar = this.$root.querySelector('#inbox-filters');
+            if (!bar || (!tab && !bar.contains(request.elt))) return;
+            if (request.elt.closest('#inbox-filters a[href]')) {
+                pendingQuery = new URL(request.path, location.href).searchParams.toString();
+                return;
+            }
+
+            // The list owns the committed scope, including repeated values
+            // and account IDs which have no editable field in the toolbar.
+            // A second action must also carry the first, still pending one.
+            const url = new URL(request.path, location.href);
+            const committed = new URL(this.selectionScope || location.href, location.href);
+            const params = new URLSearchParams(pendingQuery ?? committed.search);
+            if (tab) params.set('view', url.searchParams.get('view') || 'all');
+            else params.delete('page');
+            for (const field of bar.querySelectorAll('[name]')) {
+                // hx-include has already serialized each single-select once.
+                // Only an explicit edit should collapse a multi-valued filter.
+                request.formData.delete(field.name);
+                if (field !== request.elt && field.name !== 'q') continue;
+                if (field.value) params.set(field.name, field.value);
+                else params.delete(field.name);
+            }
+            pendingQuery = params.toString();
+            url.search = pendingQuery;
+            request.path = url.pathname + url.search;
+        },
 
         pauseSelection(xhr) {
+            // Each control request already includes the live search. Consume
+            // the timer before a fast failure can restore the previous value.
+            clearTimeout(searchTimer);
+            activeFilter = xhr;
+            this.$refs.filterError.textContent = '';
             const list = this.$refs.rows;
             if (!list.disabled) {
                 list.disabled = true; // Native fieldset locking preserves each checkbox's own disabled state.
@@ -251,9 +320,16 @@ function inboxController() {
             }
             if (!xhr) return; // The search debounce hasn't issued a GET yet.
             const recover = () => {
-                if (!list.disabled) return; // A successful filter swap already unlocked its new rows.
+                if (activeFilter !== xhr || !list.disabled) return;
+                pendingQuery = activeFilter = null;
+                if (!xhr.status) {
+                    this.$refs.filterError.textContent = '{% if ui_is_zh %}筛选未完成，已恢复原列表。请重试。{% else %}Could not apply filters. The previous list is still shown. Try again.{% endif %}';
+                }
                 for (const field of this.$root.querySelectorAll('#inbox-filters [name]')) {
                     field.value = field.defaultValue ?? [...field.options].findLast(o => o.defaultSelected)?.value ?? '';
+                }
+                for (const n of this.$root.querySelectorAll('#inbox-filters [data-multi-for]')) {
+                    n.disabled = false;
                 }
                 list.disabled = false;
                 this.syncRows(list);
@@ -326,7 +402,10 @@ function inboxController() {
 
         afterInboxSwap({ target, detail }) {
             if (target.id === 'inbox-message-list') {
-                if (detail.requestConfig.headers['X-Inbox-Controls']) target.disabled = false;
+                if (detail.requestConfig.headers['X-Inbox-Controls']) {
+                    pendingQuery = activeFilter = null;
+                    target.disabled = false;
+                }
                 this.syncRows(target);
             } else if (target.id === 'inbox-detail-panel') {
                 const panel = target.querySelector('[data-panel-message]');

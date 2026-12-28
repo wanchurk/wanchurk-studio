@@ -1,0 +1,22 @@
+{% for item in tiktok_inboxes %}
+<section data-tt08-account="{{ item.account.pk }}" data-proof="{{ item.proof }}"
+         data-preview="{% url 'composer:tt_inbox_preview' workspace.id item.account.pk %}"
+         data-endpoint="{% url 'composer:tt_inbox_send' workspace.id item.account.pk %}"
+         x-cloak x-show="selectedAccounts.includes('{{ item.account.pk }}')" hx-history="false"
+         class="border border-stone-200 bg-white p-4 rounded-xl space-y-2 text-sm text-stone-700">
+    <div class="flex gap-3 items-center justify-between flex-wrap">
+        <strong class="text-stone-900">TikTok · <bdi translate="no">{{ item.account.display_label }}{% if item.account.account_handle %} · {{ item.account.account_handle }}{% endif %} · {{ item.account.pk|stringformat:'s'|slice:':8' }}</bdi></strong>
+        <a data-tt08-history class="text-xs underline" href="{% url 'composer:tt_inbox_history' workspace.id item.account.pk %}" target="_blank" rel="noopener">{% if ui_is_zh %}收件箱记录（新窗口）{% else %}Inbox history (new tab){% endif %}</a>
+    </div>
+    {% if not item.permitted %}
+    <p>{% if ui_is_zh %}需具备直发及上传权限。强制审批工作区不支持收件箱投递。{% else %}Direct publishing and upload permissions are required. Inbox delivery is disabled for mandatory approval workflows.{% endif %}</p>
+    {% elif not item.proof %}
+    <p>{% if ui_is_zh %}未确认此账号的 video.upload 授权，暂不能发送到收件箱。{% else %}No verified video.upload grant for this account. Inbox delivery is unavailable.{% endif %}</p>
+    {% else %}
+    <p class="text-xs leading-5">{% if ui_is_zh %}只向该账号传送一个视频，不直发，不附带文案或直发设置。请本人打开 TikTok 收件箱通知，继续编辑并决定是否发布。{% else %}Send one video only to this account, without a caption or Direct Post settings. Open the TikTok inbox notification to continue editing and decide whether to post.{% endif %}</p>
+    <button type="button" data-tt08-start :disabled="!hasSingleVideoAttached || isUploading" class="inline-flex items-center rounded-lg border border-stone-300 bg-stone-50 px-4 py-2 text-sm font-semibold text-stone-900 hover:border-orange-400 focus-visible:outline-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">{% if ui_is_zh %}发送到 TikTok 收件箱{% else %}Send to TikTok inbox{% endif %}</button>
+    <p class="text-xs" x-show="!hasSingleVideoAttached">{% if ui_is_zh %}请仅选择一个 MP4 或 MOV 视频（最多 64 MB）。{% else %}Select one MP4 or MOV video (up to 64 MB).{% endif %}</p>
+    <p class="text-xs font-semibold" role="status" data-tt08-note></p>
+    {% endif %}
+</section>
+{% endfor %}

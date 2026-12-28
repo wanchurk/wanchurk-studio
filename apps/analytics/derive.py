@@ -63,15 +63,12 @@ def _split[T](values: list[T], days: int) -> tuple[list[T], list[T]]:
 def _reported_days(present: list[bool], kind: str) -> list[bool]:
     """Which days count as reported, for both the value and the sparkline.
 
-    For a rate (percent) a day without data has no value at all. For a daily
-    quantity (count, minutes) a quiet day inside the window really is 0, but
-    the days after the last report haven't arrived yet (YouTube Analytics
-    lags 2-3 days), so only that trailing run is unreported.
+    Only days with an actual observation row (``present[i] == True``) are
+    reported. An observed zero (``present[i] == True, val == 0.0``) stays ``0.0``,
+    whereas any unobserved day (leading, internal, or trailing ``False``) stays
+    unreported so charts draw a ``None`` gap and averages skip it.
     """
-    if kind == "percent":
-        return list(present)
-    last = max((i for i, is_present in enumerate(present) if is_present), default=-1)
-    return [i <= last for i in range(len(present))]
+    return list(present)
 
 
 def _with_gaps(values: list[float], reported: list[bool] | None) -> list[float | None]:
@@ -85,12 +82,13 @@ def _window_value(values: list[float], present: list[bool] | None, kind: str) ->
 
     ``present`` marks the days that actually have a value; the series itself
     is zero-filled, so without it a day with no data yet would count as a real
-    zero. Averages use only the days :func:`_reported_days` counts as reported.
+    zero. Both sums and averages consider only observed days when ``present``
+    is provided.
     """
-    if kind not in AVERAGED_KINDS:
-        return float(sum(values))
     if present is not None:
         values = [v for v, ok in zip(values, _reported_days(present, kind), strict=False) if ok]
+    if kind not in AVERAGED_KINDS:
+        return float(sum(values))
     return sum(values) / len(values) if values else 0.0
 
 
@@ -112,9 +110,19 @@ def derive(
     """
     cur, prev = _split(values_by_day, days)
     cur_present, prev_present = _split(present, days) if present is not None else (None, None)
-    cur_val = _window_value(cur, cur_present, kind)
-    prev_val = _window_value(prev, prev_present, kind)
-    delta = ((cur_val - prev_val) / prev_val) * 100 if prev_val else 0.0
+    available = any(cur_present) if cur_present is not None else bool(cur)
+    has_prev = any(prev_present) if prev_present is not None else bool(prev)
+    cur_val = _window_value(cur, cur_present, kind) if available else 0.0
+    prev_val = _window_value(prev, prev_present, kind) if has_prev else 0.0
+    if not available or not has_prev:
+        comparison_available = False
+        delta = 0.0
+    elif prev_val == 0:
+        comparison_available = cur_val == 0
+        delta = 0.0
+    else:
+        comparison_available = True
+        delta = ((cur_val - prev_val) / prev_val) * 100
     return DerivedMetric(
         value=cur_val,
         delta=round(delta, 1),
@@ -122,6 +130,8 @@ def derive(
         kind=kind,
         averaged=kind in AVERAGED_KINDS,
         estimated=estimated,
+        available=available,
+        comparison_available=comparison_available,
     )
 
 
@@ -180,7 +190,29 @@ def engagement_rate(
 
     rate_cur = (sum(parts_cur) / denom_cur_total) * 100 if denom_cur_total > 0 else 0.0
     rate_prev = (sum(parts_prev) / denom_prev_total) * 100 if denom_prev_total > 0 else 0.0
-    delta = ((rate_cur - rate_prev) / rate_prev) * 100 if rate_prev else 0.0
+
+    if present_by_metric is None:
+        available = True
+        has_prev = bool(parts_prev) and denom_prev_total > 0
+    else:
+        cur_parts_ok = any(any(present_by_metric.get(k, [])[-days:]) for k in parts_keys)
+        prev_parts_ok = any(any(present_by_metric.get(k, [])[-2 * days : -days]) for k in parts_keys)
+        cur_denom_ok = any(present_by_metric.get(denom_key, [])[-days:]) if denom_key else fallback_followers > 0
+        prev_denom_ok = (
+            any(present_by_metric.get(denom_key, [])[-2 * days : -days]) if denom_key else fallback_followers > 0
+        )
+        available = bool(denominator is not None and cur_parts_ok and cur_denom_ok)
+        has_prev = bool(available and prev_parts_ok and prev_denom_ok and denom_prev_total > 0)
+
+    if not available or not has_prev:
+        comparison_available = False
+        delta = 0.0
+    elif rate_prev == 0:
+        comparison_available = rate_cur == 0
+        delta = 0.0
+    else:
+        comparison_available = True
+        delta = ((rate_cur - rate_prev) / rate_prev) * 100
 
     # Sparkline = CURRENT window only.
     sparkline: list[float | None] = [
@@ -188,22 +220,29 @@ def engagement_rate(
         for part, denom in zip(parts_cur_window, denom_cur_window[-len(parts_cur_window) :], strict=False)
     ]
     if present_by_metric is not None and sparkline:
-        # A rate is reported once what it divides is: the denominator, or on
-        # the follower fallback any of the parts.
-        basis = [denom_key] if denom_key else parts_keys
-        masks = [present_by_metric[k][-days:] for k in basis if k in present_by_metric]
-        if masks:
-            present = [any(day) for day in zip(*masks, strict=False)]
-            present = [False] * (len(sparkline) - len(present)) + present
-            reported = _reported_days(present[-len(sparkline) :], "count")
+        if not available:
+            sparkline = [None] * len(sparkline)
+        else:
+            part_masks = [present_by_metric[k][-days:] for k in parts_keys if k in present_by_metric]
+            parts_present = [any(day) for day in zip(*part_masks, strict=False)] if part_masks else []
+            parts_present = [False] * (len(sparkline) - len(parts_present)) + parts_present
+            if denom_key and denom_key in present_by_metric:
+                d_mask = list(present_by_metric[denom_key][-days:])
+                d_mask = [False] * (len(sparkline) - len(d_mask)) + d_mask
+                present = [p_ok and d_ok for p_ok, d_ok in zip(parts_present, d_mask, strict=False)]
+            else:
+                present = parts_present
+            reported = _reported_days(present[-len(sparkline) :], "percent")
             sparkline = [v if ok else None for v, ok in zip(sparkline, reported, strict=False)]
 
     return DerivedMetric(
-        value=round(rate_cur, 2),
+        value=round(rate_cur, 2) if available else 0.0,
         delta=round(delta, 1),
         series=sparkline,
         kind="percent",
         denominator=denominator,
+        available=available,
+        comparison_available=comparison_available,
     )
 
 

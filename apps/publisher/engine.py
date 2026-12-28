@@ -676,7 +676,12 @@ class PublishEngine:
 
         except Exception as e:
             duration_ms = int((time.monotonic() - start_time) * 1000)
-            error_msg = str(e)
+            if account.platform == "telegram":
+                from providers.telegram import UNCERTAIN, ChannelError
+
+                error_msg = str(e) if isinstance(e, ChannelError) else UNCERTAIN
+            else:
+                error_msg = str(e)
 
             PublishLog.objects.create(
                 platform_post=platform_post,
@@ -685,6 +690,9 @@ class PublishEngine:
                 duration_ms=duration_ms,
             )
 
+            if account.platform == "telegram":
+                self._fail_permanently(platform_post, error_msg, user_message=error_msg)
+                return {"success": False, "error": error_msg}
             user_message = friendly_publish_error(e)
             if getattr(e, "retryable", True) and not _refused_a_live_token(platform_post.social_account, e):
                 self._schedule_retry(
@@ -733,6 +741,19 @@ class PublishEngine:
         platform = account.platform
         attachments = list(platform_post.post.media_attachments.select_related("media_asset").order_by("position"))
 
+        from apps.composer.editor_sheet import usable
+        from apps.composer.services import media_intent_error
+        from apps.media_library.services import cover_assets
+
+        covers = cover_assets(platform_post.post.workspace, platform_post.platform_extra)
+        if None in covers.values() or not usable(covers.values()):
+            raise PublishError(
+                "The selected cover is no longer available.", platform=account.get_platform_display(), retryable=False
+            )
+        problem = media_intent_error(platform_post.post, [pm.media_asset for pm in attachments])
+        if problem:
+            raise PublishError(problem, platform=account.get_platform_display(), retryable=False)
+
         # Every scheduled row passes through here, however it was scheduled, so
         # this is where a post the platform can only refuse is stopped for
         # certain — before a token refresh or a download, and with the sentence
@@ -749,7 +770,16 @@ class PublishEngine:
         # Refreshes an expiring token first — covers OAuth2 providers *and*
         # session providers like Bluesky, whose accessJwt expires after only a
         # few hours and must be renewed before each publish.
-        provider, access_token = _provider_and_access_token(account)
+        if platform == "telegram":
+            from apps.social_accounts.telegram_delivery import validate_content
+            from providers.telegram import TelegramProvider
+
+            validate_content(platform_post, [pm.media_asset for pm in attachments])
+            provider = TelegramProvider()
+            provider.delivery = platform_post
+            access_token = ""
+        else:
+            provider, access_token = _provider_and_access_token(account)
 
         # Download media from storage (S3/cloud) to temp files for upload
         # and collect public URLs (presigned R2 / absolute) for providers
@@ -813,6 +843,9 @@ class PublishEngine:
             extra = {"tags": platform_post.post.tags or []}
             platform_extra = platform_post.platform_extra or {}
             extra.update(platform_extra)
+            if platform == "telegram":
+                # Target, credentials, upload paths and paid options never come from a post.
+                extra = {"link_url": platform_extra.get("link_url")}
 
             # Inject page_id for Facebook from the connected account.
             if platform == "facebook" and "page_id" not in extra:
@@ -829,38 +862,21 @@ class PublishEngine:
             # Pop link_url from extra and set on PublishContent directly
             link_url = extra.pop("link_url", None)
 
-            # Resolve thumbnail_asset_id → temp file path for providers that
-            # need to upload a custom thumbnail (YouTube).
-            thumb_asset_id = extra.pop("thumbnail_asset_id", None)
-            if thumb_asset_id:
-                from apps.media_library.models import MediaAsset
-
-                try:
-                    thumb_asset = MediaAsset.objects.get(id=thumb_asset_id)
-                    if thumb_asset.file:
-                        suffix = os.path.splitext(thumb_asset.filename)[1] or ".jpg"
-                        tmp = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)  # noqa: SIM115
-                        tmp.close()
+            # Keep the same workspace-scoped file used by review. Missing
+            # covers were rejected before provider setup, never silently dropped.
+            for source, destination in (
+                ("thumbnail_asset_id", "thumbnail_file"),
+                ("cover_image_asset_id", "cover_image_file"),
+            ):
+                # File paths belong to this attempt, never to saved metadata.
+                extra.pop(destination, None)
+                if extra.pop(source, None):
+                    cover = covers[source]
+                    suffix = os.path.splitext(cover.filename)[1] or ".jpg"
+                    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
                         temp_files.append(tmp.name)
-                        download_to_path(thumb_asset.file, tmp.name)
-                        extra["thumbnail_file"] = tmp.name
-                except MediaAsset.DoesNotExist:
-                    logger.warning("Thumbnail asset %s not found", thumb_asset_id)
-
-            # Resolve cover_image_asset_id → temp file (Pinterest video pins)
-            cover_asset_id = extra.pop("cover_image_asset_id", None)
-            if cover_asset_id:
-                try:
-                    cover_asset = MediaAsset.objects.get(id=cover_asset_id)
-                    if cover_asset.file:
-                        suffix = os.path.splitext(cover_asset.filename)[1] or ".jpg"
-                        tmp = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)  # noqa: SIM115
-                        tmp.close()
-                        temp_files.append(tmp.name)
-                        download_to_path(cover_asset.file, tmp.name)
-                        extra["cover_image_file"] = tmp.name
-                except MediaAsset.DoesNotExist:
-                    logger.warning("Cover image asset %s not found", cover_asset_id)
+                    download_to_path(cover.file, tmp.name)
+                    extra[destination] = tmp.name
 
             post_type = self._resolve_post_type(
                 platform=platform,

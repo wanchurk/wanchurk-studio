@@ -87,6 +87,8 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
                         {% if ui_is_zh %}断开将清除本站保存的 X 授权并取消待发帖，保留发布记录。若需撤销应用授权，请前往 X 设置。{% else %}Disconnecting clears the local X credentials and cancels pending posts. History is kept. Revoke app access separately in X settings.{% endif %}
                     {% elif account.platform == "discord" %}
                         {% if ui_is_zh %}断开后取消待发消息，保留发布记录。Discord 服务器中的 Webhook 不会被删除，可在服务器设置的「整合」中移除。{% else %}Disconnecting cancels pending messages and keeps delivery history. The webhook stays in Discord until removed in Server Settings → Integrations.{% endif %}
+                    {% elif account.platform == "telegram" %}
+                        {% if ui_is_zh %}此操作仅断开本站连接并停止待发内容。若要撤销机器人权限，请在 Telegram 的频道管理员列表中移除该机器人。{% else %}This disconnects the channel here and stops queued posts. To revoke the bot’s permissions, remove it from the list of channel administrators in Telegram.{% endif %}
                     {% elif account.revokes_platform_grant_on_disconnect %}
                         {% if ui_is_zh %}此操作会撤销 {{ brand_name }} 对该账号的访问授权。{% else %}This revokes {{ brand_name }}'s access to the account.{% endif %}
                     {% elif account.keeps_platform_grant_on_disconnect %}

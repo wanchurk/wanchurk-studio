@@ -50,7 +50,7 @@
                             </div>
                             <span style="flex: 1; min-width: 0;">
                                 <span style="display: block; font-size: 0.8125rem; font-weight: 600; color: var(--neutral-900); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"><span translate="no">{{ acc.account_name }}</span> · {{ acc.pk|stringformat:"s"|slice:":8" }}{% if acc.platform == "youtube" %} <small>YouTube</small>{% endif %}</span>
-                                <span style="display: block; font-size: 0.6875rem; color: var(--text-tertiary);">{{ acc.follower_count|intcomma }} {% if ui_is_zh %}{% if acc.platform == "youtube" %}位订阅者{% else %}位粉丝{% endif %}{% else %}{% if acc.platform == "youtube" %}subscribers{% else %}followers{% endif %}{% endif %}</span>
+                                {% if acc.verified_follower_count != None %}<span style="display: block; font-size: 0.6875rem; color: var(--text-tertiary);">{{ acc.verified_follower_count|intcomma }} {% if ui_is_zh %}{% if acc.platform == "youtube" %}位订阅者{% else %}位粉丝{% endif %}{% else %}{% if acc.platform == "youtube" %}subscribers{% else %}followers{% endif %}{% endif %}</span>{% endif %}
                             </span>
                             {% if acc.analytics_unavailable_reason %}
                                 {% comment %}
@@ -74,7 +74,7 @@
                 {% if active_account.platform != "youtube" %}
                 <div>
                     <div style="font-size: 0.6875rem; color: var(--text-ghost); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;">{% trans "Followers" %}</div>
-                    <div class="a-mono" style="font-size: 0.9375rem; font-weight: 700; color: var(--text-primary);">{{ active_account.follower_count|intcomma }}</div>
+                    <div class="a-mono" style="font-size: 0.9375rem; font-weight: 700; color: var(--text-primary);">{% if active_account.verified_follower_count != None %}{{ active_account.verified_follower_count|intcomma }}{% else %}—{% endif %}</div>
                 </div>
                 {% endif %}
                 {% if follower_growth %}

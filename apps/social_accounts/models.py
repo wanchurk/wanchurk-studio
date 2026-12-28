@@ -316,6 +316,10 @@ class SocialAccount(models.Model):
             from .discord import available
 
             return available()
+        if self.platform == "telegram":
+            from .telegram import enabled as telegram_enabled
+
+            return telegram_enabled()
         return self.platform not in RETIRED_PLATFORMS
 
     @property
@@ -381,6 +385,19 @@ class SocialAccount(models.Model):
                             current.connection_status = self.ConnectionStatus.CONNECTED
                             current._skip_analytics_backfill = not enqueue_backfill
                             current.save(using=using, update_fields=[*token_fields, "connection_status", "updated_at"])
+                            if current.platform == "tiktok":
+                                from apps.tiktok_inbox.consent import fence_exchange, record
+
+                                key = getattr(provider, "credentials", {}).get("client_key")
+                                checkpoint = fence_exchange(
+                                    current.workspace_id, current.workspace.organization_id, key, new_tokens
+                                )
+                                record(
+                                    current,
+                                    (key, new_tokens, checkpoint),
+                                    rotation=True,
+                                    previous_token=self.oauth_access_token,
+                                )
                 state_fields = [*token_fields, "connection_status"]
                 if self.platform == "instagram":
                     # save() invalidates Instagram analytics on a rotation.
@@ -430,6 +447,7 @@ class SocialAccount(models.Model):
         "wordpress": 50000,
         "x": 280,
         "discord": 2000,
+        "telegram": 4096,
     }
 
     @property
@@ -482,6 +500,7 @@ class SocialAccount(models.Model):
         "google_business": {
             "supports_first_comment": False,
         },
+        "telegram": {"supports_first_comment": False},
         "devto": {
             "needs_title": True,
             "title_max_length": 128,
@@ -594,6 +613,7 @@ class SocialAccount(models.Model):
             "google_business": "gb",
             "mastodon": "ma",
             "devto": "dv",
+            "telegram": "tg",
         }
         return icons.get(self.platform, self.platform[:2])
 
@@ -772,6 +792,8 @@ class PlatformVisibility(models.Model):
         fallen behind by two platforms). Platforms without a row default to
         visible, matching ``is_visible``.
         """
+        from .telegram import enabled as telegram_enabled
+
         hidden = set(cls.objects.filter(is_visible=False).values_list("platform", flat=True))
         from .discord import enabled
         from .wordpress import enabled as wp_enabled
@@ -784,6 +806,8 @@ class PlatformVisibility(models.Model):
             choices.append(("x", "X (Twitter)"))
         if enabled():
             choices.append(("discord", "Discord"))
+        if telegram_enabled():
+            choices.append(("telegram", "Telegram"))
         return [(value, label) for value, label in choices if value not in hidden]
 
 
@@ -883,3 +907,48 @@ class WordPressArticle(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["account", "remote_id"], name="wp_article_remote_id")]
+
+
+class TelegramPairing(models.Model):
+    """Expiring two-sided proof. Never store the private links."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE)
+    workspace = models.ForeignKey("workspaces.Workspace", on_delete=models.CASCADE)
+    reconnect_id = models.UUIDField(null=True)
+    bot_id = models.BigIntegerField()
+    start_digest = models.CharField(max_length=64, unique=True)
+    proof_digest = models.CharField(max_length=64, blank=True)
+    expires = models.DateTimeField(db_index=True)
+    request_id = models.PositiveIntegerField(unique=True)
+    actor_id = models.BigIntegerField(null=True)
+    channel_id = models.BigIntegerField(null=True)
+    title = models.CharField(max_length=255, blank=True)
+    handle = models.CharField(max_length=64, blank=True)
+    chinese = models.BooleanField(default=False)
+
+
+class TelegramGrant(models.Model):
+    account = models.OneToOneField(SocialAccount, on_delete=models.CASCADE, primary_key=True)
+    channel_id = models.BigIntegerField(unique=True)
+    actor_id = models.BigIntegerField()
+    bot_id = models.BigIntegerField()
+    workspace_id = models.UUIDField()
+    organization_id = models.UUIDField()
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    granted_at = models.DateTimeField(auto_now=True)
+    active = models.BooleanField(default=True)
+
+
+class TelegramUpdate(models.Model):
+    key = models.CharField(max_length=48, primary_key=True)
+    seen_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+
+class TelegramDispatch(models.Model):
+    """A durable write fence, not a retry job. Survives deselecting a target."""
+
+    key = models.CharField(max_length=64, primary_key=True)
+    claimed_at = models.DateTimeField(auto_now_add=True)
+    message_id = models.BigIntegerField(null=True)

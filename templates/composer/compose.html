@@ -261,7 +261,8 @@
 
     /* Toast notification */
     .toast-saved {
-        position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+        position: fixed; bottom: 112px; left: 50%; transform: translateX(-50%);
+        pointer-events: none;
         background: #1C1917; color: white;
         padding: 8px 16px; border-radius: 9999px;
         font-size: 13px; font-weight: 500;
@@ -353,6 +354,8 @@
               {# onFormSaved renders every failure inline, JSON or not, so the global toast would duplicate it. Element-scoped: nested controls (Clone, template picker) keep theirs. #}
               data-no-error-toast
               class="flex flex-col flex-1 min-h-0">
+            <input type="hidden" name="composer_sheet" value="{{ composer_sheet }}">
+            {% if inbox_page %}<input type="hidden" id="tt08-page" name="_tt08_page" value="{{ inbox_page }}">{% endif %}
             <input type="hidden" name="selected_accounts" :value="selectedAccounts.join(',')">
             <template x-for="accId in selectedAccounts.filter(id => charLimits[id]?.platform === 'facebook')" :key="'fb-type-' + accId">
                 <span>
@@ -440,6 +443,9 @@
                     </span>
                     {% endif %}
                     {% if social_accounts and not post_is_readonly %}
+                    <div data-telegram-format x-cloak class="sel-row" x-show="selectedAccounts.some(id => charLimits[id]?.platform === 'telegram')">
+                        <span class="sel-hint">{% if ui_is_zh %}Telegram：文字和链接最多 4096 字，或一张 JPEG / PNG 图片（10 MB）或一个 MP4 视频（50 MB），配文含链接最多 1024 字。{% else %}Telegram: up to 4,096 characters including links, or one JPEG / PNG (10 MB) or MP4 (50 MB) with up to 1,024 characters including links.{% endif %}</span>
+                    </div>
                     <div data-fb-publish-row class="sel-row" x-show="selectedAccounts.some(id => charLimits[id]?.platform === 'facebook')">
                         <span class="sel-label">{% trans "Facebook pages publish as" %}</span>
                         <span role="group" aria-label="{% trans 'Facebook pages publish as' %}" class="sel-seg">
@@ -650,6 +656,15 @@
                             </div>
                         </div>
 
+                        {% if missing_draft_media %}
+                        <div id="missing-media-notice" class="px-4 py-2 text-sm" role="alert" style="color: var(--text-primary); background: var(--surface-alt);">
+                            <p>{% if ui_is_zh %}部分附件已从素材库移除，草稿未提交。请确认后从素材库重新选图，其他附件会保留。{% else %}Some attachments were removed from the library. This draft was not submitted. Confirm below and pick a replacement from the library. Other attachments will stay.{% endif %}</p>
+                            <label class="flex items-center gap-2 mt-2">
+                                <input id="replace-missing-media" type="checkbox" autocomplete="off">
+                                {% if ui_is_zh %}用下次选择的素材替换缺失附件{% else %}Use my next library selection to replace missing attachments{% endif %}
+                            </label>
+                        </div>
+                        {% endif %}
                         <!-- Bottom bar: media library + char counter -->
                         <div class="flex items-center justify-between px-4 py-2 border-t border-stone-100">
                             <button type="button" @click="showMediaPicker = true"
@@ -664,6 +679,8 @@
                         </div>
                     </div>
                 </div>
+
+                {% if tiktok_inboxes %}{% include "tiktok_inbox/actions.html" %}{% endif %}
 
                 <!-- Facebook video destination (regular Page video by default) -->
                 <template x-for="accId in selectedAccounts" :key="'facebook-video-settings-' + accId">
@@ -725,6 +742,7 @@
                             <label class="block text-[11px] font-semibold text-stone-400 uppercase tracking-wider mb-1">
                                 {% trans "Select Board" %} <span class="text-red-400">*</span>
                             </label>
+                            <input type="hidden" :name="'pin_panel_' + accId" value="1">
                             <select :name="'pin_board_id_' + accId"
                                     class="w-full text-sm px-3 py-2 rounded-lg border border-stone-200 bg-white outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-100 transition-all"
                                     :required="charLimits[accId]?.platform === 'pinterest' && selectedAccounts.includes(accId)">
@@ -804,7 +822,10 @@
                                               x-init="$el.value = platformExtras[accId]?.alt_text || ''"></textarea>
                                 </div>
                                 <!-- Video Cover Image (only when video media is attached) -->
-                                <template x-if="mediaItems && mediaItems.some(m => m.is_video)">
+                                <template x-if="charLimits[accId]?.platform === 'pinterest' && !hasPrimaryVideo && platformExtras[accId]?.cover_image_asset_id">
+                                    <input type="hidden" :name="'pin_cover_image_asset_id_' + accId" value="">
+                                </template>
+                                <template x-if="charLimits[accId]?.platform === 'pinterest' && hasPrimaryVideo">
                                     <div>
                                         <label class="block text-[11px] font-semibold text-stone-400 uppercase tracking-wider mb-1">{% trans "Video Cover Image" %}</label>
                                         <input type="hidden"
@@ -818,13 +839,13 @@
                                             <button type="button"
                                                     @click="openThumbnailPicker(accId)"
                                                     class="text-xs font-medium px-3 py-1.5 rounded-lg border border-stone-200 text-stone-700 hover:border-orange-400 hover:text-orange-600 transition-all cursor-pointer">
-                                                <span x-text="platformExtras[accId]?.cover_image_asset_id ? gettext('Change') : gettext('Pick from Library')"></span>
+                                                <span x-text="platformExtras[accId]?.cover_image_asset_id ? {% if ui_is_zh %}'更换'{% else %}gettext('Change'){% endif %} : {% if ui_is_zh %}'从素材库选择'{% else %}gettext('Pick from Library'){% endif %}"></span>
                                             </button>
                                             <button type="button"
                                                     @click="triggerThumbnailUpload(accId)"
                                                     :disabled="thumbnailUploading[accId]"
                                                     class="text-xs font-medium px-3 py-1.5 rounded-lg border border-stone-200 text-stone-700 hover:border-orange-400 hover:text-orange-600 transition-all disabled:opacity-50 cursor-pointer">
-                                                <span x-text="thumbnailUploading[accId] ? gettext('Uploading…') : gettext('Upload')"></span>
+                                                <span x-text="thumbnailUploading[accId] ? {% if ui_is_zh %}'上传中…'{% else %}gettext('Uploading…'){% endif %} : {% if ui_is_zh %}'上传'{% else %}gettext('Upload'){% endif %}"></span>
                                             </button>
                                             <input type="file"
                                                    :data-thumb-upload-for="accId"
@@ -900,6 +921,7 @@
                         <!-- Visibility -->
                         <div>
                             <label class="block text-[11px] font-semibold text-stone-400 uppercase tracking-wider mb-1">{% trans "Visibility" %}</label>
+                            <input type="hidden" :name="'yt_panel_' + accId" value="1">
                             <select :name="'yt_privacy_status_' + accId"
                                     class="bb-select w-full text-sm px-3 py-2 rounded-lg border border-stone-200 bg-white outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-100 transition-all">
                                 <option value="public" :selected="(platformExtras[accId]?.privacy_status || 'public') === 'public'">{% trans "Public" %}</option>
@@ -1265,7 +1287,7 @@
                         <button type="button"
                                 class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-full border transition-all duration-150 cursor-pointer"
                                 :class="overrides[accId] ? 'border-orange-200 bg-orange-50 text-orange-700' : 'border-stone-200 bg-white text-stone-400 hover:text-stone-600 hover:border-stone-300'"
-                                @click="overrides[accId] = !overrides[accId]"
+                                @click="overrides[accId] = !overrides[accId]; $nextTick(() => triggerPreviewUpdate())"
                                 x-show="!overrides[accId]">
                             <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
                             <span x-text="interpolate(gettext('Customize %(platform)s'), {platform: charLimits[accId]?.platform === 'youtube' ? gettext('YouTube') : (charLimits[accId]?.name || charLimits[accId]?.platform || '')}, true)"></span>
@@ -1282,7 +1304,7 @@
                                   :class="'pi-' + (charLimits[accId]?.platform || '')"
                                   x-html="platformIconSvg(charLimits[accId]?.platform || '')"></span>
                             <span class="text-xs font-semibold text-stone-600" x-text="charLimits[accId]?.name + ' - Custom Override'"></span>
-                            <button type="button" class="ml-auto text-xs text-red-400 hover:text-red-500 cursor-pointer" @click="overrides[accId] = false">{% trans "Remove override" %}</button>
+                            <button type="button" class="ml-auto text-xs text-red-400 hover:text-red-500 cursor-pointer" @click="overrides[accId] = false; delete channelCaptions[accId]; delete channelTitles[accId]; $nextTick(() => triggerPreviewUpdate());">{% trans "Remove override" %}</button>
                         </div>
                         <!-- Title override (only for platforms that need it) -->
                         <template x-if="charLimits[accId]?.needs_title">
@@ -1290,15 +1312,25 @@
                                 <label class="block text-[11px] font-semibold text-stone-400 uppercase tracking-wider mb-1"
                                        x-text="interpolate(gettext('%(label)s override'), {label: (charLimits[accId]?.title_label || gettext('Title'))})"></label>
                                 <input type="text" :name="'override_title_' + accId"
+                                       :value="channelTitles[accId] ?? ''"
+                                       @input="channelTitles[accId] = $event.target.value; $nextTick(() => triggerPreviewUpdate())"
                                        class="w-full text-sm px-3 py-2 rounded-lg border border-stone-200 bg-white outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-100 transition-all"
                                        :placeholder="interpolate(gettext('Custom %(label)s…'), {label: (charLimits[accId]?.title_label || gettext('title'))})"
                                        :maxlength="charLimits[accId]?.title_max_length || 255">
                             </div>
                         </template>
+                        <input type="hidden" :name="'caption_mode_' + accId" :value="overrides[accId] && (charLimits[accId]?.platform === 'telegram' || Object.prototype.hasOwnProperty.call(channelCaptions, accId)) ? 'custom' : 'inherit'">
+                        <template x-if="charLimits[accId]?.platform === 'telegram'">
+                            <div>
+                                <p class="text-xs text-stone-500">{% if ui_is_zh %}留空将只发送图片或视频。移除自定义配文可恢复共享正文。{% else %}Leave blank to send media without a caption. Remove the override to use the shared text.{% endif %}</p>
+                            </div>
+                        </template>
                         <textarea :name="'override_caption_' + accId"
+                                  :value="channelCaptions[accId] || ''"
+                                  @input="channelCaptions[accId] = $event.target.value; $nextTick(() => triggerPreviewUpdate())"
                                   class="w-full text-sm px-3 py-2 rounded-lg border border-stone-200 bg-white outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-100 transition-all resize-none"
                                   style="font-family: system-ui, -apple-system, sans-serif;"
-                                  :placeholder="interpolate(gettext('Custom %(label)s for this platform…'), {label: (charLimits[accId]?.caption_label || gettext('caption'))})"
+                                  :placeholder="interpolate(gettext('Custom %(label)s for this platform…'), {label: (charLimits[accId]?.caption_label || gettext('caption'))}, true)"
                                   rows="3"></textarea>
 
                     </div>
@@ -1502,6 +1534,17 @@
             </div>
 
             <!-- ── Action Bar ─────────────────────────────────────── -->
+            <div role="status" x-show="coverBusy" x-cloak class="px-4 py-2 text-sm font-medium flex-shrink-0">
+                {% if ui_is_zh %}封面正在处理，请完成后再提交。{% else %}Wait for the cover to finish uploading before submitting.{% endif %}
+            </div>
+            <div role="alert" x-show="coverFailed && !coverBusy" x-cloak class="px-4 py-2 text-sm flex-shrink-0">
+                {% if ui_is_zh %}封面上传失败。请重新上传有效图片，或保留原选择。{% else %}Cover upload failed. Retry with a valid image or keep the previous selection.{% endif %}
+                <button type="button" class="underline" @click="keepPreviousCovers()">{% if ui_is_zh %}保留原选择{% else %}Keep previous selection{% endif %}</button>
+            </div>
+            <div role="alert" x-show="formError" x-cloak class="px-4 py-2 text-sm font-medium flex-shrink-0"
+                 style="color:var(--text-primary);background:var(--surface-raised);border-top:2px solid var(--error-500)" >
+                <span x-text="formError"></span>
+            </div>
             <div class="action-bar">
                 {% if is_edit %}
                 <!-- Delete Post -->
@@ -1515,13 +1558,13 @@
                 <!-- Autosave indicator -->
                 <div id="autosave-status" class="text-xs text-stone-400 mr-auto hidden sm:flex items-center gap-1.5">
                     <span class="w-1.5 h-1.5 rounded-full bg-stone-300" :class="{ 'bg-emerald-400': lastSaved }"></span>
-                    <span x-text="lastSaved ? interpolate(gettext('Saved %(time)s'), {time: lastSaved}) : gettext('Not saved yet')"></span>
+                    <span x-text="lastSaved ? interpolate({% if ui_is_zh %}'已保存 %(time)s'{% else %}gettext('Saved %(time)s'){% endif %}, {time: lastSaved}, true) : {% if ui_is_zh %}'尚未保存'{% else %}gettext('Not saved yet'){% endif %}"></span>
                 </div>
                 <div class="mr-auto sm:hidden"></div>
 
                 {% if not post_is_readonly %}
                 <!-- Save Draft -->
-                <button type="submit" name="action" value="save_draft"
+                <button type="submit" name="action" value="save_draft" :disabled="coverBusy || coverFailed"
                         class="inline-flex items-center gap-1.5 px-2 sm:px-4 py-2 text-sm font-semibold text-stone-600 hover:text-stone-800 rounded-lg hover:bg-stone-100 transition-all duration-150 cursor-pointer flex-shrink-0">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
                     <span class="hidden sm:inline">{% trans "Save Draft" %}</span>
@@ -1530,7 +1573,7 @@
 
                 {% if show_submit_button %}
                 <button type="submit" name="action" value="submit_for_approval"
-                        :disabled="selectedAccounts.length === 0"
+                        :disabled="selectedAccounts.length === 0 || coverBusy || coverFailed"
                         :class="selectedAccounts.length === 0 && 'opacity-50 cursor-not-allowed'"
                         class="inline-flex items-center gap-1.5 px-2 sm:px-4 py-2 text-sm font-semibold text-orange-600 hover:text-orange-700 rounded-lg hover:bg-orange-50 transition-all duration-150 cursor-pointer flex-shrink-0">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
@@ -1541,7 +1584,7 @@
 
                 {% if show_resubmit_button %}
                 <button type="submit" name="action" value="resubmit_for_approval"
-                        :disabled="selectedAccounts.length === 0"
+                        :disabled="selectedAccounts.length === 0 || coverBusy || coverFailed"
                         :class="selectedAccounts.length === 0 && 'opacity-50 cursor-not-allowed'"
                         class="inline-flex items-center gap-1.5 px-2 sm:px-4 py-2 text-sm font-semibold text-orange-600 hover:text-orange-700 rounded-lg hover:bg-orange-50 transition-all duration-150 cursor-pointer flex-shrink-0">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182"/></svg>
@@ -1554,7 +1597,7 @@
                 <div class="relative inline-flex flex-shrink-0" id="publish-anchor">
                     <!-- Mode selector (left) -->
                     <button type="button" id="publish-mode-btn"
-                            :disabled="selectedAccounts.length === 0"
+                            :disabled="selectedAccounts.length === 0 || coverBusy || coverFailed"
                             :class="selectedAccounts.length === 0 && 'opacity-50 cursor-not-allowed'"
                             class="inline-flex items-center gap-1.5 pl-2 sm:pl-3 pr-1.5 sm:pr-2 py-2 text-sm font-semibold text-orange-700 bg-orange-100 rounded-l-lg hover:bg-orange-200 border border-orange-200 border-r-0 transition-all duration-150 cursor-pointer">
                         <svg id="publish-mode-icon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
@@ -1563,7 +1606,7 @@
                     </button>
                     <!-- Action button (right) -->
                     <button type="submit" id="publish-action-btn" name="action" value="add_to_queue"
-                            :disabled="selectedAccounts.length === 0"
+                            :disabled="selectedAccounts.length === 0 || coverBusy || coverFailed"
                             :class="selectedAccounts.length === 0 && 'opacity-50 cursor-not-allowed'"
                             class="inline-flex items-center gap-1.5 pl-3 sm:pl-4 pr-3 sm:pr-5 py-2 text-sm font-semibold text-white bg-orange-500 rounded-r-lg hover:bg-orange-600 border border-orange-500 hover:border-orange-600 shadow-sm transition-all duration-150 cursor-pointer">
                         <span id="publish-action-label">{% trans "Add to Queue" %}</span>
@@ -1673,6 +1716,9 @@
             </div>
         </form>
 
+        {% if post and can_approve and channel_review_required %}
+        <a class="s-btn-primary" href="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=list&amp;tab=approvals">{% if ui_is_zh %}按账号核对并审批{% else %}Review by account{% endif %}</a>
+        {% endif %}
         {% if post and approval_history %}
         <!-- Approval History & Comments -->
         <div class="mt-4 border-t border-stone-200 pt-4">
@@ -1724,21 +1770,7 @@
             </div>
             {% endif %}
 
-            <!-- Inline approval actions for reviewers -->
-            {% if can_approve and post.status == 'pending_review' or can_approve and post.status == 'pending_client' %}
-            <div class="flex gap-2 mb-3 relative" x-data="{ showReviewComment: false, reviewComment: '' }">
-                <button hx-post="{% url 'approvals:approve' workspace_id=workspace.id post_id=post.id %}" hx-swap="none"
-                        class="px-3 py-1.5 text-xs font-semibold rounded-full bg-emerald-500 hover:bg-emerald-600 text-white transition-colors">{% trans "Approve" %}</button>
-                <button @click="showReviewComment = !showReviewComment" class="px-3 py-1.5 text-xs font-semibold rounded-full border border-stone-200 text-stone-600 hover:bg-stone-50 transition-colors">{% trans "Request Changes" %}</button>
-                <div x-show="showReviewComment" x-cloak class="absolute mt-9 z-10 bg-white rounded-lg shadow-lg border border-stone-200 p-3 w-80">
-                    <textarea id="composer-review-comment" name="comment" rows="2" x-model="reviewComment" class="w-full px-2 py-1.5 text-sm border border-stone-200 rounded-lg resize-none" placeholder="{% trans 'What needs to change?' %}"></textarea>
-                    <button hx-post="{% url 'approvals:request_changes' workspace_id=workspace.id post_id=post.id %}"
-                            hx-include="#composer-review-comment" hx-swap="none"
-                            :disabled="!reviewComment.trim()" :class="!reviewComment.trim() && 'opacity-50 cursor-not-allowed'"
-                            class="mt-2 px-3 py-1 text-xs font-semibold rounded-full bg-amber-500 text-white">{% trans "Submit" %}</button>
-                </div>
-            </div>
-            {% endif %}
+
 
             <!-- Approval timeline -->
             <h4 class="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-2">{% trans "Approval History" %}</h4>
@@ -1773,9 +1805,11 @@
         <!-- Tracks autosaved post ID to prevent duplicate drafts -->
         <!-- A read-only post has nothing to save; the endpoint refuses it too. -->
         <input type="hidden" name="_autosave_post_id" :value="autosavedPostId" form="composer-form">
-        <div id="autosave-trigger"
+        <div id="autosave-trigger" data-no-error-toast
              hx-post="{% if post %}{% url 'composer:autosave_edit' workspace_id=workspace.id post_id=post.id %}{% else %}{% url 'composer:autosave' workspace_id=workspace.id %}{% endif %}"
+             @htmx:response-error="formError = ($event.detail.xhr.getResponseHeader('Content-Type')?.includes('application/json') ? JSON.parse($event.detail.xhr.responseText || '{}')?.errors?.telegram : '') || '{% if ui_is_zh %}未能自动保存，请检查草稿。{% else %}Autosave failed. Check this draft.{% endif %}'"
              hx-trigger="every 30s"
+             hx-sync="#composer-form:drop"
              hx-target="#autosave-status"
              hx-include="#composer-form"
              hx-swap="innerHTML"
@@ -1812,11 +1846,14 @@
             </div>
         </div>
 
+        {% if post and post_is_readonly %}
+        <input type="hidden" name="_preview_post_id" value="{{ post.id }}">
+        {% endif %}
         <div id="preview-panel" class="flex-1 overflow-y-auto p-4 space-y-4 panel-scroll"
              hx-post="{% url 'composer:preview' workspace_id=workspace.id %}"
              hx-trigger="previewUpdate from:body"
              hx-include="#composer-form"
-             hx-vals='js:{"title": document.querySelector("input[name=title]")?.value || "", "caption": document.querySelector("[name=caption]")?.value || "", "selected_accounts": document.querySelector("[name=selected_accounts]")?.value || "", "_autosave_post_id": document.querySelector("[name=_autosave_post_id]")?.value || ""}'>
+             hx-vals='js:{"title": document.querySelector("input[name=title]")?.value || "", "caption": document.querySelector("[name=caption]")?.value || "", "selected_accounts": document.querySelector("[name=selected_accounts]")?.value || "", "_autosave_post_id": document.querySelector("[name=_autosave_post_id]")?.value || "", "_preview_post_id": document.querySelector("[name=_preview_post_id]")?.value || ""}'>
             {% include "composer/partials/preview_panel.html" %}
         </div>
     </div>
@@ -2061,7 +2098,7 @@
     </div>
 
     <!-- Save toast -->
-    <div class="toast-saved" x-show="showSaveToast" x-cloak
+    <div class="toast-saved" role="status" x-show="showSaveToast" x-cloak
          x-transition:enter="transition ease-out duration-300"
          x-transition:enter-start="opacity-0 translate-y-4"
          x-transition:enter-end="opacity-100 translate-y-0"
@@ -2074,21 +2111,7 @@
         </span>
     </div>
 
-    <!-- Error toast -->
-    <div x-show="formError" x-cloak
-         class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl text-sm font-medium shadow-lg"
-         style="background: var(--error-500, #EF4444); color: white;"
-         x-transition:enter="transition ease-out duration-300"
-         x-transition:enter-start="opacity-0 translate-y-4"
-         x-transition:enter-end="opacity-100 translate-y-0"
-         x-transition:leave="transition ease-in duration-200"
-         x-transition:leave-start="opacity-100 translate-y-0"
-         x-transition:leave-end="opacity-0 translate-y-4">
-        <span class="flex items-center gap-1.5">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-            <span x-text="formError"></span>
-        </span>
-    </div>
+
 
     {% if is_edit %}
     <!-- Delete Confirmation Modal -->
@@ -2161,10 +2184,13 @@
     setTimeout(function () { window.location.reload(); }, 1100);
   });
 </script>
+{% if tiktok_inbox_sendable %}{% include "tiktok_inbox/controls.html" %}{% endif %}
 {{ selected_account_ids|json_script:"composer-selected-accounts" }}
 {{ account_groups|json_script:"composer-account-groups" }}
 {{ char_limits|json_script:"composer-char-limits" }}
 {{ platform_extras|json_script:"composer-platform-extras" }}
+{{ channel_captions|json_script:"composer-channel-captions" }}
+{{ channel_titles|json_script:"composer-channel-titles" }}
 {{ media_items|json_script:"composer-media-items" }}
 <script nonce="{{ request.csp_nonce }}">
 function composerApp() {
@@ -2189,6 +2215,8 @@ function composerApp() {
 
         charLimits: JSON.parse(document.getElementById('composer-char-limits').textContent),
         overrides: {},
+        channelCaptions: JSON.parse(document.getElementById('composer-channel-captions').textContent) || {},
+        channelTitles: JSON.parse(document.getElementById('composer-channel-titles').textContent) || {},
         advancedOpen: {},
         platformExtras: JSON.parse(document.getElementById('composer-platform-extras').textContent) || {},
         fbPostTypes: {},
@@ -2196,13 +2224,26 @@ function composerApp() {
         showThumbnailPicker: false,
         thumbnailPickerAccId: null,
         thumbnailUploading: {},
+        thumbnailFailed: {},
+        get coverBusy() {
+            return this.frameCapturing || this.selectedAccounts.some(id => this.thumbnailUploading[id]);
+        },
+        get coverFailed() {
+            return this.selectedAccounts.some(id => this.thumbnailFailed[id]);
+        },
+        keepPreviousCovers() {
+            this.selectedAccounts.forEach(id => { delete this.thumbnailFailed[id]; });
+            this.formError = '';
+        },
         showPreviewPanel: false,
         showSaveToast: false,
         formError: '',
         lastSaved: null,
         previewTimer: null,
         autosavedPostId: '{{ post.id|default:"" }}',
-        mediaItems: JSON.parse(document.getElementById('composer-media-items').textContent),
+        // Seed the cover control from the saved first attachment. After mount,
+        // the live media list tracks replacements and removals in this tab.
+        hasPrimaryVideo: Boolean(JSON.parse(document.getElementById('composer-media-items').textContent)?.[0]?.is_video),
 
         // Unsplash search modal
         showUnsplashModal: false,
@@ -2262,9 +2303,10 @@ function composerApp() {
         captionBinding() {
             let binding = null;
             for (const id of this.selectedAccounts) {
-                const limit = this.charLimits[id]?.limit;
+                const channel = this.charLimits[id]?.platform === 'telegram';
+                const limit = channel && this.hasMediaAttached ? 1024 : this.charLimits[id]?.limit;
                 if (!limit) continue;
-                const count = this.wireLength(this.caption, id);
+                const count = channel ? Array.from(this.overrides[id] ? (this.channelCaptions[id] ?? '').trim() : (this.caption || '')).length : this.wireLength(this.caption, id);
                 if (binding === null || limit - count < binding.limit - binding.count) {
                     binding = { count, limit };
                 }
@@ -2337,9 +2379,50 @@ function composerApp() {
         },
 
         init() {
+            const composer = document.getElementById('composer-form');
+            const sheet = composer?.elements.namedItem('composer_sheet')?.value;
+            // A protected media action already rendered its local recovery notice.
+            // Leave ordinary HTTP errors to the app shell, including failures of unrelated controls.
+            document.body.addEventListener('htmx:responseError', event => {
+                const xhr = event.detail?.xhr;
+                if (xhr?.status === 403 && xhr.getResponseHeader('X-Composer-Notice') === 'protected-media'
+                    && document.querySelector('#bb-toast-host .bb-toast')) {
+                    event.stopPropagation();
+                }
+            }, true);
+            // Keep pre-save picker requests out of workspace-wide session staging.
+            document.body.addEventListener('htmx:configRequest', e => {
+                if (sheet && e.detail.path?.startsWith('{% url "composer:compose" workspace_id=workspace.id %}')) {
+                    e.detail.headers['X-Composer-Sheet'] = sheet;
+                    e.detail.headers['X-Composer-Targets'] = this.selectedAccounts.join(',');
+                    // The picker can outlive a swap. Read only this document's
+                    // current pending thumbnails, never the workspace session.
+                    if (e.detail.path.endsWith('/attach-pending-media/')) {
+                        const ids = document.querySelectorAll('#media-list input[name=pending_media_ids]');
+                        if (ids.length) e.detail.parameters.pending_media_ids = Array.from(ids, input => input.value);
+                    }
+                    if (e.detail.path.endsWith('/attach-media/') && document.getElementById('replace-missing-media')?.checked) {
+                        e.detail.parameters.replace_missing_media = '1';
+                    }
+                }
+            });
+            document.body.addEventListener('htmx:beforeRequest', e => {
+                const elem = e.detail.elt;
+                if (elem !== composer && elem.id !== 'autosave-trigger') return;
+                // Also guard keyboard submissions and the timer before Alpine updates the buttons.
+                if (this.coverBusy || this.coverFailed) {
+                    e.preventDefault();
+                    return;
+                }
+                if (document.querySelector('#media-list [id^="upload-"], .htmx-request[hx-target="#media-list"]') || this.unsplashImporting) {
+                    e.preventDefault();
+                    if (elem === composer) this.formError = '{% if ui_is_zh %}请等待附件处理完成，再提交。{% else %}Wait for attachments to finish before submitting.{% endif %}';
+                }
+            });
             // Initialize overrides map
             this.selectedAccounts.forEach(id => {
-                this.overrides[id] = false;
+                this.overrides[id] = Object.prototype.hasOwnProperty.call(this.channelCaptions, id)
+                    || Object.prototype.hasOwnProperty.call(this.channelTitles, id);
                 this.advancedOpen[id] = false;
                 if (!this.platformExtras[id]) this.platformExtras[id] = {};
             });
@@ -2347,12 +2430,14 @@ function composerApp() {
             // Listen for thumbnail selection events dispatched from the picker
             this.$root.addEventListener('thumbnail-selected', (e) => {
                 const accId = this.thumbnailPickerAccId;
-                if (!accId) return;
-                if (!this.platformExtras[accId]) this.platformExtras[accId] = {};
-                this.platformExtras[accId].thumbnail_asset_id = e.detail.assetId;
-                this.platformExtras[accId].thumbnail_url = e.detail.url;
+                if (!accId || this.thumbnailUploading[accId]) return;
                 this.showThumbnailPicker = false;
                 this.thumbnailPickerAccId = null;
+                // A cover is not a post attachment. Wait for the server to
+                // retain the selected original before changing the form.
+                const fd = new FormData();
+                fd.append('pick_image_id', e.detail.assetId);
+                this._requestThumbnail(accId, fd, e.detail.assetId).catch(() => {});
             });
 
             // Trigger preview on page load for existing posts
@@ -2365,7 +2450,16 @@ function composerApp() {
             document.body.addEventListener('autosaved', (e) => {
                 const detail = e.detail || {};
                 if (detail.postId && detail.isNew) {
+                    const page = document.getElementById('tt08-page');
+                    if (page && detail.inboxPage) {
+                        page.value = detail.inboxPage;
+                        page.dataset.bound = detail.postId;
+                    }
                     this.autosavedPostId = detail.postId;
+                    if (detail.reopen) window.history.replaceState(window.history.state, '', detail.reopen);
+                    // The picker may already be in the DOM. Its hx-include reads this field at click time.
+                    const savedTarget = document.querySelector('[name=_autosave_post_id]');
+                    if (savedTarget) savedTarget.value = detail.postId;
                     // Update the autosave trigger URL to use the edit endpoint
                     const trigger = document.getElementById('autosave-trigger');
                     if (trigger) {
@@ -2394,10 +2488,14 @@ function composerApp() {
                 const videoCount = thumbs.filter(thumb => thumb.querySelector('video')).length;
                 this.hasMediaAttached = thumbs.length > 0;
                 this.hasVideoAttached = videoCount > 0;
+                this.hasPrimaryVideo = Boolean(thumbs[0]?.querySelector('video'));
                 this.hasSingleVideoAttached = thumbs.length === 1 && videoCount === 1;
             };
             this.$nextTick(syncVideoAttached);
             document.body.addEventListener('previewUpdate', syncVideoAttached);
+            document.body.addEventListener('mediaReplaced', () => {
+                document.getElementById('missing-media-notice')?.remove();
+            });
             document.body.addEventListener('htmx:afterSwap', (e) => {
                 if (e.target && e.target.id === 'media-list') syncVideoAttached();
             });
@@ -2485,7 +2583,8 @@ function composerApp() {
             }
             for (const id of after) {
                 if (before.has(id)) continue;
-                this.overrides[id] = false;
+                this.overrides[id] = Object.prototype.hasOwnProperty.call(this.channelCaptions, id)
+                    || Object.prototype.hasOwnProperty.call(this.channelTitles, id);
                 this.advancedOpen[id] = false;
                 if (!this.platformExtras[id]) this.platformExtras[id] = {};
             }
@@ -2508,17 +2607,32 @@ function composerApp() {
         },
 
         openThumbnailPicker(accId) {
+            if (this.thumbnailUploading[accId]) return;
             this.thumbnailPickerAccId = accId;
             this.showThumbnailPicker = true;
         },
 
+        setAccountCover(accId, assetId, url) {
+            delete this.thumbnailFailed[accId];
+            const prefix = this.charLimits[accId]?.platform === 'pinterest' ? 'cover_image' : 'thumbnail';
+            if (!this.platformExtras[accId]) this.platformExtras[accId] = {};
+            const extra = this.platformExtras[accId];
+            if (assetId) {
+                extra[prefix + '_asset_id'] = assetId;
+                extra[prefix + '_url'] = url;
+            } else {
+                delete extra[prefix + '_asset_id'];
+                delete extra[prefix + '_url'];
+            }
+        },
+
         clearThumbnail(accId) {
-            if (!this.platformExtras[accId]) return;
-            delete this.platformExtras[accId].thumbnail_asset_id;
-            delete this.platformExtras[accId].thumbnail_url;
+            if (this.thumbnailUploading[accId]) return;
+            this.setAccountCover(accId, null, null);
         },
 
         triggerThumbnailUpload(accId) {
+            if (this.thumbnailUploading[accId]) return;
             const input = this.$root.querySelector(
                 `input.thumb-upload-input[data-thumb-upload-for="${accId}"]`
             );
@@ -2530,28 +2644,33 @@ function composerApp() {
             event.target.value = '';
             if (!file) return;
             if (!file.type.startsWith('image/')) {
-                this.formError = gettext('Thumbnail must be an image (JPG or PNG).');
-                setTimeout(() => { this.formError = ''; }, 4000);
+                this.thumbnailFailed[accId] = true;
                 return;
             }
-            this._uploadThumbnailBlob(accId, file);
+            this._uploadThumbnailBlob(accId, file).catch(() => {});
         },
 
         handleThumbnailDrop(accId, event) {
             const file = event.dataTransfer.files && event.dataTransfer.files[0];
             if (!file) return;
             if (!file.type.startsWith('image/')) {
-                this.formError = gettext('Thumbnail must be an image (JPG or PNG).');
-                setTimeout(() => { this.formError = ''; }, 4000);
+                this.thumbnailFailed[accId] = true;
                 return;
             }
-            this._uploadThumbnailBlob(accId, file);
+            this._uploadThumbnailBlob(accId, file).catch(() => {});
         },
 
         _uploadThumbnailBlob(accId, fileOrBlob, filename) {
-            this.thumbnailUploading[accId] = true;
             const fd = new FormData();
             fd.append('file', fileOrBlob, filename || fileOrBlob.name);
+            return this._requestThumbnail(accId, fd);
+        },
+
+        _requestThumbnail(accId, fd, expectedId = null) {
+            if (this.thumbnailUploading[accId]) return Promise.reject(new Error('Upload pending'));
+            this.thumbnailUploading[accId] = true;
+            delete this.thumbnailFailed[accId];
+            this.formError = '';
             const csrf = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
             return fetch('{% url "composer:thumbnail_upload" workspace_id=workspace.id %}', {
                 method: 'POST',
@@ -2560,14 +2679,15 @@ function composerApp() {
             })
                 .then(r => r.ok ? r.json() : r.json().then(e => Promise.reject(e)))
                 .then(data => {
-                    if (!this.platformExtras[accId]) this.platformExtras[accId] = {};
-                    this.platformExtras[accId].thumbnail_asset_id = data.asset_id;
-                    this.platformExtras[accId].thumbnail_url = data.url;
+                    if (!data.asset_id || !data.url || (expectedId && data.asset_id !== expectedId)) {
+                        throw new Error('Invalid cover response');
+                    }
+                    this.setAccountCover(accId, data.asset_id, data.url);
                     return data;
                 })
                 .catch(err => {
-                    this.formError = (err && err.error) || gettext('Thumbnail upload failed.');
-                    setTimeout(() => { this.formError = ''; }, 4000);
+                    // A single persistent localized notice includes retry and recovery.
+                    this.thumbnailFailed[accId] = true;
                     return Promise.reject(err);
                 })
                 .finally(() => {
@@ -2658,7 +2778,13 @@ function composerApp() {
             const csrf = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
             fetch(url, {
                 method: 'POST',
-                headers: { 'X-CSRFToken': csrf, 'Content-Type': 'application/json' },
+                headers: {
+                    'X-CSRFToken': csrf,
+                    'Content-Type': 'application/json',
+                    'X-Composer-Targets': this.selectedAccounts.join(','),
+                    'X-Composer-Sheet': document.querySelector('[name=composer_sheet]')?.value || '',
+                    {% if inbox_page %}'X-Studio-Page': document.getElementById('tt08-page').value,{% endif %}
+                },
                 body: JSON.stringify({ photos: this.unsplashPicks }),
             })
                 .then(r => r.json().then(data => ({ ok: r.ok, data })))
@@ -2936,11 +3062,19 @@ function composerApp() {
             if (event.detail.elt !== event.currentTarget) return;
             const xhr = event.detail.xhr;
             if (event.detail.successful) {
-                const action = document.getElementById('publish-action-btn')?.value;
+                const action = event.detail.requestConfig?.parameters?.action;
                 if (action === 'schedule' || action === 'publish_now' || action === 'add_to_queue' || action === 'add_to_queue_priority') {
                     // Redirect to calendar after scheduling/publishing/queuing
                     window.location.href = '{% url "calendar:calendar" workspace_id=workspace.id %}';
                     return;
+                }
+                this.formError = '';
+                if (!this.autosavedPostId) {
+                    const saved = JSON.parse(xhr.getResponseHeader('HX-Trigger') || '{}')?.postSaved;
+                    if (saved?.postId) {
+                        window.location.href = `{% url 'composer:compose' workspace_id=workspace.id %}${saved.postId}/`;
+                        return;
+                    }
                 }
                 this.showSaveToast = true;
                 const now = new Date();
@@ -2952,7 +3086,6 @@ function composerApp() {
                     if (data.errors) {
                         const msgs = Object.values(data.errors).flat().join('\n');
                         this.formError = msgs;
-                        setTimeout(() => { this.formError = ''; }, 5000);
                     }
                 } catch (e) {
                     this.formError = gettext('Something went wrong. Please try again.');
@@ -3053,6 +3186,10 @@ function composerApp() {
             const self = this;
             const formData = new FormData();
             formData.append('file', file);
+            const inboxPage = document.getElementById('tt08-page');
+            if (inboxPage) formData.append(inboxPage.name, inboxPage.value);
+            const pendingPicks = Array.from(document.querySelectorAll('#media-list input[name=pending_media_ids]'));
+            pendingPicks.forEach(input => formData.append('pending_media_ids', input.value));
             const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value
                 || document.cookie.match(/csrftoken=([^;]+)/)?.[1] || '';
 
@@ -3070,6 +3207,10 @@ function composerApp() {
             xhr.addEventListener('load', function() {
                 self.isUploading = false;
                 if (xhr.status >= 200 && xhr.status < 300) {
+                    // The returned saved thumbnails replace only this upload's picks.
+                    if (xhr.getResponseHeader('X-Promoted-Picks') === '1') {
+                        pendingPicks.forEach(input => input.closest('.media-thumb')?.remove());
+                    }
                     // Replace the upload placeholder with the server-rendered thumb
                     thumb.insertAdjacentHTML('afterend', xhr.responseText);
                     const inserted = thumb.nextElementSibling;
@@ -3089,7 +3230,18 @@ function composerApp() {
                     }
                     document.body.dispatchEvent(new CustomEvent('previewUpdate'));
                 } else {
-                    self._showUploadError(thumb, file);
+                    if (xhr.status === 403) {
+                        try { self.formError = JSON.parse(xhr.responseText).error || ''; } catch { /* HTML denial */ }
+                    }
+                    if (xhr.status === 403 && xhr.getResponseHeader('X-Composer-Notice') === 'protected-media') {
+                        // A policy refusal isn't a failed transfer. Keep the real
+                        // attachments visible and don't offer a retry on this post.
+                        const video = thumb.querySelector('video');
+                        if (video?.src?.startsWith('blob:')) URL.revokeObjectURL(video.src);
+                        thumb.remove();
+                    } else {
+                        self._showUploadError(thumb, file);
+                    }
                 }
                 self._processQueue();
             });
@@ -3101,6 +3253,8 @@ function composerApp() {
             });
 
             xhr.open('POST', this.uploadUrl);
+            xhr.setRequestHeader('X-Composer-Sheet', document.querySelector('[name=composer_sheet]')?.value || '');
+            xhr.setRequestHeader('X-Composer-Targets', this.selectedAccounts.join(','));
             xhr.setRequestHeader('X-CSRFToken', csrfToken);
             xhr.send(formData);
         },

@@ -1,0 +1,32 @@
+{% load i18n %}<!doctype html>
+<html lang="{% if zh %}zh-Hans{% else %}en{% endif %}">
+<head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ brand_name }} · Telegram</title>
+<style>
+:root{color-scheme:light dark;--surface:#fff;--ink:#25211f;--muted:#655d59;--line:#e6e1dd;--page:#faf9f7;--action:#ae3e0a}
+@media(prefers-color-scheme:dark){:root{--surface:#211f1e;--ink:#f8f6f5;--muted:#cec6c1;--line:#413b38;--page:#181716;--action:#ae3e0a}}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.55 system-ui,sans-serif}main{max-width:30rem;margin:10vh auto;padding:2rem;background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow-wrap:anywhere}h1{font-size:1.35rem}p{color:var(--muted)}bdi{font-weight:600;color:var(--ink)}button{background:var(--action);color:white;font:inherit;padding:.7rem 1.4rem;border:0;border-radius:2rem;cursor:pointer}a{display:inline-block;color:var(--muted);margin-top:1rem}button:disabled{opacity:.5;cursor:not-allowed}
+</style></head>
+<body><main>
+<small>{{ brand_name }} / Telegram</small>
+<h1>{% if zh %}确认连接频道{% else %}Confirm channel connection{% endif %}</h1>
+{% if failed %}<p role="alert">{% if zh %}无法确认连接。请核对频道、账号名额和管理员权限，确保机器人只有发帖权，再重新开始。{% else %}Connection not confirmed. Check your channel, account limit and admin rights. Give the bot only Post Messages, then start again.{% endif %}</p>
+{% else %}
+<p>{% if zh %}频道{% else %}Channel{% endif %}<br><bdi><span translate="no">{{ pair.title }}</span></bdi> · {% if pair.handle %}@{{ pair.handle }}{% elif zh %}私密频道{% else %}Private channel{% endif %} · …{{ suffix }}</p>
+<p>{% if zh %}将允许以下工作区向该频道发布和定时发送内容：{% else %}Allow this workspace to publish and schedule posts to this channel:{% endif %}<br><bdi><span translate="no">{{ request.workspace.organization.name }}</span></bdi> / <bdi><span translate="no">{{ request.workspace.name }}</span></bdi></p>
+<p>{% if zh %}只确认你本人刚刚发起的连接。请勿转发此链接。{% else %}Confirm only if you started this connection. Do not forward this link.{% endif %}</p>
+<form method="post" autocomplete="off">{% csrf_token %}<input name="proof" type="hidden"><button type="submit" disabled>{% if zh %}确认绑定{% else %}Confirm connection{% endif %}</button></form>
+<p id="missing">{% if zh %}请从机器人私聊返回，并登录发起连接的原账号。{% else %}Return from the private bot reply and sign in with the account that started this request.{% endif %}</p>
+<script nonce="{{ request.csp_nonce }}">
+(() => {
+  const proof = location.hash.slice(1);
+  history.replaceState(null, '', location.pathname);
+  if (!/^[A-Za-z0-9_-]{43}$/.test(proof)) return;
+  document.querySelector('[name=proof]').value = proof;
+  document.querySelector('button').disabled = false;
+  document.querySelector('#missing').hidden = true;
+})();
+</script>
+{% endif %}
+<a href="{% url 'social_accounts:connect' workspace_id=workspace_id %}">{% if zh %}返回渠道{% else %}Back to channels{% endif %}</a>
+</main></body></html>

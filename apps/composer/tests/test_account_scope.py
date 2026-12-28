@@ -7,7 +7,9 @@ ones, cascading away their PublishLog history.
 """
 
 from datetime import timedelta
+from tempfile import TemporaryDirectory
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -83,11 +85,16 @@ class AccountScopeTestsBase(TestCase):
         )
 
     def _attach(self, media_type, filename, post=None):
+        # Successful submission now requires a stored object, not just a path.
+        if not hasattr(self, "_asset_root"):
+            self._asset_root = TemporaryDirectory()
+            self.addCleanup(self._asset_root.cleanup)
+            self.enterContext(self.settings(MEDIA_ROOT=self._asset_root.name))
         asset = MediaAsset.objects.create(
             organization=self.org,
             workspace=self.workspace,
             uploaded_by=self.user,
-            file=f"test/{filename}",
+            file=SimpleUploadedFile(filename, b"stored fixture"),
             filename=filename,
             media_type=media_type,
             mime_type="video/mp4" if media_type == MediaAsset.MediaType.VIDEO else "image/jpeg",
@@ -519,10 +526,12 @@ class VideoOnlyPlatformTests(AccountScopeTestsBase):
         session = self.client.session
         session[f"pending_media_{self.workspace.id}"] = [str(video.id)]
         session.save()
+        # The session alone cannot tell which tab picked the attachment.
         new_post_url = reverse("composer:save_post", kwargs={"workspace_id": self.workspace.id})
         payload = self._payload(action="publish_now")
         payload.pop("account_scope")
 
+        payload["pending_media_ids"] = str(video.pk)
         response = self.client.post(new_post_url, data=payload)
 
         self.assertIn(response.status_code, (200, 204, 302))

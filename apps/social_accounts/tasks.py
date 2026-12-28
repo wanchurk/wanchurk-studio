@@ -53,6 +53,11 @@ def _check_social_account_health(account_id: str):
         from .discord import health
 
         return health(account)
+    if account.platform == "telegram":
+        from .telegram import check_channel_health
+
+        check_channel_health(account)
+        return
 
     if account.platform == "youtube":
         from django.conf import settings

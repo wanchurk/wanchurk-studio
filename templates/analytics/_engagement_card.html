@@ -7,8 +7,8 @@
                 <span class="a-calc-tag">{% blocktrans with product=brand_name %}Calculated by {{ product }}{% endblocktrans %}</span>
             </div>
             <div style="display: flex; align-items: flex-end; gap: 12px;">
-                <span style="font-size: 2.5rem; font-weight: 700; letter-spacing: -0.02em; color: var(--text-primary); line-height: 0.95;">{{ engagement.rate.value|fmt_metric:"percent" }}</span>
-                {% include "analytics/_delta_chip.html" with delta=engagement.rate.delta large=True %}
+                <span style="font-size: 2.5rem; font-weight: 700; letter-spacing: -0.02em; color: var(--text-primary); line-height: 0.95;">{% if engagement.rate.available %}{{ engagement.rate.value|fmt_metric:"percent" }}{% else %}—{% endif %}</span>
+                {% if engagement.rate.comparison_available %}{% include "analytics/_delta_chip.html" with delta=engagement.rate.delta large=True %}{% endif %}
             </div>
         </div>
         <div>
@@ -24,8 +24,8 @@
         <div style="padding: 11px 13px; border-radius: var(--radius-lg); background: var(--surface-1); border: 1px solid var(--border);">
             <div style="font-size: 0.6875rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px;">{{ p.label }}</div>
             <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 6px;">
-                <span class="a-mono" style="font-size: 1.05rem; font-weight: 700; color: var(--text-primary);">{{ p.derived.value|fmt_metric:p.derived.kind }}</span>
-                {% include "analytics/_delta_chip.html" with delta=p.derived.delta %}
+                <span class="a-mono" style="font-size: 1.05rem; font-weight: 700; color: var(--text-primary);">{% if p.derived.available %}{{ p.derived.value|fmt_metric:p.derived.kind }}{% else %}—{% endif %}</span>
+                {% if p.derived.comparison_available %}{% include "analytics/_delta_chip.html" with delta=p.derived.delta %}{% endif %}
             </div>
             {% if p.derived.estimated %}<div class="a-calc-note" style="margin-top: 4px;">{% blocktrans with product=brand_name %}Estimated by {{ product }}{% endblocktrans %}</div>{% endif %}
         </div>

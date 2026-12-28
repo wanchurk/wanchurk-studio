@@ -13,6 +13,8 @@ from apps.composer.models import PlatformPost, Post
 from apps.social_accounts.models import SocialAccount
 
 PENDING = frozenset({"pending_review", "pending_client"})
+CLIENT_PENDING = frozenset({"pending_client"})
+INTERNAL_PENDING = frozenset({"pending_review"})
 HELD = frozenset({"on_hold"})
 
 
@@ -26,10 +28,18 @@ class ReviewedBundle:
     children: tuple[PlatformPost, ...]
 
 
-def _version(post, children, reviewer_id):
+def review_covers(post, children):
+    from apps.media_library.services import cover_assets
+
+    return {pp.pk: cover_assets(post.workspace, pp.platform_extra) for pp in children if pp.platform_extra}
+
+
+def _version(post, children, reviewer_id, *, covers=None):
     # Bind filter inputs as well as row identities: changing the tag, date, author,
     # destination or review stage must not turn a previously visible choice into
     # a decision about a different scope. QuerySet.update need not advance clocks.
+    if covers is None:
+        covers = review_covers(post, children)
     state = (
         reviewer_id,
         post.workspace_id,
@@ -43,6 +53,21 @@ def _version(post, children, reviewer_id):
         post.caption,
         post.first_comment,
         post.updated_at,
+        # A stable library ID is not a stable file. Bind the ordered versions
+        # the reviewer saw, including the original file on unversioned assets.
+        [
+            (
+                link.pk,
+                link.position,
+                link.alt_text,
+                link.platform_overrides,
+                link.media_asset_id,
+                link.media_asset.current_version_id,
+                link.media_asset.file.name,
+                link.media_asset.processing_status,
+            )
+            for link in sorted(post.media_attachments.all(), key=lambda row: (row.position, row.pk))
+        ],
         sorted(
             (
                 pp.pk,
@@ -58,6 +83,13 @@ def _version(post, children, reviewer_id):
                 pp.platform_specific_first_comment,
                 pp.platform_specific_media,
                 pp.platform_extra,
+                sorted(
+                    (
+                        field,
+                        (item.pk, item.current_version_id, item.file.name, item.processing_status) if item else None,
+                    )
+                    for field, item in covers.get(pp.pk, {}).items()
+                ),
             )
             for pp in children
         ),
@@ -67,15 +99,55 @@ def _version(post, children, reviewer_id):
     ).hexdigest()
 
 
-def prepare_review_control(post, reviewer_id):
+def decision_stages(workspace, *, is_client):
+    if is_client:
+        return CLIENT_PENDING
+    if workspace.approval_workflow_mode == "required_internal_and_client":
+        return INTERNAL_PENDING
+    return PENDING
+
+
+def prepare_review_control(post, reviewer_id, *, is_client=False, workspace=None):
     """Only issue a proof when *every* eligible child is inside the rendered filter."""
     children = post.platform_posts.all()  # prefetched with in_approval_scope
-    pending = [pp for pp in children if pp.status in PENDING]
+    stages = decision_stages(workspace or post.workspace, is_client=is_client)
+    pending = [pp for pp in children if pp.status in stages]
     held = [pp for pp in children if pp.status in HELD]
     post.is_actionable = bool(pending) and all(pp.in_approval_scope for pp in pending)
-    post.is_resumable = not post.is_actionable and post.status == "on_hold" and all(pp.in_approval_scope for pp in held)
+    post.is_resumable = (
+        bool(held)
+        and not is_client
+        and not post.is_actionable
+        and post.status == "on_hold"
+        and all(pp.in_approval_scope for pp in held)
+    )
     if post.is_actionable or post.is_resumable:
-        post.review_version = _version(post, pending if post.is_actionable else held, reviewer_id)
+        rows = pending if post.is_actionable else held
+        if stages == INTERNAL_PENDING:
+            post.review_row_ids = {pp.pk for pp in rows}
+        post.review_covers = review_covers(post, rows)
+        if any(None in group.values() for group in post.review_covers.values()):
+            post.is_actionable = post.is_resumable = False
+            return
+        post.review_version = _version(post, rows, reviewer_id, covers=post.review_covers)
+
+
+def client_review_rows(post):
+    """Match the client control, never an internal-only review or a draft."""
+    rows = list(post.platform_posts.all())
+    for status in ("pending_client", "on_hold", "approved"):
+        group = [pp for pp in rows if pp.status == status]
+        if group:
+            return group
+    return []
+
+
+def client_review_proof(post, reviewer_id):
+    group = client_review_rows(post)
+    post.review_covers = review_covers(post, group)
+    if any(None in current.values() for current in post.review_covers.values()):
+        return ""
+    return _version(post, group, reviewer_id, covers=post.review_covers) if group else ""
 
 
 def _expected(post_ids, proofs):
@@ -123,7 +195,12 @@ def locked_bundles(workspace, reviewer_id, post_ids, proofs, *, states=PENDING):
         bundles = []
         for post in posts:
             group = tuple(grouped[post.pk])
-            if not group or not constant_time_compare(expected[str(post.pk)], _version(post, group, reviewer_id)):
+            covers = review_covers(post, group)
+            if (
+                not group
+                or any(None in current.values() for current in covers.values())
+                or not constant_time_compare(expected[str(post.pk)], _version(post, group, reviewer_id, covers=covers))
+            ):
                 raise ReviewChangedError
             bundles.append(ReviewedBundle(post, group))
         yield bundles

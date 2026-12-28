@@ -81,6 +81,13 @@ def metrics_notice(account, permissions):
     return ""
 
 
+def verified_follower_count(account, permissions) -> int | None:
+    """Verified follower/subscriber total matching account detail, or ``None`` when unknown."""
+    if metrics_notice(account, permissions):
+        return None
+    return profile_metrics(account)[0].value
+
+
 def profile_metrics(account):
     followers = ProfileMetric("followers", "Subscribers" if account.platform == "youtube" else "Followers")
     metrics = [

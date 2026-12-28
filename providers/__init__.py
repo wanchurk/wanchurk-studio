@@ -19,6 +19,7 @@ from .instagram_login import InstagramLoginProvider
 from .linkedin import LINKEDIN_RESERVED_CHARS
 from .mastodon import MastodonProvider
 from .pinterest import PinterestProvider
+from .telegram import TelegramProvider
 from .threads import ThreadsProvider
 from .tiktok import TikTokProvider
 from .types import PostType
@@ -45,6 +46,7 @@ PROVIDER_REGISTRY: dict[str, type[SocialProvider]] = {
     "discord": DiscordProvider,
     "wordpress": WordPressProvider,
     "x": XProvider,
+    "telegram": TelegramProvider,
     "whatsapp": WhatsAppProvider,
 }
 

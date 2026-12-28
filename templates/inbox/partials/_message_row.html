@@ -39,9 +39,9 @@
         <div class="flex items-center gap-2 mb-0.5">
             <a href="{{ detail_url }}" hx-get="{{ detail_url }}" hx-target="#inbox-detail-panel" hx-swap="innerHTML settle:0ms"
                hx-sync="#inbox-detail-panel:replace" @keydown.space.prevent="$el.click()"
-               class="inbox-row-sender text-[13px] font-semibold text-stone-700 truncate">{{ message.sender_name }}</a>
+               class="inbox-row-sender text-[13px] font-semibold text-stone-700 truncate"><span translate="no">{{ message.sender_name }}</span></a>
             {% if message.sender_handle %}
-            <span class="text-[11px] text-stone-400 truncate">@{{ message.sender_handle }}</span>
+            <span class="text-[11px] text-stone-400 truncate" translate="no">@{{ message.sender_handle }}</span>
             {% endif %}
             {% if message.message_type == 'dm' %}
             <time class="text-[11px] text-stone-400 ml-auto flex-shrink-0" datetime="{{ message.conversation_activity_at|date:'c' }}" title="{{ message.conversation_activity_at|date:'Y-m-d H:i' }}">{{ message.conversation_activity_at|date:'m-d H:i' }}</time>
@@ -51,7 +51,7 @@
         </div>
         {% if message.message_type == 'dm' %}
         {% firstof message.social_account.account_name message.social_account.account_handle as receiving_account %}
-        {% if receiving_account %}<p class="text-[11px] text-stone-500 truncate" data-dm-account title="{{ receiving_account }}">{% if ui_is_zh %}接收账号：{% else %}Account: {% endif %}{{ receiving_account|truncatechars:36 }}</p>{% endif %}
+        {% if receiving_account %}<p class="text-[11px] text-stone-500 truncate" data-dm-account>{% if ui_is_zh %}接收账号：{% else %}Account: {% endif %}<span translate="no">{{ receiving_account|truncatechars:36 }}</span></p>{% endif %}
         <p class="inbox-row-preview text-[12px] text-stone-500 truncate leading-snug">{% if message.conversation_last_outgoing %}{% if ui_is_zh %}团队：{% else %}Team: {% endif %}{% endif %}{% if message.conversation_preview %}{{ message.conversation_preview|truncatewords:20 }}{% elif message.extra.is_deleted %}{% if ui_is_zh %}消息已删除{% else %}Message deleted{% endif %}{% elif message.extra.is_unsupported or message.attachments %}{% if ui_is_zh %}附件{% else %}Attachment{% endif %}{% endif %}</p>
         {% else %}
         <p class="inbox-row-preview text-[12px] text-stone-500 truncate leading-snug">{{ message.body|truncatewords:20 }}</p>

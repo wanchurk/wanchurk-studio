@@ -36,7 +36,9 @@
       <p class="text-xs mt-0.5" style="color: var(--text-ghost, #A8A29E);">{{ version.created_at|date:"M j, Y g:i A" }}</p>
     </div>
 
-    {% if asset.current_version_id != version.id and not asset.is_shared %}
+    {% if not version.is_restorable and asset.current_version_id != version.id %}
+    <span class="text-xs" style="color: var(--text-secondary);">{% if ui_is_zh %}尚未就绪{% else %}Not ready{% endif %}</span>
+    {% elif asset.current_version_id != version.id and not asset.is_shared %}
     <button class="text-xs font-semibold px-2.5 py-1 rounded-full flex-shrink-0 ml-version-restore"
             style="color: var(--primary, #F97316);"
             hx-post="{% url 'media_library:version_restore' workspace_id=workspace.id asset_id=asset.id version_id=version.id %}"

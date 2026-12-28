@@ -77,7 +77,14 @@ def _platform_code(payload: str) -> str | None:
 def failure_reason(log, summary):
     # Processing past our cutoff is not an explicit rejection. The platform
     # may still finish, regardless of the original upload status or wording.
-    if summary in (PUBLISH_CONFIRM_TIMEOUT_MESSAGE, PUBLISH_INTERRUPTED_MESSAGE, PUBLISH_UNCONFIRMED_MESSAGE):
+    from providers.telegram import UNCERTAIN
+
+    if summary in (
+        PUBLISH_CONFIRM_TIMEOUT_MESSAGE,
+        PUBLISH_INTERRUPTED_MESSAGE,
+        PUBLISH_UNCONFIRMED_MESSAGE,
+        UNCERTAIN,
+    ):
         return "uncertain"
     text = (log.error_message if log else "") or summary or ""
     # Exceptions from the provider store the HTTP status only in str(exc).

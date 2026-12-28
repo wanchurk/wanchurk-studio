@@ -1,6 +1,7 @@
 {% load i18n %}
 {% url 'inbox:feed' workspace_id=workspace.id as feed_url %}
 <div id="inbox-view-tabs" class="flex items-center gap-1 bg-stone-50 rounded-full p-0.5"
+     data-inline-error="#inbox-filter-error"
      {% if oob %}hx-swap-oob="true"{% endif %}
      hx-boost="true" hx-target="#inbox-message-list" hx-swap="innerHTML show:none settle:0ms"
      hx-headers='{"X-Inbox-Controls":"true"}' hx-sync="closest .inbox-shell:replace">

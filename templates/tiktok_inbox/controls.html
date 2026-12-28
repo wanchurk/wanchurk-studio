@@ -1,0 +1,97 @@
+<dialog id="tt08-review" aria-labelledby="tt08-title" class="m-auto rounded-xl p-6 bg-white text-stone-900 shadow-xl max-w-md" hx-history="false">
+    <h2 class="text-lg font-semibold" id="tt08-title">{% if ui_is_zh %}只发送视频到收件箱{% else %}Send a video to the inbox only{% endif %}</h2>
+    <p class="mt-3 text-sm font-semibold" dir="auto" translate="no" id="tt08-target"></p>
+    <div class="mt-3 flex gap-3 items-center">
+        <img id="tt08-poster" class="rounded-lg max-w-24 max-h-32 object-contain" alt="{% if ui_is_zh %}待发送视频的首帧{% else %}First frame of the video to send{% endif %}">
+        <div class="min-w-0"><p class="text-sm break-all" dir="auto" translate="no" id="tt08-file"></p>
+            <p class="mt-2 text-sm font-semibold" id="tt08-version"></p></div>
+    </div>
+    <p class="mt-4 text-sm leading-6">{% if ui_is_zh %}不直发，不修改其他账号或本地草稿。请本人在 TikTok 收件箱通知中继续编辑，并决定是否发布。{% else %}This does not post the video or change other accounts or your Studio draft. Open the TikTok inbox notification to continue editing and decide whether to post.{% endif %}</p>
+    <div class="mt-5 flex items-center justify-end gap-3">
+        <button type="button" class="s-btn s-btn-secondary" data-tt08-back>{% if ui_is_zh %}取消{% else %}Cancel{% endif %}</button>
+        <button type="button" class="rounded-lg bg-orange-700 hover:bg-orange-800 text-white px-4 py-2 text-sm font-semibold cursor-pointer disabled:opacity-50" data-tt08-yes>{% if ui_is_zh %}确认发送到收件箱{% else %}Confirm inbox transfer{% endif %}</button>
+    </div>
+</dialog>
+<script nonce="{{ request.csp_nonce }}">
+(() => {
+    const dialog = document.getElementById('tt08-review');
+    const zh = {% if ui_is_zh %}true{% else %}false{% endif %};
+    const stale = zh ? '请核对账号和单个视频，等待素材处理完成。素材或权限有变化时，请重新选择。' : 'Check the account and one processed video. Reselect it if the video or permission has changed.';
+    const unknown = zh ? '提交结果未确认，请查看收件箱记录，不要重复提交。' : 'Submission unconfirmed. Check inbox history before taking any action. Do not resend.';
+    const duplicate = zh ? '该视频已经提交，请查看收件箱记录。' : 'Already submitted. Check inbox history.';
+    const queued = zh ? '已加入收件箱队列，尚未发布。请查看收件箱记录。' : 'Queued for inbox delivery, not published. Check inbox history.';
+    // Resolve the marker when a tile is clicked, not when the modal loads.
+    // Inherited hx-include would put this value on the picker GET as well.
+    const sheet = document.getElementById('tt08-page');
+    if (sheet) document.body.addEventListener('htmx:configRequest', event => {
+        const {elt, verb, parameters} = event.detail;
+        if (verb !== 'post' || !elt?.matches('[hx-post]')) return;
+        if (elt.closest('[x-show="showMediaPicker"]') || elt.closest('#media-list')) {
+            parameters[sheet.name] = sheet.value;
+        }
+    });
+    let pending = null;
+    const yes = dialog.querySelector('[data-tt08-yes]');
+    function details(card) {
+        const media = document.querySelectorAll('#media-list .media-thumb');
+        const clip = media.length === 1 && media[0].querySelector('video[data-inbox-version]');
+        const selected = document.querySelector('#composer-form [name=selected_accounts]').value.split(',');
+        const btn = card.querySelector('[data-tt08-start]');
+        if (!selected.includes(card.dataset.tt08Account) || !clip || !clip.dataset.inboxVersion || btn.disabled || !card.getClientRects().length) return null;
+        const post = document.querySelector('input[name=_autosave_post_id]').value;
+        const page = document.getElementById('tt08-page');
+        const data = new URLSearchParams({proof:card.dataset.proof,asset:clip.dataset.assetId,version:clip.dataset.inboxVersion,post});
+        if (page && post) {
+            if (page.dataset.bound !== post) return null;
+            data.set('binding',page.value);
+        }
+        return data;
+    }
+    async function submit(path, body) {
+        const req = await fetch(path,{method:'POST',headers:{'X-CSRFToken':document.querySelector('[name=csrfmiddlewaretoken]').value},body,credentials:'same-origin',redirect:'error',cache:'no-store',referrerPolicy:'same-origin',signal:AbortSignal.timeout(25000)});
+        if (!req.headers.get('content-type')?.includes('application/json')) throw Error();
+        return {status:req.status, data:await req.json()};
+    }
+    document.querySelectorAll('[data-tt08-start]').forEach(button => {
+        const card = button.closest('[data-tt08-account]');
+        const note = card.querySelector('[data-tt08-note]');
+        button.addEventListener('click',async () => {
+            if (pending || dialog.open) return;
+            const body = details(card);
+            if (!body) {note.textContent=stale;return;}
+            pending={card,body,note};note.textContent=zh?'正在核对素材…':'Checking the video…';
+            try {
+                const result=await submit(card.dataset.preview,body);
+                if (result.status!==200 || !result.data.ticket || details(card)?.toString()!==body.toString()) throw Error();
+                pending.ticket=result.data.ticket;
+                dialog.querySelector('#tt08-target').textContent=card.querySelector('bdi').textContent;
+                const {filename, revision, size, poster} = result.data;
+                const frame = dialog.querySelector('#tt08-poster');
+                if (!poster?.startsWith('data:image/jpeg;base64,')) throw Error();
+                frame.src = poster;
+                await frame.decode();
+                if (!frame.naturalWidth || details(card)?.toString() !== body.toString()) throw Error();
+                dialog.querySelector('#tt08-file').textContent=filename;
+                const label = revision ? (zh ? `剪辑版本 ${revision}` : `Edited version ${revision}`) : (zh ? '原视频' : 'Original video');
+                dialog.querySelector('#tt08-version').textContent = `${label} · ${size.toLocaleString(zh ? 'zh-CN' : 'en-US')} ${zh ? '字节' : 'bytes'}`;
+                note.textContent='';yes.disabled=false;dialog.showModal();dialog.querySelector('[data-tt08-back]').focus();
+            } catch {pending=null;note.textContent=stale;}
+        });
+    });
+    dialog.querySelector('[data-tt08-back]').addEventListener('click',()=>dialog.close());
+    dialog.addEventListener('cancel',event=>{if(yes.disabled) event.preventDefault();});
+    dialog.addEventListener('close',()=>{pending=null;dialog.querySelector('#tt08-poster').removeAttribute('src');});
+    yes.addEventListener('click',async () => {
+        if (!pending?.ticket || yes.disabled) return;
+        yes.disabled=true;
+        const {card,body,ticket,note}=pending;
+        if(details(card)?.toString()!==body.toString()){note.textContent=stale;dialog.close();return;}
+        const data=new URLSearchParams(body);data.set('ticket',ticket);data.set('confirm','inbox');
+        dialog.close();note.textContent=zh?'正在提交…':'Submitting…';
+        try {
+            const result=await submit(card.dataset.endpoint,data);
+            note.textContent=result.status===202 && result.data.state==='queued'?queued:result.status===409?duplicate:result.status===400?stale:unknown;
+        } catch {note.textContent=unknown;}
+    });
+})();
+</script>

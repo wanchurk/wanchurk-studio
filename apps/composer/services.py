@@ -209,7 +209,7 @@ def create_post(
         # means "no platform-specific override; fall back to the post
         # value via ``PlatformPost.effective_*``". Any string —
         # including ``""`` — is treated as an explicit override.
-        PlatformPost.objects.create(
+        child = PlatformPost.objects.create(
             post=post,
             social_account=social_account,
             status=status,
@@ -228,6 +228,13 @@ def create_post(
                 position=position,
             )
 
+        if social_account.platform == "telegram":
+            from . import editor_sheet
+
+            editor_sheet.remember(post, editor_sheet.media_ids(post))
+            post.save(update_fields=["editor_state"])
+            if status == "scheduled":
+                require_publishable(child)
     # Keep the aggregate column consistent — the publisher polls
     # PlatformPost directly so this is just for listings/UI, but the
     # composer view code relies on it.
@@ -266,11 +273,22 @@ def transition_platform_post(
     # promotes a draft to scheduled (REST `/schedule` route, any future
     # MCP transition tool, the composer's HTMX `transition_platform_post`
     # view) is covered.
-    if target_status == "scheduled":
-        _require_approval_gate_passes(platform_post.post.workspace)
-        require_publishable(platform_post)
-
     with transaction.atomic():
+        if target_status == "scheduled":
+            from apps.composer.models import Post
+
+            parent = Post.objects.select_for_update().get(pk=platform_post.post_id)
+            current = PlatformPost.objects.select_for_update().filter(pk=platform_post.pk, post=parent).first()
+            if (
+                not current
+                or current.status != platform_post.status
+                or current.social_account_id != platform_post.social_account_id
+            ):
+                raise ValueError("The draft changed. Refresh and try again.")
+            current.post = parent
+            platform_post = current
+            _require_approval_gate_passes(parent.workspace)
+            require_publishable(platform_post)
         platform_post.transition_to(target_status)
         # Always include ``updated_at`` — Django docs: when ``update_fields``
         # is explicit, ``auto_now`` fields are NOT touched unless listed.
@@ -301,8 +319,7 @@ def transition_platform_post(
         elif target_status == "published":
             update_fields.add("published_at")  # set by transition_to
         platform_post.save(update_fields=list(update_fields))
-
-    sync_post_scheduled_at(platform_post.post)
+        sync_post_scheduled_at(platform_post.post)
     return platform_post
 
 
@@ -321,6 +338,8 @@ def clone_post(post, *, author=None):
     from apps.social_accounts.youtube_compliance import authored_youtube_settings
 
     with transaction.atomic():
+        # The caller may have loaded the source before a library cascade.
+        post = Post.objects.select_for_update().get(pk=post.pk, workspace_id=post.workspace_id)
         new_post = Post.objects.create(
             workspace=post.workspace,
             author=author or post.author,
@@ -366,6 +385,13 @@ def clone_post(post, *, author=None):
                     for pm in media
                 ]
             )
+        if media or "media" in (post.editor_state or {}):
+            from .editor_sheet import remember
+
+            # Preserve evidence of a missing source asset as well as live picks.
+            expected = (post.editor_state or {}).get("media", [str(pm.media_asset_id) for pm in media])
+            remember(new_post, expected)
+            new_post.save(update_fields=["editor_state"])
     return new_post
 
 
@@ -473,12 +499,52 @@ def publish_blocker(social_account, *, media_types, platform_extra: dict | None 
     return ""
 
 
+def media_intent_error(post, assets=None):
+    """A known missing selection must not become a text-only delivery."""
+    from .editor_sheet import matches_intent, usable
+
+    if assets is None:
+        assets = [pm.media_asset for pm in post.media_attachments.select_related("media_asset")]
+    # Legacy rows predate the snapshot. A row with no primary file is still
+    # an attachment, not permission to send just the text or a thumbnail.
+    state = post.editor_state or {}
+    legacy = "media" not in state or (state.get("legacy_baseline") and matches_intent(post, assets))
+    if legacy and (not assets or any(asset.file for asset in assets)):
+        # Older carousels may include an unused row alongside real media.
+        # Preserve positional filtering; only an all-empty set loses its payload.
+        return ""
+    if not matches_intent(post, assets) or not usable(assets):
+        return "Could not verify every selected attachment. Reopen the draft and check its media before publishing."
+    return ""
+
+
 def require_publishable(platform_post, *, media_types=None) -> None:
     """Raise ``ValueError`` if ``platform_post`` is certain to fail at publish time.
 
     ``media_types`` lets a caller checking many rows answer it for all of them
     in one query (``media_types_by_post``) instead of one per row.
     """
+    from apps.media_library.services import cover_assets
+
+    from .editor_sheet import usable
+
+    covers = cover_assets(platform_post.post.workspace, platform_post.platform_extra)
+    if None in covers.values() or not usable(covers.values()):
+        raise ValueError("The selected cover is unavailable. Choose a new cover before scheduling.")
+    problem = media_intent_error(platform_post.post)
+    if problem:
+        raise ValueError(problem)
+    if platform_post.social_account.platform == "telegram":
+        from apps.social_accounts.telegram_delivery import validate_content
+        from providers.telegram import ChannelError
+
+        try:
+            validate_content(
+                platform_post,
+                [item.media_asset for item in platform_post.post.media_attachments.select_related("media_asset")],
+            )
+        except ChannelError as exc:
+            raise ValueError(str(exc)) from None
     if media_types is None:
         media_types = post_media_types(platform_post.post)
     reason = publish_blocker(

@@ -1,5 +1,7 @@
 """Template helpers for the approval-workflow UI."""
 
+from contextlib import suppress
+
 from django import template
 
 register = template.Library()
@@ -40,3 +42,57 @@ STATUS_META = {
 def status_badge(status):
     """Render the editorial-status pill (dot + label) for *status*."""
     return {"meta": STATUS_META.get(status, STATUS_META["draft"])}
+
+
+@register.simple_tag
+def channel_review(post, portal=False):
+    """Display exactly the reviewable rows on mixed posts, not a shared fallback."""
+    from apps.approvals.review import client_review_rows, review_covers
+    from providers.telegram import ChannelError, message_text
+
+    if not hasattr(post, "platform_posts"):
+        # Lightweight selection rows do not carry a delivery relation.
+        return None
+    rows = list(post.platform_posts.all())
+    if not rows:
+        return None
+    # A single ordinary destination that truly inherits the body already
+    # uses the shared card's compact preview and expandable full text.
+    # An explicit empty override, a mixed post or a channel with its own
+    # formatting must instead show each reviewed delivery's effective copy.
+    covers = getattr(post, "review_covers", None)
+    if covers is None:
+        covers = review_covers(post, rows)
+    if (
+        not any(covers.values())
+        and len(rows) == 1
+        and rows[0].social_account.platform != "telegram"
+        and rows[0].platform_specific_caption is None
+    ):
+        return None
+    if portal:
+        rows = client_review_rows(post)
+    else:
+        rows = [
+            pp
+            for pp in rows
+            if pp.status not in {"draft", "published", "publishing", "scheduled", "failed"}
+            and getattr(pp, "in_approval_scope", True)
+            and (not hasattr(post, "review_row_ids") or pp.pk in post.review_row_ids)
+        ]
+    result = []
+    for pp in rows:
+        text = pp.effective_caption
+        if pp.social_account.platform == "telegram":
+            # Preserve the author's override even on an invalid legacy record.
+            with suppress(ChannelError):
+                text = message_text(text, (pp.platform_extra or {}).get("link_url"), bool(post.media_attachments.all()))
+        result.append(
+            {
+                "account": pp.social_account,
+                "text": text,
+                "state": pp.status,
+                "covers": list(covers.get(pp.pk, {}).values()),
+            }
+        )
+    return result

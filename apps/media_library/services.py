@@ -12,7 +12,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
-from django.db import connection
+from django.db import connection, transaction
 from django.db.models import Sum
 from django.utils import timezone
 
@@ -20,6 +20,10 @@ from .models import MediaAsset, MediaAssetVersion, MediaFolder
 from .validators import validate_file
 
 logger = logging.getLogger(__name__)
+
+
+class VersionNotReadyError(Exception):
+    """A source reference is not a completed edit."""
 
 
 class ProtectedAssetError(Exception):
@@ -70,6 +74,7 @@ def create_asset(
     title: str = "",
     tags: list[str] | None = None,
     source: str = "",
+    discard_on_composer_cancel: bool = False,
 ):
     """Create a new media asset from an uploaded file.
 
@@ -122,6 +127,7 @@ def create_asset(
         title=title or "",
         tags=list(tags) if tags else [],
         source=source,
+        discard_on_composer_cancel=discard_on_composer_cancel,
     )
     asset.save()
     return asset
@@ -274,8 +280,10 @@ def register_uploaded_asset(
     return asset
 
 
-def create_version(asset, file, change_description, created_by):
+@transaction.atomic
+def create_version(asset, file, change_description, created_by, *, activate=True):
     """Create a new version of an asset."""
+    MediaAsset.objects.select_for_update().get(pk=asset.pk)
     latest = asset.versions.order_by("-version_number").first()
     next_version = (latest.version_number + 1) if latest else 1
 
@@ -289,28 +297,125 @@ def create_version(asset, file, change_description, created_by):
     )
     version.save()
 
-    asset.current_version = version
-    asset.save(update_fields=["current_version", "updated_at"])
+    if activate:
+        asset.current_version = version
+        asset.save(update_fields=["current_version", "updated_at"])
     return version
 
 
+COVER_FIELDS = ("thumbnail_asset_id", "cover_image_asset_id")
+
+
+def cover_references(asset):
+    from django.db.models import Q
+
+    from apps.composer.models import PlatformPost
+
+    return PlatformPost.objects.filter(
+        Q(platform_extra__thumbnail_asset_id__iexact=str(asset.pk))
+        | Q(platform_extra__cover_image_asset_id__iexact=str(asset.pk))
+    )
+
+
+def cover_assets(workspace, extra, *, lock=False):
+    """Resolve file references within the same workspace or its shared library."""
+    from uuid import UUID
+
+    fields = {key: (extra or {})[key] for key in COVER_FIELDS if (extra or {}).get(key)}
+    if not fields:
+        return {}
+    try:
+        ids = {key: UUID(str(raw)) for key, raw in fields.items()}
+    except ValueError:
+        return dict.fromkeys(fields)
+    rows = (
+        MediaAsset.objects.for_workspace_with_shared(workspace.pk, workspace.organization_id)
+        .filter(pk__in=ids.values(), media_type__in=("image", "gif"), processing_status="completed")
+        .exclude(file="")
+        .order_by("pk")
+    )
+    if lock:
+        rows = rows.select_for_update()
+    found = {asset.pk: asset for asset in rows if asset.file}
+    return {key: found.get(pk) if str(pk) == str(fields[key]).lower() else None for key, pk in ids.items()}
+
+
+def _lock_channel_references(asset):
+    """Serialize mutation with review/scheduling; never expose other workspaces' posts."""
+    from django.db.models import Q
+
+    from apps.composer.models import PlatformPost, Post, PostMedia
+
+    refs = PostMedia.objects.filter(media_asset=asset).values("post_id")
+    covers = cover_references(asset).values("post_id")
+    parents = list(
+        Post.objects.select_for_update()
+        .filter(Q(pk__in=refs) | Q(pk__in=covers))
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
+    MediaAsset.objects.select_for_update().get(pk=asset.pk)
+    # A first save might have committed while the library waited for the asset.
+    # Never delete under a newly attached parent we have not locked.
+    if refs.exclude(post_id__in=parents).exists() or covers.exclude(post_id__in=parents).exists():
+        raise ProtectedAssetError()
+    if (
+        PlatformPost.objects.select_for_update(of=("self",))
+        .filter(
+            post_id__in=parents,
+            status__in=("pending_review", "pending_client", "approved", "scheduled", "publishing", "on_hold", "failed"),
+        )
+        .exists()
+    ):
+        raise ProtectedAssetError()
+
+
+def image_file_type(signature):
+    if signature.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png", "image/png"
+    if signature.startswith(b"\xff\xd8\xff"):
+        return ".jpg", "image/jpeg"
+    return None
+
+
+@transaction.atomic
 def restore_version(asset, version, restored_by):
     """Restore a previous version by creating a new version from its file."""
+    _lock_channel_references(asset)
+    version = asset.versions.select_for_update().get(pk=version.pk)
+    if not version.is_restorable:
+        raise VersionNotReadyError()
+    if asset.media_type == "image":
+        # Older editors could write a PNG under a .jpg storage key. Use the
+        # result's signature, not the prior name, for the upload declaration.
+        with version.file.open("rb") as restored_file:
+            signature = restored_file.read(12)
+        image_type = image_file_type(signature)
+        if image_type:
+            suffix, asset.mime_type = image_type
+            asset.filename = os.path.splitext(asset.filename)[0][: 255 - len(suffix)] + suffix
     new_version = create_version(
         asset=asset,
         file=version.file,
         change_description=f"Restored from version {version.version_number}",
         created_by=restored_by,
     )
-    # Update asset's main file and metadata to match restored version
+    # Snapshot the actual pair, not just a pointer to the restored file.
+    new_version.thumbnail = version.thumbnail
+    new_version.width = version.width
+    new_version.height = version.height
+    new_version.duration = version.duration
+    new_version.save(update_fields=["thumbnail", "width", "height", "duration"])
     asset.file = version.file
     asset.thumbnail = version.thumbnail
-    asset.file_size = version.file_size
-    asset.width = version.width
-    asset.height = version.height
+    asset.file_size = new_version.file_size
+    asset.width = version.width or 0
+    asset.height = version.height or 0
     asset.duration = version.duration or 0
     asset.save(
         update_fields=[
+            "filename",
+            "mime_type",
             "file",
             "thumbnail",
             "file_size",
@@ -323,11 +428,30 @@ def restore_version(asset, version, restored_by):
     return new_version
 
 
-def delete_asset(asset):
-    """Delete a media asset, checking for post references first."""
-    # Check for post references (placeholder for when posts app exists)
-    # When the composer/posts app is built, this will query:
-    # PostMedia.objects.filter(media_asset=asset, post__status="scheduled")
+def in_composer_use(asset):
+    """Includes draft covers, which are stored separately from attachments."""
+    from apps.composer.models import Idea, IdeaMedia, PostMedia
+
+    return (
+        PostMedia.objects.filter(media_asset=asset).exists()
+        or cover_references(asset).exists()
+        or IdeaMedia.objects.filter(media_asset=asset).exists()
+        or Idea.objects.filter(media_asset=asset).exists()
+    )
+
+
+@transaction.atomic
+def delete_asset(asset, *, pending_only=False):
+    """An old editor can discard its upload, never a later library selection."""
+    _lock_channel_references(asset)
+    if pending_only:
+        # The cancel request may have begun before a different editor picked
+        # this asset. Re-read after locking, including the file and ownership.
+        asset = MediaAsset.objects.get(
+            pk=asset.pk, workspace_id=asset.workspace_id, uploaded_by_id=asset.uploaded_by_id
+        )
+        if not asset.discard_on_composer_cancel or asset.versions.exists() or in_composer_use(asset):
+            return
     referencing_posts = _check_post_references(asset)
     if referencing_posts:
         raise ProtectedAssetError(referencing_posts)
@@ -548,6 +672,35 @@ def extract_video_metadata(file_path):
                 break
 
         return metadata
+    except FileNotFoundError:
+        try:
+            from fractions import Fraction
+
+            probe = subprocess.run(
+                ["ffmpeg", "-nostdin", "-v", "error", "-i", str(file_path), "-map", "0:v:0", "-f", "framecrc", "-"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if probe.returncode != 0:
+                return {}
+            lines = probe.stdout.splitlines()
+            tb = next((ln.split(": ", 1)[1] for ln in lines if ln.startswith("#tb 0:")), None)
+            dims = next((ln.split(": ", 1)[1] for ln in lines if ln.startswith("#dimensions 0:")), None)
+            metadata = {}
+            if dims and "x" in dims:
+                w_str, h_str = dims.split("x", 1)
+                metadata["width"] = int(w_str)
+                metadata["height"] = int(h_str)
+            if tb:
+                scale = Fraction(tb)
+                ticks = sum(int(ln.split(",")[3]) for ln in lines if ln.startswith("0,"))
+                if ticks > 0:
+                    metadata["duration_seconds"] = float(ticks * scale)
+            return metadata
+        except Exception:
+            logger.exception("Failed to extract video metadata via ffmpeg fallback")
+            return {}
     except Exception:
         logger.exception("Failed to extract video metadata")
         return {}

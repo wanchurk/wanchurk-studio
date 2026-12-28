@@ -628,15 +628,25 @@ def follower_growth_metric(
             .values_list("date", "value")
         )
 
-        def window_delta(start: dt_date, stop: dt_date) -> float:
+        def window_delta(start: dt_date, stop: dt_date) -> tuple[float, bool]:
             values = [value for day, value in rows if start <= day <= stop]
             if len(values) < 2:
-                return 0.0
-            return max(float(values[-1]) - float(values[0]), 0.0)
+                return 0.0, False
+            return max(float(values[-1]) - float(values[0]), 0.0), True
 
-        cur_val = window_delta(current_start, end)
-        prev_val = window_delta(previous_start, current_start - timedelta(days=1))
-        delta = ((cur_val - prev_val) / prev_val) * 100 if prev_val else 0.0
+        cur_val, cur_ok = window_delta(current_start, end)
+        if not cur_ok:
+            return None
+        prev_val, prev_ok = window_delta(previous_start, current_start - timedelta(days=1))
+        if not prev_ok:
+            comparison_available = False
+            delta = 0.0
+        elif prev_val == 0:
+            comparison_available = cur_val == 0
+            delta = 0.0
+        else:
+            comparison_available = True
+            delta = ((cur_val - prev_val) / prev_val) * 100
         by_day = {day: float(value) for day, value in rows}
         previous_value = next(
             (float(value) for day, value in reversed(rows) if day < current_start),
@@ -647,9 +657,9 @@ def follower_growth_metric(
             day = current_start + timedelta(days=i)
             value = by_day.get(day)
             if value is None:
-                daily_series.append(0.0)
+                daily_series.append(None)
                 continue
-            daily_series.append(max(value - previous_value, 0.0) if previous_value is not None else 0.0)
+            daily_series.append(max(value - previous_value, 0.0) if previous_value is not None else None)
             previous_value = value
         return growth_metric, DerivedMetric(
             value=cur_val,
@@ -657,6 +667,8 @@ def follower_growth_metric(
             series=daily_series,
             kind=kind_of(growth_metric),
             estimated=True,
+            available=True,
+            comparison_available=comparison_available,
         )
     if bundle is None:
         bundle = account_analytics_bundle(account, days)

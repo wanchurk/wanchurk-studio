@@ -139,6 +139,10 @@ class MediaAsset(models.Model):
     title = models.CharField(max_length=255, blank=True, default="")
     tags = models.JSONField(default=list, blank=True)
     is_starred = models.BooleanField(default=False)
+    # Only an unpublished legacy upload may be discarded by its original
+    # editor. A selection in any other tab, session or process revokes this.
+    # Old rows and inserts by older application versions are never disposable.
+    discard_on_composer_cancel = models.BooleanField(default=False, db_default=False, editable=False)
 
     # Attribution for stock media
     source = models.CharField(max_length=50, blank=True, default="", help_text="e.g., 'upload', 'unsplash', 'pexels'")
@@ -271,6 +275,13 @@ class MediaAssetVersion(models.Model):
 
     def __str__(self):
         return f"{self.media_asset.filename} v{self.version_number}"
+
+    @property
+    def is_restorable(self):
+        # Queued edits borrow the original file and may have a source size.
+        # Neither proves the editor has committed a result. Older completed
+        # versions may have dimensions or a poster but no measured byte count.
+        return bool(self.file and ((self.width and self.height) or self.duration is not None or self.thumbnail))
 
     @property
     def file_size_bytes(self):

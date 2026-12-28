@@ -93,6 +93,11 @@ def _get_configured_platforms(org_id):
     configured.discard("discord")
     if enabled():
         configured.add("discord")
+    from .telegram import enabled as telegram_enabled
+
+    configured.discard("telegram")
+    if telegram_enabled():
+        configured.add("telegram")
     return configured - RETIRED_PLATFORMS
 
 
@@ -363,6 +368,10 @@ def connect_platform(request, workspace_id):
     # Special auth flows
     if platform == "wordpress":
         return redirect("social_accounts:wp_connect", workspace_id=workspace_id)
+    if platform == "telegram":
+        from .telegram import begin as start_telegram
+
+        return start_telegram(request, workspace_id)
     if platform == "x":
         from .x_channel import begin as start_x
 
@@ -426,7 +435,7 @@ def oauth_callback(request, platform):
     or comparison against the signed state.
     """
     platform = from_url_slug(platform)
-    if platform == "wordpress" or platform in RETIRED_PLATFORMS:
+    if platform in ("wordpress", "telegram") or platform in RETIRED_PLATFORMS:
         raise Http404
     error = request.GET.get("error")
     if error:
@@ -484,9 +493,22 @@ def oauth_callback(request, platform):
             or session_data.get("workspace_id") != workspace_id
         ):
             raise PermissionDenied("Instagram connection changed. Please start again.")
-        provider = _get_provider_for_platform(platform, request.org.id, **extra_creds)
+        if platform == "tiktok":
+            # A global callback's default organization is not the signed grant workspace.
+            from apps.workspaces.models import Workspace
+
+            owner_id = Workspace.objects.values_list("organization_id", flat=True).get(pk=workspace_id)
+            if not request.user.org_memberships.filter(organization_id=owner_id).exists():
+                raise PermissionDenied
+        else:
+            owner_id = request.org.id
+        provider = _get_provider_for_platform(platform, owner_id, **extra_creds)
         redirect_uri = redirect_uri_from_request(request)
         tokens = provider.exchange_code(code, redirect_uri, **pkce_kwargs(session_data.get("code_verifier")))
+        if platform == "tiktok":
+            from apps.tiktok_inbox.consent import fence_exchange
+
+            inbox_checkpoint = fence_exchange(workspace_id, owner_id, provider.credentials.get("client_key"), tokens)
 
         # Facebook/Instagram: connect Pages, not personal profiles
         if platform in (
@@ -584,6 +606,11 @@ def oauth_callback(request, platform):
         # Standard single-account flow (non-Facebook/Instagram platforms)
         profile = provider.get_profile(tokens.access_token)
         _create_or_update_account(
+            **(
+                {"tiktok_consent": (provider.credentials.get("client_key"), tokens, inbox_checkpoint)}
+                if platform == "tiktok"
+                else {}
+            ),
             workspace_id=workspace_id,
             platform=platform,
             profile=profile,
@@ -643,7 +670,7 @@ def select_account(request):
         messages.error(request, gettext("No accounts to select. Please start over."))
         return redirect("dashboard")
 
-    if page_data["platform"] in ("x", "discord", "wordpress") or page_data["platform"] in RETIRED_PLATFORMS:
+    if page_data["platform"] in ("x", "discord", "wordpress", "telegram") or page_data["platform"] in RETIRED_PLATFORMS:
         raise Http404
     workspace_id = page_data["workspace_id"]
     _require_channel_manager(request.user, workspace_id)
@@ -1033,6 +1060,10 @@ def reconnect(request, workspace_id, account_id):
 
     if platform == "wordpress":
         return redirect("social_accounts:wp_reconnect", workspace_id=workspace_id, account_id=account_id)
+    if platform == "telegram":
+        from .telegram import begin as start_telegram
+
+        return start_telegram(request, workspace_id, account)
     if platform == "x":
         from .x_channel import begin as start_x
 
@@ -1096,7 +1127,7 @@ def retry_webhooks(request, workspace_id, account_id):
     platform on a request thread.
     """
     account = get_object_or_404(SocialAccount.objects.for_workspace(workspace_id), id=account_id)
-    if account.platform in ("x", "discord", "wordpress") or not account.can_reconnect:
+    if account.platform in ("x", "discord", "wordpress", "telegram") or not account.can_reconnect:
         raise Http404
 
     # A dead connection cannot carry a subscription: the call would spend a
@@ -1153,6 +1184,10 @@ def disconnect(request, workspace_id, account_id):
         from .wordpress import disconnect as wp_disconnect
 
         return wp_disconnect(request, account)
+    if account.platform == "telegram":
+        from .telegram import disconnect_channel as disconnect_telegram
+
+        return disconnect_telegram(request, account, _disconnect_account)
     if account.platform == "x":
         from .x_channel import disconnect_x
 
@@ -1197,15 +1232,58 @@ def _disconnect_account(request, account, workspace_id):
         from apps.publisher.engine import _resolve_publish_credentials
         from providers import get_provider
 
-        provider = get_provider(account.platform, _resolve_publish_credentials(account))
-        if account.revocation_token:
-            provider.revoke_token(account.revocation_token)
+        credentials = _resolve_publish_credentials(account)
+        provider = get_provider(account.platform, credentials)
+        token = account.revocation_token
+        inbox_key = None
+        if account.platform == "tiktok" and token and credentials.get("client_key"):
+            from apps.tiktok_inbox.consent import credential_key
+
+            inbox_key = credential_key(account.workspace.organization_id, credentials["client_key"], token)
+        if token and not inbox_key:
+            provider.revoke_token(token)
     except Exception:
         logger.warning(
             "Failed to revoke token for %s, proceeding with disconnect",
             account,
         )
+    else:
+        if inbox_key:
+            from django.db import DatabaseError
+            from django.http import HttpResponse
 
+            from apps.tiktok_inbox.consent import disconnect_upload
+            from apps.tiktok_inbox.models import UploadGrant
+
+            # The same app can reissue the same bearer to a new connection.
+            binding = UploadGrant.objects.filter(account_id=account.pk, credential=inbox_key)
+            try:
+                generation = binding.values_list("generation", flat=True).first()
+                if not disconnect_upload(inbox_key, account, provider, token, generation=generation):
+                    return HttpResponse(status=409)
+            except DatabaseError:
+                # Do not delete the only local recovery path or repeat the POST.
+                logger.warning("TikTok inbox revocation persistence failed")
+                return HttpResponse(status=503)
+
+            # Never cascade-delete a replacement connection that arrived while
+            # the remote request was in flight. The old key was handled above.
+            with transaction.atomic():
+                current = (
+                    SocialAccount.objects.select_for_update().filter(pk=account.pk, workspace_id=workspace_id).first()
+                )
+                if not current or current.revocation_token != token:
+                    return HttpResponse(status=409)
+                # Re-read under the account lock shared with the callback. Our
+                # own invalidation clears the key, so it cannot match here.
+                if binding.select_for_update().exclude(generation=generation).exists():
+                    return HttpResponse(status=409)
+                return _finish_disconnect(request, current, workspace_id)
+
+    return _finish_disconnect(request, account, workspace_id)
+
+
+def _finish_disconnect(request, account, workspace_id):
     # Delete posts that ONLY target this account (will be fully orphaned).
     # Multi-platform posts keep their other PlatformPost targets via cascade.
     from django.db.models import Count
@@ -1333,6 +1411,7 @@ def _create_or_update_account(
     facebook_user_token_expires_at=None,
     messaging_access=None,
     authorizing_user=None,
+    tiktok_consent=None,
 ):
     """Create or update a SocialAccount from OAuth results."""
     if platform in RETIRED_PLATFORMS:
@@ -1407,6 +1486,11 @@ def _create_or_update_account(
         },
     )
 
+    if platform == "tiktok":
+        from apps.tiktok_inbox.consent import record
+
+        record(account, tiktok_consent)
+
     if created:
         from apps.calendar.services import create_default_queue_and_slots
 
@@ -1419,7 +1503,7 @@ def _create_or_update_account(
         SocialAccount.objects.filter(pk=account.pk).update(youtube_data_generation=F("youtube_data_generation") + 1)
         account.refresh_from_db()
 
-    if platform not in ("discord", "x", "wordpress"):
+    if platform not in ("discord", "x", "wordpress", "telegram"):
         subscribe_account_webhooks_task(str(account.id))
 
     return account

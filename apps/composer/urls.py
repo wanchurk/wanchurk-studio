@@ -1,5 +1,7 @@
 from django.urls import path
 
+from apps.tiktok_inbox import views as inbox_views
+
 from . import views
 from .account_groups import manage_account_groups
 
@@ -20,6 +22,9 @@ urlpatterns = [
     path("ideas/groups/create/", views.idea_group_create, name="idea_group_create"),
     path("ideas/groups/<uuid:group_id>/delete/", views.idea_group_delete, name="idea_group_delete"),
     path("ideas/groups/reorder/", views.idea_group_reorder, name="idea_group_reorder"),
+    path("compose/tiktok-inbox/<uuid:account_id>/preview/", inbox_views.preview, name="tt_inbox_preview"),
+    path("compose/tiktok-inbox/<uuid:account_id>/send/", inbox_views.send, name="tt_inbox_send"),
+    path("compose/tiktok-inbox/<uuid:account_id>/", inbox_views.history, name="tt_inbox_history"),
     # Composer page
     path("compose/account-groups/", manage_account_groups, name="account_groups"),
     path("compose/", views.compose, name="compose"),

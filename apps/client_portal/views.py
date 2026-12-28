@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 
+from django.db import transaction
 from django.db.models import F, Prefetch
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -9,6 +10,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from apps.approvals import services as approval_services
 from apps.approvals.models import ApprovalAction, PostComment
+from apps.approvals.review import ReviewChangedError, client_review_proof, locked_bundles
 from apps.common.htmx import toast_response
 from apps.composer.models import Post
 from apps.members.models import WorkspaceMembership
@@ -135,6 +137,9 @@ def portal_approval_queue(request):
     # client may still want to hold.
     decided_posts = list(
         base.filter(platform_posts__status__in=["approved", "on_hold"])
+        # A mixed post already has its one decision control in the pending list.
+        # Apply before the cap so these rows do not crowd out other decisions.
+        .exclude(pk__in=[p.pk for p in pending_posts])
         .distinct()
         .order_by(F("scheduled_at").asc(nulls_first=True), "-created_at")[:50]
     )
@@ -168,6 +173,7 @@ def portal_approval_queue(request):
     for post in all_posts:
         post.visible_comments = comments_by_post.get(post.id, [])
         child_statuses = {pp.status for pp in post.platform_posts.all()}
+        post.client_review_version = client_review_proof(post, request.user.pk)
         post.client_pending = "pending_client" in child_statuses
         post.client_on_hold = "on_hold" in child_statuses
         post.client_approved = "approved" in child_statuses
@@ -183,6 +189,29 @@ def portal_approval_queue(request):
     )
 
 
+@transaction.atomic
+def _portal_decision(request, post, decide, comment):
+    workspace = request.portal_workspace
+    member = WorkspaceMembership.objects.select_for_update().filter(workspace=workspace, user=request.user).first()
+    if (
+        not member
+        or not member.effective_permissions.get("approve_posts", False)
+        or (
+            workspace.approval_workflow_mode == "required_internal_and_client"
+            and member.workspace_role != WorkspaceMembership.WorkspaceRole.CLIENT
+        )
+    ):
+        raise Http404
+    parent = get_object_or_404(Post.objects.select_for_update(), pk=post.pk, workspace=workspace)
+    proofs = request.POST.getlist("reviewed_bundle")
+    state = "approved" if decide is approval_services.request_hold else "pending_client"
+    try:
+        with locked_bundles(workspace, request.user.pk, [str(parent.pk)], proofs, states={state}) as bundles:
+            return decide(bundles[0], request.user, workspace, comment)
+    except ReviewChangedError:
+        raise ValueError("The selected posts changed. Refresh and review them again.") from None
+
+
 @portal_auth_required
 @require_POST
 def portal_approve(request, post_id):
@@ -194,7 +223,7 @@ def portal_approve(request, post_id):
     comment_text = request.POST.get("comment", "")
 
     try:
-        approval_services.approve_post(post, request.user, workspace, comment_text)
+        _portal_decision(request, post, approval_services.approve_post, comment_text)
     except ValueError as e:
         return _portal_error(request, str(e))
 
@@ -216,7 +245,7 @@ def portal_request_changes(request, post_id):
     comment_text = request.POST.get("comment", "")
 
     try:
-        approval_services.request_changes(post, request.user, workspace, comment_text)
+        _portal_decision(request, post, approval_services.request_changes, comment_text)
     except ValueError as e:
         return _portal_error(request, str(e))
 
@@ -238,7 +267,7 @@ def portal_reject(request, post_id):
     comment_text = request.POST.get("comment", "")
 
     try:
-        approval_services.reject_post(post, request.user, workspace, comment_text)
+        _portal_decision(request, post, approval_services.reject_post, comment_text)
     except ValueError as e:
         return _portal_error(request, str(e))
 
@@ -258,7 +287,7 @@ def portal_request_hold(request, post_id):
     comment_text = request.POST.get("comment", "")
 
     try:
-        approval_services.request_hold(post, request.user, workspace, comment_text)
+        _portal_decision(request, post, approval_services.request_hold, comment_text)
     except ValueError as e:
         return _portal_error(request, str(e))
 

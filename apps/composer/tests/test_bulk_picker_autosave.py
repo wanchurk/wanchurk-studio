@@ -113,7 +113,9 @@ def test_pending_media_alone_can_still_create_a_draft(client, scheduled):
     session = client.session
     session[f"pending_media_{post.workspace_id}"] = [str(asset.pk)]
     session.save()
-    response = client.post(reverse("composer:autosave", args=[post.workspace_id]), {"caption": ""})
+    response = client.post(
+        reverse("composer:autosave", args=[post.workspace_id]), {"caption": "", "pending_media_ids": str(asset.pk)}
+    )
     assert response.status_code == 200
     draft_id = json.loads(response.headers["HX-Trigger"])["autosaved"]["postId"]
     assert PostMedia.objects.filter(post_id=draft_id, media_asset=asset).exists()

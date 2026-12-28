@@ -726,19 +726,39 @@ class TikTokProvider(SocialProvider):
     # ------------------------------------------------------------------
 
     def revoke_token(self, access_token: str) -> bool:
-        from apps.analytics.tiktok_access import forget_stats_grant
+        import httpx
 
+        client = self.credentials.get("client_key")
+        if not client or not access_token:
+            return False
         try:
-            self._request(
+            response = self._request(
                 "POST",
                 f"{API_BASE}/oauth/revoke/",
-                data={
-                    "client_key": self.credentials["client_key"],
-                    "token": access_token,
-                },
+                data={"client_key": client, "token": access_token},
             )
-            forget_stats_grant(self.credentials["client_key"], access_token)
-            return True
+            # The revoke-specific account-stats contract is HTTP 200 with a
+            # JSON empty object, not the envelope returned by the posting API.
+            if not isinstance(response, httpx.Response) or response.status_code != 200 or response.history:
+                return False
+            if response.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json":
+                return False
+            body = response.json()
+            if not isinstance(body, dict) or body:
+                return False
         except Exception:
-            logger.exception("Failed to revoke TikTok token")
+            logger.warning("TikTok revocation was not confirmed")
             return False
+
+        # A local analytics failure cannot reverse a remote acknowledgement.
+        # Roll back a failed SQL statement before the caller touches its fence.
+        try:
+            from django.db import transaction
+
+            from apps.analytics.tiktok_access import forget_stats_grant
+
+            with transaction.atomic():
+                forget_stats_grant(client, access_token)
+        except Exception:
+            logger.warning("TikTok revocation confirmed; local stats cleanup failed")
+        return True

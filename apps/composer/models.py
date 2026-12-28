@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.db import models
+from django.dispatch import receiver
 from django.utils import timezone
 
 from apps.common.managers import WorkspaceScopedManager
@@ -278,6 +279,8 @@ class Post(models.Model):
     # out Tue 9am" without queuing it for the publisher. Cleared once the post
     # is actually scheduled.
     proposed_publish_at = models.DateTimeField(blank=True, null=True)
+    # Draft-only attachment intent survives a library cascade; NULL for older and API posts.
+    editor_state = models.JSONField(null=True, blank=True, editable=False)
 
     # Metadata
     created_at = models.DateTimeField(auto_now_add=True)
@@ -692,6 +695,21 @@ class PostMedia(models.Model):
 
     def __str__(self):
         return f"PostMedia(pos={self.position}): {self.media_asset.filename}"
+
+
+@receiver(models.signals.pre_delete, sender="media_library.MediaAsset")
+def keep_attachment_intent(sender, instance, using, **kwargs):
+    """Lazy backfill for older rows before the FK cascade erases the only proof.
+
+    An intentional composer detach deletes the relation, not the library asset,
+    so it does not enter this guard. The delete transaction holds the locks.
+    """
+    refs = PostMedia.objects.using(using).filter(media_asset_id=instance.pk).values("post_id")
+    for parent in Post.objects.using(using).select_for_update().filter(pk__in=refs).order_by("pk"):
+        if "media" not in (parent.editor_state or {}):
+            ids = PostMedia.objects.using(using).filter(post_id=parent.pk).values_list("media_asset_id", flat=True)
+            parent.editor_state = {**(parent.editor_state or {}), "media": sorted(map(str, ids))}
+            parent.save(using=using, update_fields=["editor_state"])
 
 
 class PostVersion(models.Model):

@@ -622,7 +622,11 @@ def _get_tab_context(request, workspace, tab: str) -> dict:
     from apps.approvals.models import PostComment
     from apps.approvals.review import prepare_review_control
 
+    membership = getattr(request, "workspace_membership", None)
+    is_client = bool(membership and membership.workspace_role == "client")
     approval_statuses = ["pending_review", "pending_client", "approved", "rejected", "changes_requested", "on_hold"]
+    if is_client:
+        approval_statuses = ["pending_client", "approved", "on_hold"]
     status_filter = request.GET.get("approval_status", "all")
 
     # Population + channel + status must all be satisfied by the SAME PlatformPost
@@ -634,11 +638,16 @@ def _get_tab_context(request, workspace, tab: str) -> dict:
     in_scope = _apply_pp_publish_filters(
         PlatformPost.objects.filter(post__workspace=workspace, status__in=approval_statuses), request, workspace
     )
-    pp_match = in_scope.filter(status=status_filter) if status_filter in approval_statuses else in_scope
+    if is_client and status_filter not in {*approval_statuses, "all"}:
+        pp_match = in_scope.none()
+    else:
+        pp_match = in_scope.filter(status=status_filter) if status_filter in approval_statuses else in_scope
     children = PlatformPost.objects.select_related("social_account").annotate(
         in_approval_scope=Exists(pp_match.filter(pk=OuterRef("pk")))
     )
 
+    if is_client:
+        children = children.filter(status__in=approval_statuses)
     posts_qs = (
         Post.objects.for_workspace(workspace.id)
         .filter(Exists(pp_match.filter(post_id=OuterRef("pk"))))
@@ -649,10 +658,8 @@ def _get_tab_context(request, workspace, tab: str) -> dict:
     page_ctx = _tab_page(request, workspace, tab, posts_qs)
     posts = list(page_ctx["publish_page"].object_list)
 
-    membership = getattr(request, "workspace_membership", None)
     perms = membership.effective_permissions if membership else {}
     can_approve = perms.get("approve_posts", False)
-    is_client = bool(membership and membership.workspace_role == "client")
 
     # Batch the expandable-panel comments in one query (avoid a per-post N+1).
     active_replies = PostComment.objects.filter(deleted_at__isnull=True).select_related("author")
@@ -674,7 +681,7 @@ def _get_tab_context(request, workspace, tab: str) -> dict:
     for post in posts:
         post.visible_comments = comments_by_post.get(post.id, [])
         if can_approve:
-            prepare_review_control(post, request.user.pk)
+            prepare_review_control(post, request.user.pk, is_client=is_client, workspace=workspace)
 
     # Pill counts in one conditional-aggregate query (was 6 separate COUNTs).
     counts = in_scope.aggregate(
@@ -694,11 +701,11 @@ def _get_tab_context(request, workspace, tab: str) -> dict:
         "can_approve": can_approve,
         "approval_filter_qs": filter_qs,
         "all_count": counts["all"],
-        "pending_review_count": counts["pending_review"],
+        "pending_review_count": counts.get("pending_review", 0),
         "pending_client_count": counts["pending_client"],
         "approved_count": counts["approved"],
-        "rejected_count": counts["rejected"],
-        "changes_requested_count": counts["changes_requested"],
+        "rejected_count": counts.get("rejected", 0),
+        "changes_requested_count": counts.get("changes_requested", 0),
         "on_hold_count": counts["on_hold"],
     }
 
@@ -1222,7 +1229,9 @@ def reschedule_post(request, workspace_id):
     # publish privilege every other scheduling path gates on (the composer's chip
     # transition, save_post's publish-now branch, REST /schedule). Reject rather
     # than silently degrading the drop to a time-only move.
-    if pp.status in _IMPLICIT_SCHEDULE_STATUSES and not perms.get("publish_directly", False):
+    if (pp.status in _IMPLICIT_SCHEDULE_STATUSES or pp.social_account.platform == "telegram") and not perms.get(
+        "publish_directly", False
+    ):
         return JsonResponse({"error": "You do not have permission to schedule this post."}, status=403)
     if requires_platform_check([pp]):
         return _unconfirmed_delivery(request)
@@ -1237,7 +1246,11 @@ def reschedule_post(request, workspace_id):
     # fail there — an image-only TikTok draft, a pin with no board or image.
     # Checked out here because the ValueError handler below would report it as
     # a bad datetime.
-    if pp.status in _IMPLICIT_SCHEDULE_STATUSES and pp.can_transition_to("scheduled"):
+    if (
+        (pp.status in _IMPLICIT_SCHEDULE_STATUSES and pp.can_transition_to("scheduled"))
+        or pp.social_account.platform == "telegram"
+        or "media" in (post.editor_state or {})
+    ):
         try:
             require_publishable(pp)
         except ValueError as exc:
@@ -1473,9 +1486,15 @@ def bulk_platform_action(request, workspace_id):
                     return JsonResponse({"error": str(exc)}, status=400)
             media_by_post = media_types_by_post({pp.post_id for pp in promoting})
             blocked = []
-            for pp in promoting:
+            moving_channels = [
+                pp
+                for pp in pps
+                if pp.status == "scheduled"
+                and (pp.social_account.platform == "telegram" or "media" in (pp.post.editor_state or {}))
+            ]
+            for pp in [*promoting, *moving_channels]:
                 try:
-                    require_publishable(pp, media_types=media_by_post.get(pp.post_id, set()))
+                    require_publishable(pp, media_types=media_by_post.get(pp.post_id))
                 except ValueError as exc:
                     blocked.append(str(exc))
             if blocked:
@@ -1842,7 +1861,8 @@ def queue_detail(request, workspace_id, queue_id):
         .order_by(F("assigned_slot_datetime").asc(nulls_last=True), "position")
     )
     perms = membership_permissions(request)
-
+    if not _can_manage_queue(request, queue):
+        perms = {}
     return render(
         request,
         "calendar/queue_detail.html",
@@ -1853,9 +1873,18 @@ def queue_detail(request, workspace_id, queue_id):
             # Mirror the checks on queue_reorder and queue_entry_remove, so the
             # controls only render for someone the endpoints will let through.
             "can_reorder": perms.get("create_posts", False) and perms.get("edit_others_posts", False),
-            "removable_entry_ids": {entry.id for entry in entries if can_edit_post(request, entry.post)},
+            "removable_entry_ids": {entry.id for entry in entries if perms and can_edit_post(request, entry.post)},
         },
     )
+
+
+def _can_manage_queue(request, queue):
+    return queue.social_account.platform != "telegram" or membership_permissions(request).get("publish_directly", False)
+
+
+def _require_channel_queue_rights(request, queue):
+    if not _can_manage_queue(request, queue):
+        raise PermissionDenied
 
 
 @login_required
@@ -1866,6 +1895,7 @@ def queue_delete(request, workspace_id, queue_id):
     """Delete a queue."""
     workspace = _get_workspace(request, workspace_id)
     queue = get_object_or_404(Queue, id=queue_id, workspace=workspace)
+    _require_channel_queue_rights(request, queue)
     queue.delete()
 
     if request.htmx:
@@ -1882,6 +1912,7 @@ def queue_reorder(request, workspace_id, queue_id):
     workspace = _get_workspace(request, workspace_id)
     queue = get_object_or_404(Queue, id=queue_id, workspace=workspace)
 
+    _require_channel_queue_rights(request, queue)
     entry_ids_str = request.POST.get("entry_ids", "")
     entry_ids = [s.strip() for s in entry_ids_str.split(",") if s.strip()]
 
@@ -1914,6 +1945,7 @@ def queue_entry_remove(request, workspace_id, queue_id, entry_id):
     if entry is not None:
         require_post_edit(request, entry.post)
 
+        _require_channel_queue_rights(request, entry.queue)
         from .services import remove_from_queue
 
         remove_from_queue(entry)
@@ -1937,6 +1969,7 @@ def queue_entry_reslot(request, workspace_id, queue_id, entry_id):
     )
     require_post_edit(request, entry.post)
 
+    _require_channel_queue_rights(request, entry.queue)
     from .services import QueueFullError, reslot_to_next_available
 
     try:

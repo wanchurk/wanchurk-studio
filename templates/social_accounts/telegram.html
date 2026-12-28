@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block page_title %}Telegram{% endblock %}
+{% block content %}
+<section class="max-w-xl mx-auto rounded-xl border p-6" style="background:var(--surface-card);border-color:var(--border)" hx-history="false">
+  <a href="{% url 'social_accounts:connect' workspace_id=workspace_id %}" class="text-sm text-stone-500">← {% if ui_is_zh %}返回渠道{% else %}Back to channels{% endif %}</a>
+  <h1 class="text-xl font-semibold mt-4 mb-2">{% if ui_is_zh %}连接 Telegram 频道{% else %}Connect a Telegram channel{% endif %}</h1>
+  <p class="text-sm text-stone-600"><bdi><span translate="no">{{ request.workspace.organization.name }}</span></bdi> · <bdi><span translate="no">{{ request.workspace.name }}</span></bdi></p>
+  {% if start_url %}
+  <p class="my-4">{% if ui_is_zh %}打开机器人私聊，点「开始」，选择你可以授权的公开或私密频道。只授予机器人发布消息权限，然后点击私聊中的链接返回此账号确认。{% else %}Open the bot, press Start, and choose a public or private channel you can authorize. Grant only Post Messages, then follow the private reply back to this account to confirm.{% endif %}</p>
+  <a data-telegram-start href="{{ start_url }}" rel="noopener noreferrer" class="inline-flex px-4 py-2 rounded-full bg-orange-600 text-white font-semibold">{% if ui_is_zh %}打开 Telegram{% else %}Open Telegram{% endif %}</a>
+  <p class="text-sm text-stone-500 mt-4">{% if ui_is_zh %}链接 10 分钟内有效，请勿转发。不会发送验证帖。{% else %}Private link · expires in 10 minutes. Do not forward it. No verification post will be sent.{% endif %}</p>
+  {% endif %}
+</section>
+{% endblock %}

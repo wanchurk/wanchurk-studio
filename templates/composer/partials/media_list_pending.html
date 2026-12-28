@@ -1,13 +1,18 @@
-{% load i18n %}
+{% load i18n tt_inbox %}
 {% comment %}
 Pending media thumbnails - shown before a post is saved.
 Context: pending_assets, workspace.
 {% endcomment %}
 
 {% for asset in pending_assets %}
-<div class="media-thumb">
+{% if legacy_repeat %}
+{# An old picker has no document fields. Keep the first thumb in its original position. #}
+<div hx-swap-oob="delete:#media-list .media-thumb:has(input[name='pending_media_ids'][value='{{ asset.id }}']) ~ .media-thumb:has(input[name='pending_media_ids'][value='{{ asset.id }}'])"></div>
+{% endif %}
+<div class="media-thumb"{% if legacy_repeat %}
+     x-init="if ($el.parentElement?.querySelector('input[name=pending_media_ids][value=&quot;{{ asset.id }}&quot;]')?.closest('.media-thumb') !== $el) $el.remove()"{% endif %}>
     {% if asset.is_video %}
-    <video src="{{ asset.file.url }}#t=0.5" data-asset-id="{{ asset.id }}" class="w-full h-full object-cover" muted preload="metadata"></video>
+    <video src="{{ asset.file.url }}#t=0.5" data-asset-id="{{ asset.id }}" data-inbox-version="{% inbox_version asset %}" class="w-full h-full object-cover" muted preload="metadata"></video>
     <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
         <div class="w-5 h-5 rounded-full bg-black/50 flex items-center justify-center">
             <svg class="w-2.5 h-2.5 text-white ml-px" fill="currentColor" viewBox="0 0 20 20"><path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/></svg>
@@ -22,8 +27,8 @@ Context: pending_assets, workspace.
     {% endif %}
     <button type="button" class="remove-btn"
             hx-post="{% url 'composer:remove_pending_media' workspace_id=workspace.id asset_id=asset.id %}"
-            hx-target="#media-list"
-            hx-swap="innerHTML">
+            hx-target="closest .media-thumb"
+            hx-swap="outerHTML">
         <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M6 18L18 6M6 6l12 12"/></svg>
     </button>
     <input type="hidden" name="pending_media_ids" value="{{ asset.id }}">

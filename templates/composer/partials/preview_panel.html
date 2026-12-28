@@ -524,7 +524,7 @@ Context: previews (list of dicts with account, title, caption, first_comment, ch
                 </div>
             </div>
             {% if p.caption %}
-            <div class="text-[13px] leading-relaxed text-stone-700 mb-3 whitespace-pre-wrap break-words">{{ p.truncated_caption|truncatechars:200 }}</div>
+            <div class="text-[13px] leading-relaxed text-stone-700 mb-3 whitespace-pre-wrap break-words">{% if p.account.platform == "telegram" %}<span translate="no">{{ p.truncated_caption|truncatechars:200 }}</span>{% else %}{{ p.truncated_caption|truncatechars:200 }}{% endif %}</div>
             {% else %}
             <div class="text-[13px] text-stone-300 italic mb-3">{% trans "No caption yet…" %}</div>
             {% endif %}

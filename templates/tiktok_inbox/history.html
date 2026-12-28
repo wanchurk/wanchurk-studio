@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}TikTok · {% if ui_is_zh %}收件箱记录{% else %}Inbox history{% endif %}{% endblock %}
+{% block content %}
+<main class="max-w-3xl mx-auto p-6 space-y-5 text-sm text-stone-700" id="tt-inbox-history" hx-history="false">
+    <h1 class="text-xl text-stone-900 font-semibold">{% if ui_is_zh %}我的 TikTok 收件箱记录{% else %}My TikTok inbox transfers{% endif %}</h1>
+    <p><bdi translate="no">{{ account.display_label }} · {{ account.pk|stringformat:'s'|slice:':8' }}</bdi></p>
+    <p>{% if ui_is_zh %}这些记录不计入 Studio 已发布。请本人打开 TikTok 收件箱通知，继续编辑并决定是否发布。{% else %}These transfers do not count as posts published by Studio. Open the notification in your TikTok inbox to finish editing and decide whether to post.{% endif %}</p>
+    <a class="inline-block underline" href="?page={{ page.number }}">{% if ui_is_zh %}刷新本地记录{% else %}Refresh local history{% endif %}</a>
+    {% for row in page %}
+    <article data-tt08-state="{{ row.state }}" class="bg-white border border-stone-200 rounded-xl p-4 space-y-2">
+        <small class="text-stone-600" translate="no">{{ row.created_at|date:'Y-m-d H:i T' }} · {{ row.pk|stringformat:'s'|slice:':8' }}</small>
+        <p class="font-semibold text-stone-900">{{ row.label }}</p>
+        {% if row.reason == 'limited' and row.state != 'limited' %}<p>{% if ui_is_zh %}查询暂时限流。{% else %}Status checks are temporarily rate limited.{% endif %}</p>{% endif %}
+        {% if row.reason == 'authorization' and row.state == 'inbox' %}<p>{% if ui_is_zh %}后续查询未获授权。{% else %}Further status checks are not authorized.{% endif %}</p>{% endif %}
+    </article>
+    {% empty %}<p>{% if ui_is_zh %}此账号还没有你的投递记录。{% else %}You have not sent a video to this account yet.{% endif %}</p>{% endfor %}
+    {% if page.has_previous %}<a class="underline" href="?page={{ page.previous_page_number }}">{% if ui_is_zh %}上一页{% else %}Previous{% endif %}</a>{% endif %}
+    {% if page.has_next %}<a class="underline" href="?page={{ page.next_page_number }}">{% if ui_is_zh %}下一页{% else %}Next{% endif %}</a>{% endif %}
+</main>
+{% endblock %}

@@ -21,8 +21,10 @@ SECRET_KEY = env("SECRET_KEY")
 DEBUG = env("DEBUG")
 ALLOWED_HOSTS = env("ALLOWED_HOSTS")
 APP_URL = env("APP_URL")
-# An opt-in, single-organization pilot. Never infer the tenant from membership order.
 STUDIO_WORDPRESS_ENABLED = env.bool("STUDIO_WORDPRESS_ENABLED", default=False)
+# An opt-in, single-organization pilot. Never infer the tenant from membership order.
+STUDIO_TIKTOK_INBOX_ENABLED = env.bool("STUDIO_TIKTOK_INBOX_ENABLED", default=False)
+STUDIO_TIKTOK_INBOX_ORGANIZATION_ID = env("STUDIO_TIKTOK_INBOX_ORGANIZATION_ID", default="")
 STUDIO_X_ENABLED = env.bool("STUDIO_X_ENABLED", default=False)
 STUDIO_X_ORGANIZATION_ID = env("STUDIO_X_ORGANIZATION_ID", default="")
 STUDIO_X_SITEWIDE = env("STUDIO_X_SITEWIDE", default="") == "1"
@@ -37,6 +39,12 @@ STUDIO_PROSPECT_DESK_GRANTS = env.list("STUDIO_PROSPECT_DESK_GRANTS", default=[]
 STUDIO_SHOPIFY_BLOG_SANDBOX_ENABLED = env.bool("STUDIO_SHOPIFY_BLOG_SANDBOX_ENABLED", default=False)
 STUDIO_DISCORD_ENABLED = env.bool("STUDIO_DISCORD_ENABLED", default=False)
 STUDIO_DISCORD_CLIENT_ID = env("STUDIO_DISCORD_CLIENT_ID", default="")
+
+# One operator-managed bot per deployment. Never use per-tenant OAuth settings.
+STUDIO_TELEGRAM_ENABLED = env.bool("STUDIO_TELEGRAM_ENABLED", default=False)
+STUDIO_TELEGRAM_BOT = env.str("STUDIO_TELEGRAM_BOT", default="")
+STUDIO_TELEGRAM_TOKEN = env.str("STUDIO_TELEGRAM_TOKEN", default="")
+STUDIO_TELEGRAM_WEBHOOK_SECRET = env.str("STUDIO_TELEGRAM_WEBHOOK_SECRET", default="")
 
 # Application definition
 
@@ -81,6 +89,7 @@ LOCAL_APPS = [
     "apps.media_library",
     "apps.composer",
     "apps.shopify_blog",
+    "apps.tiktok_inbox",
     "apps.calendar",
     "apps.publisher",
     "apps.notifications",

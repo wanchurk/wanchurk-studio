@@ -16,6 +16,7 @@ from apps.members.decorators import require_org_role, require_permission
 from .models import MediaAsset, MediaFolder
 from .services import (
     ProtectedAssetError,
+    VersionNotReadyError,
     create_asset,
     create_folder,
     create_version,
@@ -326,6 +327,7 @@ def asset_edit(request, workspace_id, asset_id):
                     file=asset.file,
                     change_description=description,
                     created_by=request.user,
+                    activate=False,
                 )
                 process_image_edit(str(version.id), operations)
 
@@ -342,6 +344,7 @@ def asset_edit(request, workspace_id, asset_id):
                     file=asset.file,
                     change_description=description,
                     created_by=request.user,
+                    activate=False,
                 )
                 process_video_trim(str(version.id), start_seconds, end_seconds)
 
@@ -711,7 +714,26 @@ def version_restore(request, workspace_id, asset_id, version_id):
     )
     version = get_object_or_404(asset.versions, pk=version_id)
 
-    restore_version(asset, version, request.user)
+    try:
+        restore_version(asset, version, request.user)
+    except VersionNotReadyError:
+        from apps.ui_zh.language import is_chinese
+
+        message = (
+            "此版本尚未就绪，请稍后刷新版本列表。"
+            if is_chinese(request)
+            else "This version is not ready. Refresh the version list later."
+        )
+        return JsonResponse({"error": message}, status=409)
+    except ProtectedAssetError:
+        from apps.ui_zh.language import is_chinese
+
+        message = (
+            "这份素材正在审核或发布流程中。请核对相关审批和排期，或另传一份新素材。"
+            if is_chinese(request)
+            else "This asset is protected. Check its approvals and schedule or upload a separate copy."
+        )
+        return JsonResponse({"error": message}, status=409)
 
     if request.htmx:
         versions = asset.versions.all()
@@ -983,6 +1005,7 @@ def shared_asset_edit(request, asset_id):
                     file=asset.file,
                     change_description=description,
                     created_by=request.user,
+                    activate=False,
                 )
                 process_image_edit(str(version.id), operations)
 
@@ -999,6 +1022,7 @@ def shared_asset_edit(request, asset_id):
                     file=asset.file,
                     change_description=description,
                     created_by=request.user,
+                    activate=False,
                 )
                 process_video_trim(str(version.id), start_seconds, end_seconds)
 

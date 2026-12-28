@@ -1634,5 +1634,11 @@
   "Filter accounts": "筛选账号",
   "Search by name or handle": "按名称或账号搜索",
   "Clear filter": "清除筛选",
-  "Disconnect this account": "取消关联此账号"
+  "Disconnect this account": "取消关联此账号",
+  "Telegram supports text and links or one JPEG, PNG or MP4. Check the file and caption length.": "Telegram 支持文字和链接，或一张 JPEG、PNG 图片或一个 MP4 视频。请检查文件和配文长度。",
+  "Telegram permissions could not be verified. Check the connection before trying again.": "未能核实 Telegram 权限。请检查连接后重试。",
+  "Telegram delivery is unconfirmed. Check the channel. Automatic and manual retries for this post are blocked.": "Telegram 投递结果不明，请先检查频道。此帖已禁止自动和手动重发。",
+  "Telegram declined this post. Check channel permissions and media before trying again.": "Telegram 拒绝了这条帖子。请检查频道权限和素材后重试。",
+  "No caption": "无配文",
+  "Review by account": "按账号核对并审批"
 }

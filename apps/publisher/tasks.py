@@ -46,6 +46,14 @@ def run_publish_cycle():
         except Exception:
             logger.error("X processing interrupted. Check local delivery status.")
 
+    if settings.STUDIO_TIKTOK_INBOX_ENABLED:
+        from apps.tiktok_inbox.queue import run_due as run_tiktok_inbox
+
+        try:
+            run_tiktok_inbox()
+        except Exception:
+            logger.error("TikTok inbox check interrupted; submitted videos will not be resent.")
+
     if settings.STUDIO_DISCORD_ENABLED:
         from apps.social_accounts.discord_delivery import run_due
 

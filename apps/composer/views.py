@@ -14,14 +14,14 @@ from dateutil import parser as date_parser
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache, caches
-from django.core.exceptions import PermissionDenied, SuspiciousOperation, ValidationError
+from django.core.exceptions import BadRequest, PermissionDenied, SuspiciousOperation, ValidationError
 from django.db import models, transaction
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.html import strip_tags
+from django.utils.html import format_html, strip_tags
 from django.utils.text import get_text_list
 from django.views.decorators.http import require_GET, require_POST
 
@@ -33,14 +33,16 @@ from apps.common.validators import (
 )
 from apps.media_library.models import MediaAsset
 from apps.media_library.validators import ALLOWED_MIME_TYPES, get_accepted_file_types, sniff_mime
-from apps.members.decorators import membership_permissions, require_permission, require_post_edit
+from apps.members.decorators import can_edit_post, membership_permissions, require_permission, require_post_edit
 from apps.members.models import WorkspaceMembership
 from apps.social_accounts.models import SocialAccount
+from apps.tiktok_inbox import page as inbox_page
 from apps.ui_zh.middleware import lookup
 from apps.workspaces.models import Workspace
 from providers import is_video_only, requires_media
 from providers.tiktok import VALID_PRIVACY_LEVELS as TIKTOK_PRIVACY_LEVELS
 
+from . import editor_sheet, telegram_guard
 from .account_groups import groups_for
 from .forms import ContentCategoryForm, PostForm
 from .idea_groups import ensure_idea_groups
@@ -241,6 +243,253 @@ def _readonly_rejection(request, post):
     )
 
 
+def _account_caption(data, key, platform, previous):
+    if platform == "telegram" or f"caption_mode_{key}" in data:
+        return telegram_guard.channel_caption(data, key, previous, trim=platform == "telegram")
+    # Old ordinary panels sent empty hidden controls for untouched accounts.
+    return data.get(f"override_caption_{key}", "").strip() or previous
+
+
+_COVER_INPUTS = {
+    "youtube": ("thumbnail_asset_id", "yt_thumbnail_asset_id"),
+    "pinterest": ("cover_image_asset_id", "pin_cover_image_asset_id"),
+}
+
+
+def _chosen_cover(data, platform, key, extra):
+    field, prefix = _COVER_INPUTS[platform]
+    name = f"{prefix}_{key}"
+    if name not in data:
+        return (extra or {}).get(field)
+    return data[name].strip().lower() or None
+
+
+def _locked_shared_edit(post, original):
+    """Do not carry an internal decision into a changed client or scheduled draft."""
+    if post.workspace.approval_workflow_mode not in {"required_internal", "required_internal_and_client"}:
+        return False
+    if not original or _base_content_snapshot(post) == original:
+        return False
+    protected = post.platform_posts.select_for_update().filter(
+        status__in=("pending_client", "on_hold", "scheduled", "publishing", "failed")
+    )
+    for row in protected.order_by("pk"):
+        if (
+            row.platform_specific_caption is None
+            and post.caption != original[1]
+            or row.platform_specific_title is None
+            and post.title != original[0]
+            or row.platform_specific_first_comment is None
+            and post.first_comment != original[2]
+            or tuple(post.tags or []) != original[3]
+        ):
+            return True
+    return False
+
+
+def _composer_extra(data, post, account, previous):
+    """Project only the panel sent for this destination. Missing fields are not a reset."""
+    acc_id = str(account.pk)
+    platform = account.platform
+    extra = dict(previous)
+    if platform == "facebook" and f"facebook_panel_{acc_id}" in data:
+        media = list(post.media_attachments.values_list("media_asset__media_type", flat=True)[:2])
+        if data.get(f"facebook_post_type_{acc_id}", "").strip() == "reel" and media == ["video"]:
+            extra["post_type"] = "reel"
+        else:
+            extra.pop("post_type", None)
+    elif platform == "youtube":
+        if f"yt_privacy_status_{acc_id}" in data:
+            privacy = data[f"yt_privacy_status_{acc_id}"]
+            if privacy in ("public", "unlisted", "private"):
+                extra["privacy_status"] = privacy
+        if f"yt_tags_{acc_id}" in data:
+            extra["tags"] = parse_and_truncate_youtube_tag_string(data[f"yt_tags_{acc_id}"])
+        if f"yt_made_for_kids_{acc_id}" in data or f"yt_panel_{acc_id}" in data:
+            extra["self_declared_made_for_kids"] = data.get(f"yt_made_for_kids_{acc_id}") == "true"
+        if f"yt_thumbnail_asset_id_{acc_id}" in data:
+            extra["thumbnail_asset_id"] = _chosen_cover(data, platform, acc_id, previous)
+    elif platform == "pinterest":
+        board_id = data.get(f"pin_board_id_{acc_id}", "").strip()
+        if board_id:
+            extra["board_id"] = board_id
+        for field in ("link_url", "alt_text", "tag_products"):
+            key = f"pin_{field}_{acc_id}"
+            if key in data:
+                extra[field] = data[key].strip() or None
+        for field, prefix in (("allow_comments", "pin_allow_comments"), ("show_similar_products", "pin_show_similar")):
+            key = f"{prefix}_{acc_id}"
+            if key in data or f"pin_panel_{acc_id}" in data:
+                extra[field] = data.get(key) == "true"
+        if f"pin_cover_image_asset_id_{acc_id}" in data:
+            extra["cover_image_asset_id"] = _chosen_cover(data, platform, acc_id, previous)
+    elif platform == "tiktok" and f"tiktok_privacy_level_{acc_id}" in data:
+        # Only rebuild extras when the TikTok panel was part of the form,
+        # so non-composer saves can't wipe a previously chosen privacy level.
+        privacy = data.get(f"tiktok_privacy_level_{acc_id}", "").strip()
+        if privacy not in TIKTOK_PRIVACY_LEVELS:
+            # An empty/invalid submit (required-validation bypassed) must
+            # not wipe a previously saved choice.
+            privacy = previous.get("privacy_level", "")
+        # Comment / Duet / Stitch are independent interaction settings —
+        # TikTok's UX guidelines require a separate toggle per interaction,
+        # each greyed out on its own when the creator disabled it.
+        extra = {
+            **previous,
+            "disable_comment": data.get(f"tiktok_allow_comment_{acc_id}") != "true",
+            "disable_duet": data.get(f"tiktok_allow_duet_{acc_id}") != "true",
+            "disable_stitch": data.get(f"tiktok_allow_stitch_{acc_id}") != "true",
+            "brand_organic_toggle": data.get(f"tiktok_brand_organic_{acc_id}") == "true",
+            "brand_content_toggle": data.get(f"tiktok_brand_content_{acc_id}") == "true",
+            "is_aigc": data.get(f"tiktok_is_aigc_{acc_id}") == "true",
+        }
+        if privacy:
+            extra["privacy_level"] = privacy
+        # Cover frame timestamp from the composer's frame picker; omitted
+        # when blank/invalid so TikTok falls back to the first frame.
+        # Parse with int() rather than str.isdigit() — isdigit() accepts
+        # non-ASCII digits (e.g. "²", "١٢") that int() then rejects with an
+        # unhandled ValueError.
+        cover_ms = data.get(f"tiktok_video_cover_timestamp_ms_{acc_id}", "").strip()
+        if f"tiktok_video_cover_timestamp_ms_{acc_id}" in data:
+            extra.pop("video_cover_timestamp_ms", None)
+        if cover_ms:
+            try:
+                cover_ms_val = int(cover_ms)
+            except ValueError:
+                cover_ms_val = -1
+            if cover_ms_val >= 0:
+                extra["video_cover_timestamp_ms"] = cover_ms_val
+    return extra
+
+
+def _account_values(data, post, row, account):
+    key = str(account.pk)
+
+    def override(field, existing):
+        name = f"override_{field}_{key}"
+        if name not in data:
+            return existing
+        return data[name].strip() or None
+
+    return (
+        override("title", row.platform_specific_title),
+        _account_caption(data, key, account.platform, row.platform_specific_caption),
+        override("comment", row.platform_specific_first_comment),
+        _composer_extra(data, post, account, row.platform_extra or {}),
+    )
+
+
+def _delivery_values(platform, shared, fields):
+    """Compare the values the publisher uses, including inherited tags and optional panel defaults."""
+    title, caption, comment, extra = fields
+    options = {"tags": list(shared[3])}
+    if platform == "youtube":
+        options.update(privacy_status="public", self_declared_made_for_kids=False, thumbnail_asset_id=None)
+    elif platform == "pinterest":
+        options.update(
+            allow_comments=True,
+            show_similar_products=True,
+            link_url=None,
+            alt_text=None,
+            tag_products=None,
+            cover_image_asset_id=None,
+        )
+    options.update(extra or {})
+    return (
+        shared[0] if title is None else title,
+        shared[1] if caption is None else caption,
+        shared[2] if comment is None else comment,
+        options,
+    )
+
+
+def _check_ordinary_material(request, post, selected, original):
+    from apps.media_library.services import cover_assets
+    from apps.ui_zh.language import is_chinese
+
+    chosen = SocialAccount.objects.filter(
+        pk__in=selected, workspace=post.workspace, platform__in=_COVER_INPUTS
+    ).order_by("pk")
+    for account in chosen:
+        field, _ = _COVER_INPUTS[account.platform]
+        cover = _chosen_cover(request.POST, account.platform, str(account.pk), {})
+        if cover:
+            assets = cover_assets(post.workspace, {field: cover}, lock=True)
+            if not assets.get(field) or not editor_sheet.usable(assets.values()):
+                return telegram_guard.missing_media(request, channel=False)
+    if post._state.adding:
+        return None
+    post._reviewed_values = {}
+    for row in (
+        post.platform_posts.select_for_update(of=("self",))
+        .select_related("social_account")
+        .filter(social_account_id__in=selected)
+        .exclude(social_account__platform="telegram")
+        .order_by("pk")
+    ):
+        platform = row.social_account.platform
+        prior = (
+            row.platform_specific_title,
+            row.platform_specific_caption,
+            row.platform_specific_first_comment,
+            row.platform_extra,
+        )
+        values = _account_values(request.POST, post, row, row.social_account)
+        baseline = _delivery_values(platform, original, prior)
+        shared = _base_content_snapshot(post)
+        effective = _delivery_values(platform, shared, values)
+        changed = baseline != effective
+        # Clearing an override that matched the old shared value may now
+        # expose a different shared value in this very same request.
+        changed_override = changed and (
+            prior[:3] != values[:3] or baseline != _delivery_values(platform, original, values)
+        )
+        action = request.POST.get("action")
+        if row.status == "approved" and action in {"add_to_queue", "add_to_queue_priority"} and changed:
+            text = (
+                "请先保存改动并重新送审，再加入队列。"
+                if is_chinese(request)
+                else "Save the changes and get approval again before adding to the queue."
+            )
+            return JsonResponse({"errors": {"approval": text}}, status=400)
+        if row.status in telegram_guard.LOCKED | {"published", "pending_review"} and changed_override:
+            # Failed, unscheduled drafts in a workspace without review may
+            # still correct their own settings. Never reuse a past approval.
+            repairing = (
+                row.status == "failed"
+                and action == "save_draft"
+                and _get_account_scope(request) == str(row.social_account_id)
+                and post.workspace.approval_workflow_mode == "none"
+                and not row.scheduled_at
+                and not post.scheduled_at
+                and not post.queue_entries.exists()
+                and not post.approval_actions.filter(action="approved").exists()
+            )
+            if not repairing:
+                return telegram_guard.frozen_error(request)
+        if row.status == "approved" and changed:
+            if changed_override and (
+                action in _DIRECT_SCHEDULE_ACTIONS
+                or row.scheduled_at
+                or post.scheduled_at
+                or post.queue_entries.exists()
+            ):
+                return _shared_review_error(request)
+            if changed_override or action in {"submit_for_approval", "resubmit_for_approval"}:
+                post._channel_recheck = {*getattr(post, "_channel_recheck", ()), row.pk}
+        # Preserve the exact signed fields when the displayed defaults are equivalent.
+        if (
+            not changed
+            and row.status not in {"draft", "rejected", "changes_requested"}
+            and prior[:3] == values[:3]
+            and _delivery_values(platform, shared, prior) == effective
+        ):
+            values = prior
+        post._reviewed_values[row.pk] = values
+    return None
+
+
 def _sync_platform_posts(request, post, workspace, initial_status=None):
     """Sync platform post selections from form data.
 
@@ -264,105 +513,36 @@ def _sync_platform_posts(request, post, workspace, initial_status=None):
             social_account=account,
             defaults=defaults,
         )
-        override_title = request.POST.get(f"override_title_{acc_id}", "").strip()
-        override_caption = request.POST.get(f"override_caption_{acc_id}", "").strip()
-        override_comment = request.POST.get(f"override_comment_{acc_id}", "").strip()
-        pp.platform_specific_title = override_title if override_title else None
-        pp.platform_specific_caption = override_caption if override_caption else None
-        pp.platform_specific_first_comment = override_comment if override_comment else None
+        before = (
+            pp.status,
+            pp.platform_specific_title,
+            pp.platform_specific_caption,
+            pp.platform_specific_first_comment,
+            pp.platform_extra,
+        )
+        if pp.pk in getattr(post, "_channel_recheck", ()) and request.POST.get("action") not in {
+            "submit_for_approval",
+            "resubmit_for_approval",
+        }:
+            pp.transition_to("pending_review")
+        proposed = getattr(post, "_reviewed_values", {}).get(pp.pk)
+        if proposed is None:
+            proposed = _account_values(request.POST, post, pp, account)
+        (
+            pp.platform_specific_title,
+            pp.platform_specific_caption,
+            pp.platform_specific_first_comment,
+            pp.platform_extra,
+        ) = proposed
 
-        # Per-platform extras
-        if account.platform == "facebook" and f"facebook_panel_{acc_id}" in request.POST:
-            # Gated on the panel's hidden marker, which the composer renders for
-            # every selected Facebook account regardless of media: that keeps a
-            # non-composer save from wiping extras it never rendered, while
-            # still letting a composer save clear a hint whose video is gone.
-            #
-            # The Reel selector itself is omitted when the attachment set is not
-            # exactly one video. Clearing an earlier choice in that case is what
-            # stops removing or replacing media from leaving a stale Reel hint
-            # that sends a text or image post to Facebook's Reel endpoint.
-            extra = {**(pp.platform_extra or {})}
-            facebook_post_type = request.POST.get(f"facebook_post_type_{acc_id}", "").strip()
-            media_types = list(post.media_attachments.values_list("media_asset__media_type", flat=True)[:2])
-            has_exactly_one_video = media_types == ["video"]
-            if facebook_post_type == "reel" and has_exactly_one_video:
-                extra["post_type"] = "reel"
-            else:
-                # Only the deviation from the default is worth storing. A lone
-                # video already infers PostType.VIDEO at publish time, so a
-                # "video" hint restates what the media says and can only go
-                # wrong: if the attachment is later swapped for an image
-                # through the media endpoints, the hint would still route it to
-                # Facebook's video endpoint. Choosing regular video therefore
-                # clears the hint rather than recording it.
-                extra.pop("post_type", None)
-            pp.platform_extra = extra
-
-        elif account.platform == "youtube":
-            tags_list = parse_and_truncate_youtube_tag_string(request.POST.get(f"yt_tags_{acc_id}", ""))
-            privacy_status = request.POST.get(f"yt_privacy_status_{acc_id}", "public")
-            if privacy_status not in ("public", "unlisted", "private"):
-                privacy_status = "public"
-            thumb_id = request.POST.get(f"yt_thumbnail_asset_id_{acc_id}", "").strip() or None
-            pp.platform_extra = {
-                "privacy_status": privacy_status,
-                "self_declared_made_for_kids": request.POST.get(f"yt_made_for_kids_{acc_id}") == "true",
-                "tags": tags_list,
-                "thumbnail_asset_id": thumb_id,
-            }
-
-        elif account.platform == "pinterest":
-            board_id = request.POST.get(f"pin_board_id_{acc_id}", "").strip()
-            if not board_id:
-                board_id = (pp.platform_extra or {}).get("board_id") or None
-            pp.platform_extra = {
-                "board_id": board_id,
-                "link_url": request.POST.get(f"pin_link_url_{acc_id}", "").strip() or None,
-                "alt_text": request.POST.get(f"pin_alt_text_{acc_id}", "").strip() or None,
-                "tag_products": request.POST.get(f"pin_tag_products_{acc_id}", "").strip() or None,
-                "allow_comments": request.POST.get(f"pin_allow_comments_{acc_id}") == "true",
-                "show_similar_products": request.POST.get(f"pin_show_similar_{acc_id}") == "true",
-                "cover_image_asset_id": request.POST.get(f"pin_cover_image_asset_id_{acc_id}", "").strip() or None,
-            }
-
-        elif account.platform == "tiktok" and f"tiktok_privacy_level_{acc_id}" in request.POST:
-            # Only rebuild extras when the TikTok panel was part of the form,
-            # so non-composer saves can't wipe a previously chosen privacy level.
-            privacy = request.POST.get(f"tiktok_privacy_level_{acc_id}", "").strip()
-            if privacy not in TIKTOK_PRIVACY_LEVELS:
-                # An empty/invalid submit (required-validation bypassed) must
-                # not wipe a previously saved choice.
-                privacy = (pp.platform_extra or {}).get("privacy_level", "")
-            # Comment / Duet / Stitch are independent interaction settings —
-            # TikTok's UX guidelines require a separate toggle per interaction,
-            # each greyed out on its own when the creator disabled it.
-            extra = {
-                "disable_comment": request.POST.get(f"tiktok_allow_comment_{acc_id}") != "true",
-                "disable_duet": request.POST.get(f"tiktok_allow_duet_{acc_id}") != "true",
-                "disable_stitch": request.POST.get(f"tiktok_allow_stitch_{acc_id}") != "true",
-                "brand_organic_toggle": request.POST.get(f"tiktok_brand_organic_{acc_id}") == "true",
-                "brand_content_toggle": request.POST.get(f"tiktok_brand_content_{acc_id}") == "true",
-                "is_aigc": request.POST.get(f"tiktok_is_aigc_{acc_id}") == "true",
-            }
-            if privacy:
-                extra["privacy_level"] = privacy
-            # Cover frame timestamp from the composer's frame picker; omitted
-            # when blank/invalid so TikTok falls back to the first frame.
-            # Parse with int() rather than str.isdigit() — isdigit() accepts
-            # non-ASCII digits (e.g. "²", "١٢") that int() then rejects with an
-            # unhandled ValueError.
-            cover_ms = request.POST.get(f"tiktok_video_cover_timestamp_ms_{acc_id}", "").strip()
-            if cover_ms:
-                try:
-                    cover_ms_val = int(cover_ms)
-                except ValueError:
-                    cover_ms_val = -1
-                if cover_ms_val >= 0:
-                    extra["video_cover_timestamp_ms"] = cover_ms_val
-            pp.platform_extra = extra
-
-        pp.save()
+        if before != (
+            pp.status,
+            pp.platform_specific_title,
+            pp.platform_specific_caption,
+            pp.platform_specific_first_comment,
+            pp.platform_extra,
+        ):
+            pp.save()
 
 
 def _validate_pinterest_board_selection(request, post, workspace):
@@ -451,8 +631,12 @@ def _composer_media_types(request, post, workspace) -> set[str]:
     # A post that has never been saved keeps its uploads in the session until
     # save_post attaches them, after this check has run.
     if post._state.adding:
-        pending_ids = request.session.get(f"pending_media_{workspace.id}", [])
-        media_types |= usable_media_types(MediaAsset.objects.filter(id__in=pending_ids, workspace=workspace))
+        pending_ids = editor_sheet.pending(request, workspace)
+        media_types |= usable_media_types(
+            MediaAsset.objects.for_workspace_with_shared(workspace.id, workspace.organization_id).filter(
+                id__in=pending_ids
+            )
+        )
     return media_types
 
 
@@ -671,6 +855,13 @@ def compose(request, workspace_id, post_id=None):
         # reuses the same match but falls back to every child — see _gated_children.
         scoped_platform_posts = _match_scope(platform_post_list, account_filter)
         selected_account_ids = [pp.social_account_id for pp in scoped_platform_posts]
+        saved_channels = (post.editor_state or {}).get("captions", {})
+        if saved_channels and not account_filter:
+            selected_account_ids.extend(
+                SocialAccount.objects.filter(workspace=workspace, pk__in=saved_channels.keys())
+                .exclude(pk__in=selected_account_ids)
+                .values_list("pk", flat=True)
+            )
         media_attachments = post.media_attachments.select_related("media_asset").all()
         platform_extras = {str(pp.social_account_id): (pp.platform_extra or {}) for pp in platform_post_list}
         template_data = None
@@ -710,8 +901,6 @@ def compose(request, workspace_id, post_id=None):
     # the session as the user adds files.
     from apps.media_library.models import MediaAsset
 
-    session_key = f"pending_media_{workspace.id}"
-    request.session.pop(session_key, None)
     pending_assets = MediaAsset.objects.none()
 
     from apps.social_accounts.discord import available as discord_available
@@ -765,9 +954,17 @@ def compose(request, workspace_id, post_id=None):
         if not post_id and social_accounts.exists():
             selected_account_ids = [account_filter]
 
-    # Platform character limits for JS
+    # An existing disconnected channel still needs its caption-mode field.
+    # Preserve its editor metadata without offering it in the account picker.
     char_limits = {}
-    for acc in social_accounts:
+    editor_accounts = list(social_accounts)
+    if post and selected_account_ids:
+        editor_accounts.extend(
+            SocialAccount.objects.filter(workspace=workspace, platform="telegram", pk__in=selected_account_ids).exclude(
+                connection_status=SocialAccount.ConnectionStatus.CONNECTED
+            )
+        )
+    for acc in editor_accounts:
         cfg = dict(acc.field_config)
         cfg["supports_first_comment"] = acc.supports_first_comment()
         # The label reaches Alpine as data and never becomes a text node, so the
@@ -831,8 +1028,10 @@ def compose(request, workspace_id, post_id=None):
     # Approval workflow context
     workflow_mode = workspace.approval_workflow_mode
     # A read-only post is done with the workflow — neither button applies.
-    show_resubmit_button = not post_is_readonly and any(
-        pp.status in ("changes_requested", "rejected", "approved") for pp in platform_post_list
+    show_resubmit_button = (
+        not post_is_readonly
+        and not any(pp.status == "draft" for pp in scoped_platform_posts)
+        and any(pp.status in ("changes_requested", "rejected", "approved") for pp in scoped_platform_posts)
     )
     # Fresh drafts get "Submit for Approval"; posts already in the workflow
     # (changes-requested / rejected / approved-but-edited) get "Resubmit" instead.
@@ -930,20 +1129,59 @@ def compose(request, workspace_id, post_id=None):
         if cid and cid in asset_url_map:
             extra["cover_image_url"] = asset_url_map[cid]
 
+    from apps.tiktok_inbox.views import cards
+
+    inbox_cards = [] if post_is_readonly else cards(request, workspace, social_accounts, post)
     groups_ctx = groups_for(request, social_accounts, scoped=bool(account_filter), readonly=post_is_readonly)
+    recovery = editor_sheet.recovery_state(post) if not post_is_readonly else ""
     context = {
         "workspace": workspace,
         "post": post,
         "form": form,
         "social_accounts": social_accounts,
+        "composer_sheet": editor_sheet.issue(
+            request,
+            workspace,
+            post,
+            recovery=recovery,
+            targets=selected_account_ids if post and not account_filter else (),
+        ),
+        "missing_draft_media": bool(recovery),
+        "channel_review_required": any(
+            pp.status in ("pending_review", "pending_client") for pp in scoped_platform_posts
+        ),
         "discord_channels": discord_channels,
         "wp_channels": wp_channels,
         "x_channels": x_channels,
+        "tiktok_inboxes": inbox_cards,
+        "tiktok_inbox_sendable": any(item["proof"] for item in inbox_cards),
+        "inbox_page": next((item["page"] for item in inbox_cards if item["proof"]), ""),
         "account_groups": groups_ctx["groups"],
         "can_manage_account_groups": groups_ctx["can_manage"],
         "account_groups_url": reverse("composer:account_groups", kwargs={"workspace_id": workspace.id}),
         "selected_account_ids": [str(aid) for aid in selected_account_ids],
         "platform_extras": platform_extras,
+        "channel_titles": {
+            str(row.social_account_id): row.platform_specific_title
+            for row in scoped_platform_posts
+            if row.platform_specific_title is not None
+        },
+        "channel_captions": {
+            **(
+                {
+                    k: v
+                    for k, v in saved_channels.items()
+                    if v is not None and k in {str(i) for i in selected_account_ids}
+                }
+                if post
+                else {}
+            ),
+            **{
+                str(row.social_account_id): row.platform_specific_caption
+                for row in scoped_platform_posts
+                if row.platform_specific_caption is not None
+            },
+        },
         "media_attachments": media_attachments,
         "media_items": media_items,
         "char_limits": char_limits,
@@ -979,7 +1217,11 @@ def compose(request, workspace_id, post_id=None):
         # the bytes, through the media library), not every image/* and video/*.
         "media_input_accept": get_accepted_file_types("image", "video"),
     }
-    return render(request, "composer/compose.html", context)
+    response = render(request, "composer/compose.html", context)
+    if inbox_cards:
+        response["Cache-Control"] = "private, no-store"
+        response["Referrer-Policy"] = "same-origin"
+    return response
 
 
 def _transition_post_children(post, target, *, allow_via_draft=True, only=None):
@@ -1022,12 +1264,34 @@ def _transition_post_children(post, target, *, allow_via_draft=True, only=None):
     return moved, skipped
 
 
+def _protect_other_reviews(post, scope):
+    """The shared fields cannot be rewritten by a scoped editor behind a sibling's approval."""
+    return (
+        post.platform_posts.select_for_update()
+        .exclude(social_account_id=scope)
+        .filter(status__in=("approved", "pending_client", "pending_review", "on_hold", "scheduled", "publishing"))
+        .exists()
+    )
+
+
+def _shared_review_error(request):
+    return telegram_guard.reject(
+        request,
+        "Another account is under review or scheduled. Keep the shared fields unchanged or edit the full post.",
+        "其他账号稿已送审、批准或排期。请保留共享内容，或打开整篇帖子编辑。",
+    )
+
+
 def _base_content_snapshot(post):
     """Reviewable base content used to detect edits to an approved post."""
     return (post.title, post.caption, post.first_comment, tuple(post.tags or []))
 
 
-def _revert_approved_to_review(post):
+def _other_shared_edits(post, previous):
+    return (post.title, post.first_comment, tuple(post.tags or [])) != (previous[0], previous[2], previous[3])
+
+
+def _revert_approved_to_review(post, previous=None):
     """Option A: editing an approved post's content sends it back for re-approval.
 
     Silently reverts any ``approved`` children to ``pending_review`` so edited
@@ -1036,7 +1300,11 @@ def _revert_approved_to_review(post):
     plain saves/autosaves.) Returns the reverted children.
     """
     reverted = []
-    for pp in post.platform_posts.all():
+    rows = post.platform_posts.select_for_update().filter(status="approved").order_by("pk")
+    if previous is not None and not _other_shared_edits(post, previous):
+        # A NULL caption inherits; an intentionally blank string does not.
+        rows = rows.filter(platform_specific_caption__isnull=True)
+    for pp in rows:
         if pp.status == "approved" and pp.can_transition_to("pending_review"):
             pp.transition_to("pending_review")
             pp.save(update_fields=[*PlatformPost.TRANSITION_FIELDS, "updated_at"])
@@ -1100,9 +1368,14 @@ def _capture_proposed_publish_at(post, post_id, workspace, form, *, clear_when_b
 @login_required
 @require_permission("create_posts")
 @require_POST
+@transaction.atomic
 def save_post(request, workspace_id, post_id=None):
     """Save or update a post (draft, schedule, or publish action)."""
     workspace = _get_workspace(request, workspace_id)
+    inbox_page.validate_form(request, workspace, post_id)
+    conflict = editor_sheet.claim(request, workspace, post_id)
+    if conflict is not None:
+        return conflict
     action = request.POST.get("action", "save_draft")
     selected = _parse_selected_account_ids(request.POST.get("selected_accounts", ""))
     if SocialAccount.objects.filter(workspace=workspace, platform="wordpress", id__in=selected).exists():
@@ -1125,7 +1398,7 @@ def save_post(request, workspace_id, post_id=None):
         )
 
     if post_id:
-        post = get_object_or_404(Post, id=post_id, workspace=workspace)
+        post = get_object_or_404(Post.objects.select_for_update(), id=post_id, workspace=workspace)
         # Enforce edit permissions: authors can edit their own, others need edit_others_posts
         membership = request.workspace_membership
         perms = membership.effective_permissions if membership else {}
@@ -1137,6 +1410,9 @@ def save_post(request, workspace_id, post_id=None):
         readonly_error = _readonly_rejection(request, post)
         if readonly_error is not None:
             return readonly_error
+        stale = editor_sheet.stale(request, post)
+        if stale is not None:
+            return stale
         _orig_content = _base_content_snapshot(post)
         form = PostForm(request.POST, instance=post)
     else:
@@ -1144,6 +1420,18 @@ def save_post(request, workspace_id, post_id=None):
         form = PostForm(request.POST)
 
     # Before anything is saved: a refused schedule must not half-apply.
+    scope = _get_account_scope(request)
+    if (
+        scope
+        and action in {"submit_for_approval", "resubmit_for_approval"}
+        and (
+            not post_id
+            or len(selected) != 1
+            or uuid.UUID(selected[0]) != uuid.UUID(scope)
+            or not post.platform_posts.filter(social_account_id=scope).exists()
+        )
+    ):
+        return HttpResponse(status=409)
     approval_error = _approval_gate_rejection(request, workspace, post_id, action)
     if approval_error is not None:
         return approval_error
@@ -1153,8 +1441,21 @@ def save_post(request, workspace_id, post_id=None):
 
     post = form.save(commit=False)
     post.workspace = workspace
+    if post_id and scope and _orig_content != _base_content_snapshot(post) and _protect_other_reviews(post, scope):
+        return _shared_review_error(request)
     if not post_id:
         post.author = request.user
+        if hasattr(request, "composer_new_id"):
+            post.pk = request.composer_new_id
+    if post.editor_state and "captions" in post.editor_state:
+        post.editor_state = {
+            **post.editor_state,
+            "captions": {k: v for k, v in post.editor_state["captions"].items() if scope and k != scope},
+        }
+    # Resolve both generations of form before *any* branch saves a parent.
+    # Unrelated session picks must stay untouched, including on a full queue.
+    is_commit = action in _PUBLISH_COMMITTING_ACTIONS
+    assets = editor_sheet.submission_assets(request, post, workspace)
 
     pinterest_board_error = _validate_pinterest_board_selection(request, post, workspace)
     if pinterest_board_error is not None:
@@ -1163,6 +1464,36 @@ def save_post(request, workspace_id, post_id=None):
     media_error = _validate_required_media(request, post, workspace, action)
     if media_error is not None:
         return media_error
+    if assets is None or (is_commit and not editor_sheet.usable(assets)):
+        is_channel = SocialAccount.objects.filter(workspace=workspace, platform="telegram", pk__in=selected).exists()
+        return telegram_guard.missing_media(request, channel=is_channel)
+    uploads = [] if post_id else assets
+    editor_sheet.mark_writer(request, post)
+
+    channel_queues = (
+        _resolve_queues_for_post(request.POST.get("queue_id"), workspace, request.POST)
+        if action in {"add_to_queue", "add_to_queue_priority"}
+        else []
+    )
+    channel_error = telegram_guard.check_form(
+        request,
+        post,
+        workspace,
+        _orig_content,
+        direct=action in _DIRECT_SCHEDULE_ACTIONS,
+        committing=is_commit,
+        assets=assets,
+        ids=_parse_selected_account_ids(request.POST.get("selected_accounts", "")),
+        scope=_get_account_scope(request),
+        queues=channel_queues,
+    )
+    if channel_error is not None:
+        return channel_error
+    if post_id and _locked_shared_edit(post, _orig_content):
+        return telegram_guard.frozen_error(request)
+    ordinary_error = _check_ordinary_material(request, post, selected, _orig_content)
+    if ordinary_error is not None:
+        return ordinary_error
 
     # Handle action — note that Post itself no longer carries an editorial
     # status: every transition below operates on the PlatformPost children,
@@ -1209,8 +1540,7 @@ def save_post(request, workspace_id, post_id=None):
 
         from apps.calendar.services import QueueFullError, add_to_queue
 
-        queue_id = request.POST.get("queue_id")
-        queues = _resolve_queues_for_post(queue_id, workspace, request.POST)
+        queues = channel_queues
         if not queues:
             return JsonResponse({"errors": {"queue": "No active queue found for the selected channel."}}, status=400)
         # Queueing assigns real per-platform slots below — drop any proposal.
@@ -1218,6 +1548,7 @@ def save_post(request, workspace_id, post_id=None):
         post.save()
         # Ensure PlatformPost rows exist for every selected account before the
         # queue service writes per-platform scheduled_at values.
+        telegram_guard.attach_first_uploads(request, post, uploads, queued=True)
         _sync_platform_posts(request, post, workspace, initial_status="draft")
         # "Next Available" always places the post in the queue's soonest open
         # slot. It deliberately ignores the Schedule-panel date/time: those
@@ -1234,7 +1565,12 @@ def save_post(request, workspace_id, post_id=None):
                 # Transition every child whose scheduled_at was filled in.
                 _transition_post_children(post, "scheduled", only=_scoped_platform_post_ids(request, post))
         except QueueFullError:
+            # The sheet UUID must be reusable. Roll back parent, post media,
+            # deliveries and all slot assignments, not just the last queue.
+            transaction.set_rollback(True)
             return JsonResponse({"errors": {"queue": _QUEUE_FULL_MSG}}, status=400)
+        if uploads:
+            editor_sheet.consume(request, workspace, [str(asset.pk) for asset in uploads])
         _save_version(post, request.user)
         if request.htmx:
             return HttpResponse(
@@ -1250,13 +1586,13 @@ def save_post(request, workspace_id, post_id=None):
 
         from apps.calendar.services import QueueFullError, add_to_queue
 
-        queue_id = request.POST.get("queue_id")
-        queues = _resolve_queues_for_post(queue_id, workspace, request.POST)
+        queues = channel_queues
         if not queues:
             return JsonResponse({"errors": {"queue": "No active queue found for the selected channel."}}, status=400)
         # Queueing assigns real per-platform slots below — drop any proposal.
         post.proposed_publish_at = None
         post.save()
+        telegram_guard.attach_first_uploads(request, post, uploads, queued=True)
         _sync_platform_posts(request, post, workspace, initial_status="draft")
         try:
             # One transaction across every queue (see add_to_queue above).
@@ -1265,7 +1601,12 @@ def save_post(request, workspace_id, post_id=None):
                     add_to_queue(post, q, priority=True)
                 _transition_post_children(post, "scheduled", only=_scoped_platform_post_ids(request, post))
         except QueueFullError:
+            # The sheet UUID must be reusable. Roll back parent, post media,
+            # deliveries and all slot assignments, not just the last queue.
+            transaction.set_rollback(True)
             return JsonResponse({"errors": {"queue": _QUEUE_FULL_MSG}}, status=400)
+        if uploads:
+            editor_sheet.consume(request, workspace, [str(asset.pk) for asset in uploads])
         _save_version(post, request.user)
         if request.htmx:
             return HttpResponse(
@@ -1276,34 +1617,35 @@ def save_post(request, workspace_id, post_id=None):
                 },
             )
         return redirect("composer:compose_edit", workspace_id=workspace.id, post_id=post.id)
-    elif action == "submit_for_approval":
+    elif action in {"submit_for_approval", "resubmit_for_approval"}:
         # Save post first so it has a PK, then delegate to approval service
         _capture_proposed_publish_at(post, post_id, workspace, form, clear_when_blank=False)
         post.save()
         # Sync platform posts before submitting
+        telegram_guard.attach_first_uploads(request, post, uploads)
         _sync_platform_posts(request, post, workspace, initial_status="draft")
         _save_version(post, request.user)
-        from apps.approvals.services import submit_for_review
+        from apps.approvals.services import resubmit_post, submit_for_review
 
-        submit_for_review(post, request.user, workspace)
-        if request.htmx:
-            return HttpResponse(
-                status=204,
-                headers={
-                    "HX-Trigger": json.dumps({"postSaved": {"postId": str(post.id), "status": post.status}}),
-                    "X-Platform-Statuses": json.dumps(_platform_status_map(post)),
-                },
-            )
-        return redirect("composer:compose_edit", workspace_id=workspace.id, post_id=post.id)
-    elif action == "resubmit_for_approval":
-        # Resubmit after changes requested or rejection
-        _capture_proposed_publish_at(post, post_id, workspace, form, clear_when_blank=False)
-        post.save()
-        _sync_platform_posts(request, post, workspace, initial_status="draft")
-        _save_version(post, request.user)
-        from apps.approvals.services import resubmit_post
-
-        resubmit_post(post, request.user, workspace)
+        scope = _get_account_scope(request)
+        if scope:
+            # The parent may contain already approved siblings. Route even a
+            # stale resubmit button by the selected row's locked current state.
+            target = post.platform_posts.select_for_update().get(social_account_id=scope)
+            if target.status == "draft":
+                submit_for_review(target, request.user, workspace)
+            elif target.status in {"changes_requested", "rejected", "approved"}:
+                resubmit_post(target, request.user, workspace)
+        else:
+            # An older full form can say Resubmit even though a draft was
+            # added later. Resolve targets from the locked rows, not the label.
+            rows = list(post.platform_posts.select_for_update().order_by("pk"))
+            changed_ids = getattr(post, "_channel_recheck", set())
+            has_pending_work = any(r.status in {"draft", "changes_requested", "rejected"} for r in rows)
+            if has_pending_work or changed_ids:
+                submit_for_review(post, request.user, workspace, composer_changes=changed_ids)
+            elif action == "resubmit_for_approval" and rows and all(r.status == "approved" for r in rows):
+                resubmit_post(post, request.user, workspace)
         if request.htmx:
             return HttpResponse(
                 status=204,
@@ -1322,24 +1664,7 @@ def save_post(request, workspace_id, post_id=None):
 
     post.save()
 
-    # Attach pending session media for new posts
-    if not post_id:
-        from apps.media_library.models import MediaAsset as _MediaAsset
-
-        session_key = f"pending_media_{workspace.id}"
-        pending_ids = request.session.get(session_key, [])
-        if pending_ids:
-            for idx, asset_id in enumerate(pending_ids):
-                try:
-                    asset = _MediaAsset.objects.get(id=asset_id, workspace=workspace)
-                    PostMedia.objects.get_or_create(
-                        post=post,
-                        media_asset=asset,
-                        defaults={"position": idx},
-                    )
-                except _MediaAsset.DoesNotExist:
-                    continue
-            del request.session[session_key]
+    telegram_guard.attach_first_uploads(request, post, uploads)
 
     # Sync any new tags to the Tag model
     _sync_tags_to_model(workspace, post.tags)
@@ -1397,7 +1722,7 @@ def save_post(request, workspace_id, post_id=None):
     # push the just-edited (no-longer-approved) content straight to scheduled.
     # Only ``approved`` children are reverted; anything else is a no-op.
     content_changed = _orig_content is not None and _base_content_snapshot(post) != _orig_content
-    reverted_ids = {str(pp.id) for pp in _revert_approved_to_review(post)} if content_changed else set()
+    reverted_ids = {str(pp.id) for pp in _revert_approved_to_review(post, _orig_content)} if content_changed else set()
 
     # Move existing children to the requested target state (no-op for save_draft —
     # children that are already mid-workflow stay put). Children just reverted for
@@ -1485,6 +1810,7 @@ def _unschedule_drafted_child(pp):
 @login_required
 @require_permission("create_posts")
 @require_POST
+@transaction.atomic
 def transition_platform_post(request, workspace_id, post_id, platform_post_id):
     """Transition a single PlatformPost to a target editorial status.
 
@@ -1495,11 +1821,12 @@ def transition_platform_post(request, workspace_id, post_id, platform_post_id):
     ``publish_directly`` for scheduled.
     """
     workspace = _get_workspace(request, workspace_id)
+    parent = get_object_or_404(Post.objects.select_for_update(), pk=post_id, workspace=workspace)
     pp = get_object_or_404(
-        PlatformPost.objects.select_related("post", "social_account"),
+        PlatformPost.objects.select_for_update(of=("self",)).select_related("post", "social_account"),
         id=platform_post_id,
-        post_id=post_id,
-        post__workspace=workspace,
+        post=parent,
+        social_account__workspace=workspace,
     )
     require_post_edit(request, pp.post)
     target = (request.POST.get("target_status") or "").strip()
@@ -1517,6 +1844,16 @@ def transition_platform_post(request, workspace_id, post_id, platform_post_id):
 
     if pp.status == target:
         return JsonResponse({"ok": True, "status": pp.status, "noop": True})
+    if (
+        target in approval_states - {"pending_review"}
+        and workspace.approval_workflow_mode == "required_internal_and_client"
+    ):
+        return telegram_guard.reject(
+            request, "Use the approvals list for this review stage.", "请在审批列表中处理当前审核阶段。"
+        )
+    if target in approval_states - {"pending_review"} and pp.social_account.platform == "telegram":
+        # Only a versioned approval action may advance a channel decision.
+        return telegram_guard.review_error(request)
 
     if target in ("scheduled", "publishing"):
         # A draft has not been through review. Where the workspace requires
@@ -1584,6 +1921,7 @@ def transition_platform_post(request, workspace_id, post_id, platform_post_id):
 @login_required
 @require_permission("create_posts")
 @require_POST
+@transaction.atomic
 def autosave(request, workspace_id, post_id=None):
     """Auto-save endpoint called every 30 seconds via HTMX.
 
@@ -1592,11 +1930,15 @@ def autosave(request, workspace_id, post_id=None):
     URL to the edit endpoint, preventing duplicate drafts on subsequent ticks.
     """
     workspace = _get_workspace(request, workspace_id)
+    inbox_page.validate_form(request, workspace, post_id)
 
+    conflict = editor_sheet.claim(request, workspace, post_id)
+    if conflict is not None:
+        return conflict
     is_new = False
     orig_content = None
     if post_id:
-        post = get_object_or_404(Post, id=post_id, workspace=workspace)
+        post = get_object_or_404(Post.objects.select_for_update(), id=post_id, workspace=workspace)
         # Enforce edit permissions on existing posts
         membership = request.workspace_membership
         perms = membership.effective_permissions if membership else {}
@@ -1615,7 +1957,11 @@ def autosave(request, workspace_id, post_id=None):
         client_post_id = request.POST.get("_autosave_post_id", "").strip()
         if client_post_id:
             try:
-                post = Post.objects.get(id=client_post_id, workspace=workspace)
+                post = Post.objects.select_for_update().get(id=client_post_id, workspace=workspace)
+                require_post_edit(request, post)
+                if _is_readonly_write(request, post):
+                    return HttpResponse(status=409)
+                orig_content = _base_content_snapshot(post)
             except Post.DoesNotExist:
                 post = Post(workspace=workspace, author=request.user)
                 is_new = True
@@ -1623,6 +1969,10 @@ def autosave(request, workspace_id, post_id=None):
             post = Post(workspace=workspace, author=request.user)
             is_new = True
 
+    if not is_new:
+        stale = editor_sheet.stale(request, post, continuing_text=not post_id)
+        if stale is not None:
+            return stale
     # Snapshot before applying the form so an unchanged tick writes nothing.
     orig_snapshot = (
         (post.title, post.caption, post.first_comment, post.internal_notes, tuple(post.tags or []))
@@ -1641,46 +1991,96 @@ def autosave(request, workspace_id, post_id=None):
     # ``selected_accounts`` (see save_post_edit). Otherwise opening an editable
     # post, clearing the picker and waiting for the 30-second tick would silently
     # drop committed deliveries while the user touched nothing.
-    session_key = f"pending_media_{workspace.id}"
-    pending_ids = request.session.get(session_key, []) if is_new else []
-
+    pending_ids = editor_sheet.pending(request, workspace) if is_new else []
     same = (post.title, post.caption, post.first_comment, post.internal_notes, tuple(post.tags or []))
-    if is_new and not any(same) and not pending_ids:
-        # Nothing typed yet: do not leave an empty draft behind on every visit.
+    scope = _get_account_scope(request)
+    selected = _parse_selected_account_ids(request.POST.get("selected_accounts", ""))
+    if not is_new:
+        if scope and orig_content != _base_content_snapshot(post) and _protect_other_reviews(post, scope):
+            return _shared_review_error(request)
+        if _locked_shared_edit(post, orig_content):
+            return telegram_guard.frozen_error(request)
+        if orig_content and orig_content[1] != post.caption and telegram_guard.has_locked_channel(post):
+            return telegram_guard.frozen_error(request)
+        if editor_sheet.tracks_channel(post, selected):
+            current = [
+                row.media_asset for row in post.media_attachments.select_for_update().select_related("media_asset")
+            ]
+            if not editor_sheet.saved_media_match(request, post, current):
+                return telegram_guard.missing_media(request)
+    else:
+        if hasattr(request, "composer_new_id"):
+            post.pk = request.composer_new_id
+    previous_state = post.editor_state
+    if not is_new and "media" not in (previous_state or {}):
+        # Seed the first attachment baseline even when the text didn't change.
+        # A cascade in the media library must not turn a saved photo into text.
+        existing_ids = editor_sheet.media_ids(post)
+        if existing_ids:
+            editor_sheet.remember(post, existing_ids, passive=True)
+    baseline = post.editor_state
+    edits = editor_sheet.autosave_captions(request, post, selected, scope)
+    if edits is None:
+        return telegram_guard.frozen_error(request)
+    if is_new and not any(same) and not pending_ids and not post.editor_state:
         return HttpResponse('<span class="text-xs text-gray-400">Nothing to save yet</span>')
-    if not is_new and same == orig_snapshot:
-        # Content untouched (a picker-only tick): no write, so updated_at stays put.
-        return HttpResponse(
-            f'<span class="text-xs text-gray-400">Saved {timezone.now().strftime("%H:%M")}</span>',
-            headers={"HX-Trigger": json.dumps({"autosaved": {"postId": str(post.id), "isNew": False}})},
-        )
-
+    if not is_new and same == orig_snapshot and not edits and baseline == post.editor_state:
+        if previous_state != baseline:
+            # Lazy media metadata is not a user edit. Do not claim the writer,
+            # advance the business timestamp, or invalidate another document.
+            post.save(update_fields=["editor_state"])
+        return _autosaved(request, post, False)
+    staged = telegram_guard.staged_assets(workspace, pending_ids) if pending_ids else []
+    if staged is None:
+        return telegram_guard.missing_media(request)
+    if is_new and (staged or editor_sheet.native(request)):
+        editor_sheet.remember(post, pending_ids)
+    editor_sheet.mark_writer(request, post)
     post.save()
+    for edited in edits:
+        edited.save(update_fields=["platform_specific_caption", "updated_at"])
 
-    # Attach pending session media when creating a new post
-    if is_new and pending_ids:
-        from apps.media_library.models import MediaAsset
-
-        for idx, asset_id in enumerate(pending_ids):
-            try:
-                asset = MediaAsset.objects.get(id=asset_id, workspace=workspace)
-                PostMedia.objects.get_or_create(
-                    post=post,
-                    media_asset=asset,
-                    defaults={"position": idx},
-                )
-            except MediaAsset.DoesNotExist:
-                continue
-        del request.session[session_key]
+    media_swap = ""
+    if is_new and staged:
+        for idx, asset in enumerate(staged):
+            PostMedia.objects.create(post=post, media_asset=asset, position=idx)
+        editor_sheet.consume(request, workspace, pending_ids)
+        markup = render_to_string(
+            "composer/partials/media_list.html",
+            {
+                "media_attachments": post.media_attachments.select_related("media_asset"),
+                "post": post,
+                "workspace": workspace,
+            },
+            request=request,
+        )
+        media_swap = f'<div id="media-list" hx-swap-oob="innerHTML">{markup}</div>'
 
     # Option A: an autosave that changed an approved post's content reverts it to
     # pending_review so edited content can't publish without a fresh review.
     if orig_content is not None and _base_content_snapshot(post) != orig_content:
-        _revert_approved_to_review(post)
+        _revert_approved_to_review(post, orig_content)
 
+    return _autosaved(request, post, is_new, media_swap)
+
+
+def _autosaved(request, post, is_new, media_swap=""):
+    from apps.ui_zh.language import is_chinese
+
+    target = reverse("composer:compose_edit", args=[post.workspace_id, post.pk])
+    detail = {
+        "postId": str(post.pk),
+        "isNew": is_new,
+        **(inbox_page.continuation(request, post.workspace, post) if is_new else {}),
+    }
+    if is_new:
+        detail["reopen"] = target
+    label = "重新打开草稿" if is_chinese(request) else "Reopen draft"
+    saved = "已保存" if is_chinese(request) else "Saved"
+    link = format_html('<a class="underline" data-reopen-draft href="{}">{}</a>', target, label)
     return HttpResponse(
-        f'<span class="text-xs text-gray-400">Saved {timezone.now().strftime("%H:%M")}</span>',
-        headers={"HX-Trigger": json.dumps({"autosaved": {"postId": str(post.id), "isNew": is_new}})},
+        f'<span class="text-xs text-gray-400">{saved} {timezone.now().strftime("%H:%M")}</span> {link}{media_swap}',
+        headers={"HX-Trigger": json.dumps({"autosaved": detail})},
     )
 
 
@@ -1708,9 +2108,9 @@ def preview(request, workspace_id):
         ).order_by("platform")
         for account in accounts:
             override_title_key = f"override_title_{account.id}"
-            override_key = f"override_caption_{account.id}"
             effective_title = request.POST.get(override_title_key, "") or title
-            effective_caption = request.POST.get(override_key, "") or caption
+            override = _account_caption(request.POST, str(account.pk), account.platform, None)
+            effective_caption = caption if override is None else override
             char_limit = account.char_limit
             # Counted after escaping, so the badge matches what gets published.
             char_count = account.caption_wire_length(effective_caption)
@@ -1735,29 +2135,35 @@ def preview(request, workspace_id):
     from apps.media_library.models import MediaAsset
 
     media_items = []
-    post_id_str = request.POST.get("_autosave_post_id", "")
+    post_id_str = request.POST.get("_autosave_post_id", "").strip() or request.POST.get("_preview_post_id", "").strip()
 
-    if post_id_str:
+    if post_id_str and _is_valid_uuid(post_id_str):
         try:
             post_obj = Post.objects.get(id=post_id_str, workspace=workspace)
-            for att in post_obj.media_attachments.select_related("media_asset").all():
-                asset = att.media_asset
-                media_items.append(
-                    {
-                        "url": asset.file.url if asset.file else "",
-                        "is_video": asset.is_video,
-                        "filename": asset.filename,
-                    }
-                )
-        except Post.DoesNotExist:
+            if can_edit_post(request, post_obj):
+                for att in post_obj.media_attachments.select_related("media_asset").all():
+                    asset = att.media_asset
+                    media_items.append(
+                        {
+                            "url": asset.file.url if asset.file else "",
+                            "is_video": asset.is_video,
+                            "filename": asset.filename,
+                        }
+                    )
+        except (Post.DoesNotExist, ValidationError):
             pass
 
-    if not media_items:
-        # Check session pending media
-        session_key = f"pending_media_{workspace.id}"
-        pending_ids = request.session.get(session_key, [])
+    if not media_items and not post_id_str:
+        pending_ids = editor_sheet.pending(request, workspace)
         if pending_ids:
-            for asset in MediaAsset.objects.filter(id__in=pending_ids, workspace=workspace):
+            choices = MediaAsset.objects.for_workspace_with_shared(workspace.id, workspace.organization_id).filter(
+                id__in=pending_ids
+            )
+            by_id = {str(item.pk): item for item in choices}
+            for picked in pending_ids:
+                if picked not in by_id:
+                    continue
+                asset = by_id[picked]
                 media_items.append(
                     {
                         "url": asset.file.url if asset.file else "",
@@ -1766,6 +2172,12 @@ def preview(request, workspace_id):
                     }
                 )
 
+    if media_items:
+        for row in previews:
+            if row["account"].platform == "telegram":
+                row.update(
+                    char_limit=1024, is_over_limit=row["char_count"] > 1024, truncated_caption=row["caption"][:1024]
+                )
     return render(
         request,
         "composer/partials/preview_panel.html",
@@ -1805,11 +2217,7 @@ def media_picker(request, workspace_id, post_id=None):
 @login_required
 @require_GET
 def thumbnail_picker(request, workspace_id):
-    """Modal picker for selecting an image asset as a YouTube thumbnail.
-
-    Image-only, selection dispatches a client-side event; does not attach
-    anything server-side.
-    """
+    """Browsing is read-only. The selection POST retains just the chosen image."""
     workspace = _get_workspace(request, workspace_id)
     from apps.media_library.models import MediaAsset
 
@@ -1829,21 +2237,29 @@ def thumbnail_picker(request, workspace_id):
 @require_permission("create_posts")
 @require_POST
 def thumbnail_upload(request, workspace_id):
-    """Upload an image from the local machine to the media library and return
-    its id + URL so the composer can wire it as a YouTube thumbnail.
-
-    Image-only. Returns JSON with asset_id, url, filename.
-    """
+    """Resolve an existing library image or upload a new thumbnail."""
     workspace = _get_workspace(request, workspace_id)
     uploaded_file = request.FILES.get("file")
-
-    if not uploaded_file:
-        return JsonResponse({"error": "No file provided"}, status=400)
-
-    try:
-        asset = _store_composer_upload(request, workspace, uploaded_file, images_only=True)
-    except _UploadRejectedError as exc:
-        return JsonResponse({"error": str(exc)}, status=exc.status)
+    if "pick_image_id" in request.POST:
+        ids = request.POST.getlist("pick_image_id")
+        if request.FILES or len(ids) != 1 or not _is_valid_uuid(ids[0]):
+            return JsonResponse({"error": "Invalid image selection"}, status=400)
+        with transaction.atomic():
+            asset = get_object_or_404(
+                MediaAsset.objects.for_workspace(workspace.pk).select_for_update(),
+                pk=ids[0],
+                media_type=MediaAsset.MediaType.IMAGE,
+            )
+            if not editor_sheet.usable([asset]):
+                return telegram_guard.missing_media(request, channel=False)
+            editor_sheet.retain_uploads(request, workspace, [asset.pk])
+    else:
+        if not uploaded_file:
+            return JsonResponse({"error": "No file provided"}, status=400)
+        try:
+            asset = _store_composer_upload(request, workspace, uploaded_file, images_only=True)
+        except _UploadRejectedError as exc:
+            return JsonResponse({"error": str(exc)}, status=exc.status)
 
     url = ""
     if asset.thumbnail:
@@ -2193,6 +2609,7 @@ def unsplash_search(request, workspace_id):
 @require_permission("create_posts")
 @require_permission("upload_media")
 @require_POST
+@telegram_guard.explain_media_lock
 def unsplash_import(request, workspace_id, post_id=None):
     """Download selected Unsplash photos server-side and attach them as media.
 
@@ -2223,8 +2640,10 @@ def unsplash_import(request, workspace_id, post_id=None):
 
     post = None
     if post_id:
-        post = get_object_or_404(Post, id=post_id, workspace=workspace)
-        require_post_edit(request, post)
+        # Validate under the same lock order as attachment writes. Do not
+        # hold database locks over media storage or remote image fetches.
+        with _media_edit(request, workspace, post_id) as current:
+            post = current
 
     auth_headers = {"Authorization": f"Client-ID {settings.UNSPLASH_ACCESS_KEY}"}
     new_assets = []
@@ -2308,6 +2727,7 @@ def unsplash_import(request, workspace_id, post_id=None):
                 mime_type=content_type,
                 file_size=len(content),
                 source="unsplash",
+                discard_on_composer_cancel=post is None and not editor_sheet.native(request),
                 source_url=_as_str(photo.get("photo_url")),
                 attribution=f"Photo by {_as_str(photo.get('photographer')) or 'Unknown'} on Unsplash",
                 alt_text=_as_str(photo.get("alt")),
@@ -2441,23 +2861,85 @@ def tiktok_creator_info(request, workspace_id, account_id):
     )
 
 
+def _check_media_edit(request, workspace, post, *, allow_replacement=False):
+    require_post_edit(request, post)
+    editor_sheet.claim(request, workspace, post.pk)
+    # Only the first explicit pick on one's own unsigned, still text-only
+    # autosave has an unambiguous destination without a signed document.
+    state = post.editor_state or {}
+    first_pick = (
+        not editor_sheet.native(request)
+        and request.POST.get("_autosave_post_id") == str(post.pk)
+        and request.POST.get("media_asset_id")
+        and post.author_id == request.user.pk
+        and state.get("revision")
+        and state.get("writer") is None
+        and "media" not in state
+        and not state.get("captions")
+        and not post.platform_posts.exists()
+        and not post.media_attachments.exists()
+    )
+    # Older upload and photo-import dialogs send a standalone request with
+    # no HTMX headers or form fields. Never attach an unversioned selection
+    # to an active schedule. This check runs before storage and under lock.
+    if (
+        not editor_sheet.native(request)
+        and (request.FILES or request.content_type == "application/json" or request.POST.get("media_asset_id"))
+        and editor_sheet.delivery_state(post)
+    ):
+        raise PermissionDenied("The schedule changed. Reload before editing attachments.")
+    if not first_pick and editor_sheet.stale(request, post) is not None:
+        raise PermissionDenied("The draft changed. Reload before editing attachments.")
+    expected = (post.editor_state or {}).get("media")
+    if expected is not None and expected != editor_sheet.media_ids(post):
+        # Only the explicitly confirmed library pick on the page that showed
+        # this exact loss may repair it. Removal, import and autosave cannot.
+        recovery = getattr(request, "composer_recovery", "")
+        if not (
+            allow_replacement
+            and recovery
+            and request.POST.getlist("replace_missing_media") == ["1"]
+            and recovery == editor_sheet.recovery_state(post)
+        ):
+            raise PermissionDenied("Attachments have changed. Reopen the draft and check its media.")
+        request.replacing_missing_media = True
+    document_edit = bool(
+        editor_sheet.native(request)
+        or _get_account_scope(request)
+        or request.headers.get("HX-Current-URL")
+        or request.FILES
+        or request.content_type == "application/json"
+    )
+    whole_sheet = editor_sheet.edits_full_set(request, post)
+    if telegram_guard.shared_media_locked(
+        post, document_edit=document_edit and not whole_sheet, whole_sheet=whole_sheet
+    ):
+        # Keep legacy whole-post validation distinct from an authorization
+        # failure. Permissions and stale-document checks have already run.
+        if not document_edit and not post.platform_posts.filter(social_account__platform="telegram").exists():
+            raise BadRequest("Another account is under review or scheduled.")
+        raise telegram_guard.ProtectedMedia
+
+
 @contextlib.contextmanager
-def _media_edit(request, workspace, post_id):
+def _media_edit(request, workspace, post_id, *, allow_replacement=False):
     """Serialize saved-post attachment changes with the calendar's locked review."""
     with transaction.atomic():
         post = get_object_or_404(Post.objects.select_for_update(), pk=post_id, workspace=workspace)
-        require_post_edit(request, post)
+        _check_media_edit(request, workspace, post, allow_replacement=allow_replacement)
         yield post
 
 
-def _record_media_change(post):
+def _record_media_change(request, post):
     # The shared attachment set is part of every account's reviewed content.
     # Advance the existing parent edit clock, not one clock per checkbox.
-    post.save(update_fields=["updated_at"])
+    editor_sheet.mark_writer(request, post)
+    editor_sheet.remember(post, editor_sheet.media_ids(post))
+    post.save(update_fields=["updated_at", "editor_state"])
     _revert_approved_to_review(post)
 
 
-def _append_post_media(post, assets):
+def _append_post_media(request, post, assets):
     """Append missing assets in order. The caller holds the parent lock."""
     existing = {pm.media_asset_id: pm for pm in post.media_attachments.filter(media_asset__in=assets)}
     last = post.media_attachments.aggregate(last=models.Max("position"))["last"] or 0
@@ -2469,24 +2951,44 @@ def _append_post_media(post, assets):
             new.append(pm)
     if new:
         PostMedia.objects.bulk_create(new)
-        _record_media_change(post)
+        _record_media_change(request, post)
     return [existing[asset.pk] for asset in assets]
 
 
 @login_required
 @require_permission("create_posts")
 @require_POST
+@telegram_guard.explain_media_lock
 def attach_media(request, workspace_id, post_id):
     """Attach a media asset to a post."""
     workspace = _get_workspace(request, workspace_id)
-    with _media_edit(request, workspace, post_id) as post:
+    with _media_edit(request, workspace, post_id, allow_replacement=True) as post:
+        nonce, bound = inbox_page.sheet(request, workspace)
+        if nonce:
+            if bound != str(post.pk):
+                raise PermissionDenied
+            inbox_page.editable(post, request)
         media_asset_id = request.POST.get("media_asset_id")
         if not media_asset_id:
             return JsonResponse({"error": "media_asset_id required"}, status=400)
         asset = get_object_or_404(
-            MediaAsset.objects.for_workspace_with_shared(workspace.id, workspace.organization_id), id=media_asset_id
+            MediaAsset.objects.for_workspace_with_shared(workspace.id, workspace.organization_id).select_for_update(),
+            id=media_asset_id,
         )
-        attachments = _append_post_media(post, [asset])
+        if getattr(request, "replacing_missing_media", False):
+            retained = [
+                link.media_asset for link in post.media_attachments.select_for_update().select_related("media_asset")
+            ]
+            if (
+                asset in retained
+                or not editor_sheet.usable([*retained, asset])
+                or request.composer_recovery != editor_sheet.recovery_state(post)
+            ):
+                return telegram_guard.missing_media(request)
+        editor_sheet.retain_uploads(request, workspace, [asset.pk])
+        if post.media_attachments.filter(media_asset=asset).exists():
+            return HttpResponse(status=204 if editor_sheet.native(request) or request.htmx else 200)
+        attachments = _append_post_media(request, post, [asset])
 
     response = render(
         request,
@@ -2497,7 +2999,9 @@ def attach_media(request, workspace_id, post_id):
             "workspace": workspace,
         },
     )
-    response["HX-Trigger"] = "previewUpdate"
+    response["HX-Trigger-After-Swap"] = (
+        "previewUpdate, mediaReplaced" if getattr(request, "replacing_missing_media", False) else "previewUpdate"
+    )
     return response
 
 
@@ -2507,6 +3011,16 @@ def attach_media(request, workspace_id, post_id):
 def attach_pending_media(request, workspace_id):
     """Attach a library media asset as pending (before post is saved)."""
     workspace = _get_workspace(request, workspace_id)
+    nonce, bound = inbox_page.sheet(request, workspace)
+    saved = request.POST.get("_autosave_post_id", "").strip()
+    if saved and not _is_valid_uuid(saved):
+        raise Http404
+    if nonce and bound and saved and saved != bound:
+        raise PermissionDenied
+    if bound:
+        return attach_media(request, workspace_id, uuid.UUID(bound))
+    if saved:
+        return attach_media(request, workspace_id, uuid.UUID(saved))
     media_asset_id = request.POST.get("media_asset_id")
 
     if not media_asset_id:
@@ -2514,15 +3028,26 @@ def attach_pending_media(request, workspace_id):
 
     from apps.media_library.models import MediaAsset
 
-    asset = get_object_or_404(
-        MediaAsset.objects.for_workspace_with_shared(workspace.id, workspace.organization_id),
-        id=media_asset_id,
-    )
+    with transaction.atomic():
+        asset = get_object_or_404(
+            MediaAsset.objects.for_workspace_with_shared(workspace.id, workspace.organization_id).select_for_update(),
+            id=media_asset_id,
+        )
+        editor_sheet.retain_uploads(request, workspace, [asset.pk])
 
+    asset_id_str = str(asset.id)
+    if asset_id_str in request.POST.getlist("pending_media_ids"):
+        return HttpResponse(status=204)
+    if nonce:
+        tt_key = f"pending_media_{workspace.id}_{nonce}"
+        tt_pending = list(request.session.get(tt_key, []))
+        if asset_id_str not in tt_pending:
+            tt_pending.append(asset_id_str)
+            request.session[tt_key] = tt_pending
     session_key = f"pending_media_{workspace.id}"
     pending = request.session.get(session_key, [])
-    asset_id_str = str(asset.id)
-    if asset_id_str not in pending:
+    legacy_repeat = not editor_sheet.native(request) and not nonce and asset_id_str in pending
+    if not editor_sheet.native(request) and not nonce and not legacy_repeat:
         pending.append(asset_id_str)
         request.session[session_key] = pending
 
@@ -2531,31 +3056,47 @@ def attach_pending_media(request, workspace_id):
         "composer/partials/media_list_pending.html",
         {
             "pending_assets": [asset],
+            "legacy_repeat": legacy_repeat,
             "workspace": workspace,
         },
     )
-    response["HX-Trigger"] = "previewUpdate"
+    # The preview reads this tab's actual fields. Ask only after the new
+    # thumbnail has been inserted, not while the previous form is visible.
+    response["HX-Trigger-After-Swap"] = "previewUpdate"
     return response
 
 
 def _attach_assets_for_composer(request, workspace, assets, post=None):
-    """Append uploads/imports after session picks, or leave them pending until first save."""
-    session_key = f"pending_media_{workspace.id}"
-    pending_ids = request.session.get(session_key, [])
+    """Save uploads on the addressed draft, or record pending picks until first save."""
+    nonce, bound = inbox_page.sheet(request, workspace)
+    ids = [str(asset.pk) for asset in assets]
     if post is None:
-        request.session[session_key] = [*pending_ids, *(str(asset.pk) for asset in assets)]
+        if nonce:
+            tt_key = f"pending_media_{workspace.id}_{nonce}"
+            request.session[tt_key] = [*request.session.get(tt_key, []), *ids]
+        if not editor_sheet.native(request):
+            fresh_key = f"composer_uploads_{workspace.pk}"
+            request.session[fresh_key] = [*request.session.get(fresh_key, []), *ids]
+            if not nonce:
+                session_key = f"pending_media_{workspace.id}"
+                request.session[session_key] = [*request.session.get(session_key, []), *ids]
         return []
 
     with _media_edit(request, workspace, post.pk) as locked_post:
-        # Autosave can create the post while its picker still targets the session.
-        pending = []
+        if nonce:
+            if bound != str(locked_post.pk):
+                raise PermissionDenied
+            inbox_page.editable(locked_post, request)
+        # A picker can outlive the first autosave. Promote only IDs actually
+        # submitted by this form (or bound _tt08_page session), in visible order.
+        pending_ids = editor_sheet.pending(request, workspace)
+        picks = telegram_guard.staged_assets(workspace, pending_ids) if pending_ids else []
+        if picks is None:
+            raise PermissionDenied("An attachment is unavailable. Reopen the draft.")
+        attached = _append_post_media(request, locked_post, [*picks, *assets])
         if pending_ids:
-            by_id = {str(a.pk): a for a in MediaAsset.objects.filter(pk__in=pending_ids, workspace=workspace)}
-            pending = [by_id[pid] for pid in pending_ids if pid in by_id]
-        attachments = _append_post_media(locked_post, [*pending, *assets])
-        if pending_ids:
-            del request.session[session_key]
-        return attachments[len(pending) :]
+            editor_sheet.consume(request, workspace, pending_ids)
+        return attached if request.POST.getlist("pending_media_ids") else attached[len(picks) :]
 
 
 class _UploadRejectedError(Exception):
@@ -2566,7 +3107,7 @@ class _UploadRejectedError(Exception):
         self.status = status
 
 
-def _store_composer_upload(request, workspace, uploaded_file, *, images_only=False):
+def _store_composer_upload(request, workspace, uploaded_file, *, images_only=False, discard_on_cancel=False):
     """Store a composer or idea upload through the media library's own validation.
 
     ``create_asset`` sniffs the real type from the bytes, renames the stored
@@ -2596,6 +3137,7 @@ def _store_composer_upload(request, workspace, uploaded_file, *, images_only=Fal
             uploaded_file=uploaded_file,
             uploaded_by=request.user,
             source="upload",
+            discard_on_composer_cancel=discard_on_cancel,
         )
     except ValidationError as exc:
         raise _UploadRejectedError(" ".join(exc.messages)) from exc
@@ -2609,6 +3151,7 @@ def _store_composer_upload(request, workspace, uploaded_file, *, images_only=Fal
 @login_required
 @require_permission("create_posts")
 @require_POST
+@telegram_guard.explain_media_lock
 def upload_media(request, workspace_id, post_id=None):
     """Upload a file directly from the composer and optionally attach to a post."""
     workspace = _get_workspace(request, workspace_id)
@@ -2621,14 +3164,25 @@ def upload_media(request, workspace_id, post_id=None):
     # leave an orphaned asset behind.
     post = None
     if post_id:
-        post = get_object_or_404(Post, id=post_id, workspace=workspace)
-        require_post_edit(request, post)
+        # Validate under the same lock order as attachment writes. Do not
+        # hold database locks over media storage or remote image fetches.
+        with _media_edit(request, workspace, post_id) as current:
+            post = current
 
+    from apps.tiktok_inbox.models import OriginalUpload
+    from apps.tiktok_inbox.selection import upload_digest
+
+    digest = upload_digest(workspace, uploaded_file) if membership_permissions(request).get("upload_media") else None
     try:
-        asset = _store_composer_upload(request, workspace, uploaded_file)
+        asset = _store_composer_upload(
+            request, workspace, uploaded_file, discard_on_cancel=post is None and not editor_sheet.native(request)
+        )
     except _UploadRejectedError as exc:
         return JsonResponse({"error": str(exc)}, status=exc.status)
 
+    # Record the selected bytes before attaching the asset to any editor page.
+    if digest and asset.is_video:
+        OriginalUpload.objects.create(asset=asset, digest=digest)
     attachments = _attach_assets_for_composer(request, workspace, [asset], post)
     if post is not None:
         response = render(
@@ -2650,6 +3204,8 @@ def upload_media(request, workspace_id, post_id=None):
             },
         )
 
+    if post is not None and request.POST.getlist("pending_media_ids"):
+        response["X-Promoted-Picks"] = "1"
     response["X-Uploaded-Asset-Id"] = str(asset.id)
     response["X-Uploaded-Asset-Url"] = asset.file.url
     return response
@@ -2658,18 +3214,30 @@ def upload_media(request, workspace_id, post_id=None):
 @login_required
 @require_permission("create_posts")
 @require_POST
+@telegram_guard.explain_media_lock
 def remove_media(request, workspace_id, post_id, media_id):
     """Remove a media attachment from a post."""
     workspace = _get_workspace(request, workspace_id)
-    with _media_edit(request, workspace, post_id) as post:
+    with transaction.atomic():
+        post = get_object_or_404(Post.objects.select_for_update(), pk=post_id, workspace=workspace)
+        # Report the specific required-media reason before the more general
+        # sibling lock. Authorize before inspecting any attachment or target.
+        require_post_edit(request, post)
         attachment = PostMedia.objects.filter(id=media_id, post=post).first()
         if attachment is not None:
             # A scheduled video-only channel or pin must keep its required media.
             reason = media_change_blocker(post, media_types_after=post_media_types(post, excluding=attachment))
             if reason:
                 return HttpResponse(reason, status=400, content_type="text/plain")
+            _check_media_edit(request, workspace, post)
+            if (
+                not editor_sheet.native(request)
+                and editor_sheet.delivery_state(post)
+                and not post.media_attachments.exclude(pk=attachment.pk).exists()
+            ):
+                raise PermissionDenied("Reload the scheduled post before removing its last attachment.")
             attachment.delete()
-            _record_media_change(post)
+            _record_media_change(request, post)
 
     response = render(
         request,
@@ -2686,11 +3254,9 @@ def remove_media(request, workspace_id, post_id, media_id):
 
 def _asset_in_use(asset):
     """Whether any post or idea still references ``asset``."""
-    return (
-        PostMedia.objects.filter(media_asset=asset).exists()
-        or IdeaMedia.objects.filter(media_asset=asset).exists()
-        or Idea.objects.filter(media_asset=asset).exists()
-    )
+    from apps.media_library.services import in_composer_use
+
+    return in_composer_use(asset)
 
 
 @login_required
@@ -2703,11 +3269,31 @@ def remove_pending_media(request, workspace_id, asset_id):
     from apps.media_library.models import MediaAsset
     from apps.media_library.services import delete_asset
 
-    session_key = f"pending_media_{workspace.id}"
-    pending = request.session.get(session_key, [])
+    _, bound = inbox_page.sheet(request, workspace)
+    if bound:
+        # The pending thumb survived its first autosave. Detach its row only;
+        # never route this through deletion of an unreferenced library asset.
+        with _media_edit(request, workspace, uuid.UUID(bound)) as draft:
+            inbox_page.editable(draft, request)
+            link = get_object_or_404(PostMedia, post=draft, media_asset_id=asset_id)
+            return remove_media(request, workspace_id, draft.pk, link.pk)
+    nonce, _ = inbox_page.sheet(request, workspace)
     asset_id_str = str(asset_id)
-    was_pending = asset_id_str in pending
-    if was_pending:
+    if nonce:
+        tt_key = f"pending_media_{workspace.id}_{nonce}"
+        tt_pending = [i for i in request.session.get(tt_key, []) if i != asset_id_str]
+        if tt_pending:
+            request.session[tt_key] = tt_pending
+        else:
+            request.session.pop(tt_key, None)
+    if editor_sheet.native(request):
+        # Each unsaved tab owns its list. Removing one pick never deletes a library file.
+        return HttpResponse("", headers={"HX-Trigger-After-Swap": "previewUpdate"})
+    session_key = inbox_page.pending_key(request, workspace)
+    pending = request.session.get(session_key, [])
+    was_tt_pending = bool(nonce)
+    was_pending = was_tt_pending or (asset_id_str in pending)
+    if asset_id_str in pending:
         pending.remove(asset_id_str)
         request.session[session_key] = pending
 
@@ -2716,25 +3302,26 @@ def remove_pending_media(request, workspace_id, asset_id):
     # pending (attach_pending_media) belongs to the library: deleting it by id
     # let any contributor destroy a teammate's asset, along with its
     # attachments on every draft, approved and published post.
+    fresh_key = f"composer_uploads_{workspace.pk}"
+    fresh = request.session.get(fresh_key, [])
     asset = None
-    if was_pending:
+    if was_pending and asset_id_str in fresh:
+        request.session[fresh_key] = [key for key in fresh if key != asset_id_str]
         asset = MediaAsset.objects.filter(id=asset_id, workspace=workspace, uploaded_by=request.user).first()
-    if asset and not _asset_in_use(asset):
+    if asset and asset.discard_on_composer_cancel and not asset.versions.exists() and not _asset_in_use(asset):
         with contextlib.suppress(Exception):
-            delete_asset(asset)
+            delete_asset(asset, pending_only=True)
 
-    # Return updated pending list
-    pending_assets = MediaAsset.objects.filter(id__in=pending, workspace=workspace)
-    response = render(
-        request,
-        "composer/partials/media_list_pending.html",
-        {
-            "pending_assets": pending_assets,
-            "workspace": workspace,
+    # A pre-upgrade button targeted its entire list. Retarget only its own
+    # thumbnail; a shared session cannot reconstruct the order of this tab.
+    return HttpResponse(
+        "",
+        headers={
+            "HX-Retarget": "closest .media-thumb",
+            "HX-Reswap": "outerHTML",
+            "HX-Trigger-After-Swap": "previewUpdate",
         },
     )
-    response["HX-Trigger"] = "previewUpdate"
-    return response
 
 
 @login_required
@@ -3946,6 +4533,16 @@ def csv_confirm_import(request, workspace_id):
                         )
                         for acc in accounts:
                             status = initial_pp_status
+                            if status == "scheduled" and acc.platform == "telegram":
+                                from apps.social_accounts.telegram_delivery import validate_content
+                                from providers.telegram import ChannelError
+
+                                try:
+                                    validate_content(PlatformPost(post=post, social_account=acc), [])
+                                except ChannelError:
+                                    status = "draft"
+                                if not membership_permissions(request).get("publish_directly"):
+                                    status = "draft"
                             if status == "scheduled" and publish_blocker(acc, media_types=set()):
                                 status = "draft"
                             _pp, created = PlatformPost.objects.get_or_create(

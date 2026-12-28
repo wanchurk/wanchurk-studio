@@ -1,0 +1,21 @@
+{% load i18n approval_extras %}
+{% for row in review_rows %}
+<div class="mt-2 mb-3 min-w-0">
+    <div class="flex items-center gap-2 flex-wrap text-xs text-stone-500">
+        <span>{{ row.account.get_platform_display }}</span>
+        <span translate="no">{{ row.account.account_name|default:row.account.account_handle }}</span>
+        {% status_badge row.state %}
+    </div>
+    {% for cover in row.covers %}
+    <div class="mt-2 text-xs text-stone-500">
+        {% if cover %}
+        <span>{% if ui_is_zh %}发布封面{% else %}Cover image{% endif %}</span>
+        <img class="mt-1 w-20 h-20 rounded-lg object-contain" src="{{ cover.file.url }}" alt="">
+        {% else %}
+        <span>{% if ui_is_zh %}封面不可用，请重新选择{% else %}Cover unavailable. Select it again.{% endif %}</span>
+        {% endif %}
+    </div>
+    {% endfor %}
+    <p data-review-caption class="whitespace-pre-wrap break-words text-sm text-stone-800 mt-1">{% if row.text %}<span translate="no">{{ row.text }}</span>{% else %}<span class="text-stone-500">{% trans "No caption" %}</span>{% endif %}</p>
+</div>
+{% endfor %}

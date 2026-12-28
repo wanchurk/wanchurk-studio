@@ -1,6 +1,7 @@
 {% extends "client_portal/portal_base.html" %}
 {% load tz i18n %}
 {% block title %}Approve Posts - {{ workspace.name }}{% endblock %}
+{% block extra_head %}<script src="{% url 'ui_zh:javascript_catalog' %}" defer></script>{% endblock %}
 
 {% block content %}
 <div hx-trigger="portalAction from:body"

@@ -1,12 +1,16 @@
 """Views for the Unified Social Inbox (F-3.1)."""
 
 import logging
+import uuid
+from datetime import date
+from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db.models import Exists, Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_list_or_404, get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 from django.views.decorators.vary import vary_on_headers
 
@@ -137,7 +141,23 @@ def inbox_feed(request, workspace_id):
     return render(request, "inbox/feed.html", context)
 
 
-def _feed_filters(request):
+def _valid_uuid_str(value: str) -> bool:
+    try:
+        uuid.UUID(str(value))
+        return True
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+def _valid_iso_date(value: str) -> bool:
+    try:
+        date.fromisoformat(str(value))
+        return True
+    except (ValueError, TypeError):
+        return False
+
+
+def _feed_filters(request, workspace=None):
     scope_filter = Q()
     member_filter = Q()
 
@@ -159,9 +179,22 @@ def _feed_filters(request):
     if platforms:
         scope_filter &= Q(social_account__platform__in=platforms)
 
-    accounts = filter_values("account")
-    if accounts:
-        scope_filter &= Q(social_account_id__in=accounts)
+    raw_accounts = filter_values("account")
+    if raw_accounts:
+        valid_uuids = [v for v in raw_accounts if _valid_uuid_str(v)]
+        if workspace is not None and valid_uuids:
+            ws_account_ids = {
+                str(pk)
+                for pk in SocialAccount.objects.filter(workspace=workspace, pk__in=valid_uuids).values_list(
+                    "pk", flat=True
+                )
+            }
+            accounts = [v for v in valid_uuids if v in ws_account_ids]
+        else:
+            accounts = valid_uuids
+        scope_filter &= Q(social_account_id__in=accounts) if accounts else Q(pk__in=[])
+    else:
+        accounts = []
 
     types = filter_values("type")
     if types:
@@ -173,7 +206,13 @@ def _feed_filters(request):
 
     assigned = request.GET.get("assigned")
     if assigned:
-        member_filter &= Q(assigned_to__isnull=True) if assigned == "unassigned" else Q(assigned_to_id=assigned)
+        if assigned == "unassigned":
+            member_filter &= Q(assigned_to__isnull=True)
+        elif _valid_uuid_str(assigned):
+            member_filter &= Q(assigned_to_id=assigned)
+        else:
+            member_filter &= Q(pk__in=[])
+            assigned = None
 
     sentiments = filter_values("sentiment")
     if sentiments:
@@ -181,11 +220,19 @@ def _feed_filters(request):
 
     date_from = request.GET.get("date_from")
     if date_from:
-        member_filter &= Q(received_at__date__gte=date_from)
+        if _valid_iso_date(date_from):
+            member_filter &= Q(received_at__date__gte=date_from)
+        else:
+            member_filter &= Q(pk__in=[])
+            date_from = None
 
     date_to = request.GET.get("date_to")
     if date_to:
-        member_filter &= Q(received_at__date__lte=date_to)
+        if _valid_iso_date(date_to):
+            member_filter &= Q(received_at__date__lte=date_to)
+        else:
+            member_filter &= Q(pk__in=[])
+            date_to = None
 
     q = request.GET.get("q", "").strip()
     query = {"member_filter": member_filter, "scope_filter": scope_filter, "search": q, "limit": MESSAGES_PER_PAGE}
@@ -206,7 +253,7 @@ def _feed_filters(request):
 
 
 def _feed_context(request, workspace):
-    query, controls = _feed_filters(request)
+    query, controls = _feed_filters(request, workspace=workspace)
     messages = conversation_feed(workspace.pk, **query)
 
     # SLA config for countdown display
@@ -216,9 +263,59 @@ def _feed_context(request, workspace):
     team_members = _bulk_assignees(workspace).select_related("user").order_by("user__name", "user__email")
 
     # Connected accounts for filter dropdown
-    social_accounts = SocialAccount.objects.filter(
-        workspace=workspace,
-        connection_status=SocialAccount.ConnectionStatus.CONNECTED,
+    social_accounts = list(
+        SocialAccount.objects.filter(
+            workspace=workspace,
+            connection_status=SocialAccount.ConnectionStatus.CONNECTED,
+        )
+    )
+
+    feed_path = reverse("inbox:feed", kwargs={"workspace_id": workspace.id})
+    af = controls["active_filters"]
+    active_accounts = af["account"]
+    base_qd = request.GET.copy()
+    if active_accounts:
+        base_qd.setlist("account", active_accounts)
+    else:
+        base_qd.pop("account", None)
+
+    all_acc_qd = base_qd.copy()
+    all_acc_qd.pop("account", None)
+    all_accounts_url = f"{feed_path}?{all_acc_qd.urlencode()}" if all_acc_qd else feed_path
+
+    account_filter_options = []
+    for acc in social_accounts:
+        acc_id = str(acc.pk)
+        selected = acc_id in active_accounts
+        next_accs = [a for a in active_accounts if a != acc_id] if selected else [*active_accounts, acc_id]
+        qd = base_qd.copy()
+        if next_accs:
+            qd.setlist("account", next_accs)
+        else:
+            qd.pop("account", None)
+        account_filter_options.append(
+            {
+                "id": acc_id,
+                "label": acc.account_name or acc.account_handle or acc.account_platform_id,
+                "platform": acc.platform,
+                "selected": selected,
+                "toggle_url": f"{feed_path}?{qd.urlencode()}" if qd else feed_path,
+            }
+        )
+
+    has_active_filters = bool(
+        af["q"]
+        or af["platform"]
+        or af["account"]
+        or af["type"]
+        or af["status"]
+        or af["assigned"]
+        or af["sentiment"]
+        or af["date_from"]
+        or af["date_to"]
+    )
+    clear_filters_url = (
+        f"{feed_path}?{urlencode({'view': request.GET['view']})}" if request.GET.get("view") else feed_path
     )
 
     return {
@@ -228,6 +325,10 @@ def _feed_context(request, workspace):
         "sla_config": sla_config,
         "team_members": team_members,
         "social_accounts": social_accounts,
+        "account_filter_options": account_filter_options,
+        "all_accounts_url": all_accounts_url,
+        "has_active_filters": has_active_filters,
+        "clear_filters_url": clear_filters_url,
         **controls,
     }
 
@@ -535,7 +636,7 @@ def bulk_action(request, workspace_id):
     message_ids = form.cleaned_data["message_ids"]
     action = form.cleaned_data["action"]
 
-    query, _ = _feed_filters(request)
+    query, _ = _feed_filters(request, workspace=workspace)
     qs = selected_conversation_members(workspace.id, message_ids, **query)
 
     if action == "mark_read":

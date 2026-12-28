@@ -78,11 +78,19 @@ def test_derive_averages_a_rate_over_the_days_with_data_only():
 
 
 def test_derive_ends_a_daily_quantity_at_the_last_reported_day():
-    """A quiet day inside the window is a real 0 minutes; the days after the last
-    report (YouTube Analytics lags 2-3 days) have not arrived yet."""
-    metric = derive([30.0, 0.0, 30.0, 0.0, 0.0], days=5, kind="minutes", present=[True, False, True, False, False])
+    """An unobserved internal day (present=False) is skipped, whereas an observed
+    quiet zero (present=True, value=0.0) counts in the average."""
+    unobserved_gap = derive(
+        [30.0, 0.0, 30.0, 0.0, 0.0], days=5, kind="minutes", present=[True, False, True, False, False]
+    )
+    observed_quiet = derive(
+        [30.0, 0.0, 30.0, 0.0, 0.0], days=5, kind="minutes", present=[True, True, True, False, False]
+    )
 
-    assert metric.value == 20.0
+    assert unobserved_gap.value == 30.0
+    assert unobserved_gap.series == [30.0, None, 30.0, None, None]
+    assert observed_quiet.value == 20.0
+    assert observed_quiet.series == [30.0, 0.0, 30.0, None, None]
 
 
 def test_derive_without_a_presence_mask_averages_every_day():
@@ -117,17 +125,64 @@ def test_engagement_rate_sparkline_on_the_follower_fallback_is_a_rate():
 
 
 def test_derive_series_shows_unreported_days_as_gaps_matching_the_average():
-    """The sparkline must agree with the value: a day the average skipped is
-    drawn as a gap (None), not as a drop to 0."""
+    """Unobserved days (present=False) stay None gaps for every kind; observed
+    zero days (present=True, 0.0) stay 0.0."""
     rate = derive([50.0, 0.0, 50.0, 0.0], days=4, kind="percent", present=[True, False, True, False])
     minutes = derive([30.0, 0.0, 30.0, 0.0], days=4, kind="minutes", present=[True, False, True, False])
-    views = derive([10.0, 0.0, 10.0, 0.0], days=4, kind="count", present=[True, False, True, False])
+    views_gap = derive([10.0, 0.0, 10.0, 0.0], days=4, kind="count", present=[True, False, True, False])
+    views_zero = derive([10.0, 0.0, 10.0, 0.0], days=4, kind="count", present=[True, True, True, False])
 
     assert rate.series == [50.0, None, 50.0, None]
-    # A quiet day inside the window is a real 0; only the trailing run is unreported.
-    assert minutes.series == [30.0, 0.0, 30.0, None]
-    assert views.series == [10.0, 0.0, 10.0, None]
-    assert views.value == 20.0
+    assert minutes.series == [30.0, None, 30.0, None]
+    assert minutes.value == 30.0
+    assert views_gap.series == [10.0, None, 10.0, None]
+    assert views_gap.value == 20.0
+    assert views_zero.series == [10.0, 0.0, 10.0, None]
+    assert views_zero.value == 20.0
+
+
+def test_derive_distinguishes_unknown_no_previous_prior_zero_and_equal_flat():
+    unknown = derive([0.0] * 14, days=7, kind="count", present=[False] * 14)
+    assert unknown.available is False
+    assert unknown.comparison_available is False
+    assert unknown.series == [None] * 7
+
+    no_prev = derive(
+        [0.0] * 7 + [5.0, 3.0, 11.0, 0.0, 0.0, 0.0, 0.0],
+        days=7,
+        kind="count",
+        present=[False] * 7 + [True, True, True, False, False, False, False],
+    )
+    assert no_prev.available is True
+    assert no_prev.value == 19.0
+    assert no_prev.comparison_available is False
+
+    prior_zero = derive(
+        [0.0] * 7 + [5.0, 3.0, 11.0, 0.0, 0.0, 0.0, 0.0],
+        days=7,
+        kind="count",
+        present=[True] + [False] * 6 + [True, True, True, False, False, False, False],
+    )
+    assert prior_zero.available is True
+    assert prior_zero.value == 19.0
+    assert prior_zero.comparison_available is False
+
+    equal_19 = derive(
+        [19.0] + [0.0] * 6 + [5.0, 3.0, 11.0, 0.0, 0.0, 0.0, 0.0],
+        days=7,
+        kind="count",
+        present=[True] + [False] * 6 + [True, True, True, False, False, False, False],
+    )
+    assert equal_19.available is True
+    assert equal_19.value == 19.0
+    assert equal_19.comparison_available is True
+    assert equal_19.delta == 0.0
+
+    true_zero_flat = derive([0.0] * 14, days=7, kind="count", present=[True] + [False] * 6 + [True] + [False] * 6)
+    assert true_zero_flat.available is True
+    assert true_zero_flat.value == 0.0
+    assert true_zero_flat.comparison_available is True
+    assert true_zero_flat.delta == 0.0
 
 
 def test_engagement_rate_sparkline_leaves_unreported_days_as_gaps():

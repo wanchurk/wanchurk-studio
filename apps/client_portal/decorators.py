@@ -42,7 +42,14 @@ def portal_auth_required(view_func):
             .first()
         )
 
-        if not membership:
+        if (
+            not membership
+            or not membership.effective_permissions.get("approve_posts", False)
+            or (
+                workspace.approval_workflow_mode == "required_internal_and_client"
+                and membership.workspace_role != WorkspaceMembership.WorkspaceRole.CLIENT
+            )
+        ):
             return redirect("client_portal:magic_link_expired")
 
         request.portal_workspace = workspace

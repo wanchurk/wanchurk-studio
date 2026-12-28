@@ -54,6 +54,7 @@ class AuthType(enum.Enum):
     OAUTH2 = "oauth2"
     SESSION = "session"
     INSTANCE_OAUTH = "instance_oauth"
+    MANAGED_BOT = "managed_bot"
 
 
 @dataclass(frozen=True)

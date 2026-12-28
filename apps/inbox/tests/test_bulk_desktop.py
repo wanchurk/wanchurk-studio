@@ -350,12 +350,63 @@ def verify_statuses(data):
     }
 
 
+def check_unset_language(browser, data, chinese):
+    """No preference is a separate case from a user who explicitly chose English."""
+    from playwright.sync_api import expect
+
+    origin = data["origin"]
+    assert urlsplit(origin).hostname in {"127.0.0.1", "localhost"}
+    assert "ui_lang" not in data["cookies"]
+    with browser.new_context(viewport={"width": 1440, "height": 900}, service_workers="block") as context:
+        blocked = []
+
+        def guard(route):
+            req = route.request
+            path = urlsplit(req.url).path
+            allowed = path in {data["feed"], "/i18n/jsi18n/", "/notifications/unread-count/"} or path.startswith(
+                "/static/"
+            )
+            if req.method == "GET" and req.url.startswith(origin + "/") and allowed:
+                return route.continue_()
+            blocked.append(req.method)
+            return route.abort("blockedbyclient")
+
+        context.route("**/*", guard)
+        context.route_web_socket("**/*", lambda socket: socket.close())
+        context.add_cookies([{"name": k, "value": v, "url": origin} for k, v in data["cookies"].items()])
+        page = context.new_page()
+        page.on("pageerror", lambda err: blocked.append("JS error"))
+        page.set_default_timeout(5000)
+        page.goto(origin + data["feed"] + data["query"])
+        page.locator(f"#select-{data['a']}").press("Space")
+        bar = page.locator(".bulk-bar")
+        expect(bar.get_by_role("status")).to_have_text("1 项已选" if chinese else "1 selected")
+        button = bar.get_by_role("button", name="清除选择" if chinese else "Clear selection", exact=True)
+        expect(button).to_be_enabled()
+        button.press("Enter")
+        expect(bar.get_by_role("status")).to_have_text("0 项已选" if chinese else "0 selected")
+        assert not blocked
+
+
 def test_bulk_controls_keyboard_scope_and_unsaved_input(live_server, client, inbox_account, org_owner, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
     import pytest
+    from django.conf import settings
+    from django.db import connections
 
     pw = pytest.importorskip("playwright.sync_api", reason="Desktop inbox interaction requires local Playwright/Chrome")
     data, append = scenario(client, inbox_account, org_owner, live_server.url, monkeypatch)
-    with pw.sync_playwright() as playwright:
+
+    def insert_inbound():
+        # Playwright drives an event loop here. Insert the two fixture rows
+        # on an isolated Django connection and finish before the list refresh.
+        try:
+            append()
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=1) as writer, pw.sync_playwright() as playwright:
         browser = playwright.chromium.launch(
             channel="chrome",
             args=[
@@ -364,6 +415,10 @@ def test_bulk_controls_keyboard_scope_and_unsaved_input(live_server, client, inb
                 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1",
             ],
         )
-        exercise(browser, data, append)
+        check_unset_language(browser, data, settings.UI_LANGUAGE.lower().startswith("zh"))
+        # This keyboard flow asserts English copy. Use the normal per-visitor
+        # preference, not a global language override or the browser locale.
+        data["cookies"]["ui_lang"] = "en"
+        exercise(browser, data, lambda: writer.submit(insert_inbound).result(timeout=10))
         browser.close()
     verify_statuses(data)

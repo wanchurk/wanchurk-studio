@@ -144,7 +144,7 @@ def translate_text(text: str) -> str:
 
     brand = resolve_brand_name()
     shipped = settings.SHIPPED_BRAND_NAME
-    if brand != shipped and shipped in brand and brand in text:
+    if brand and brand != shipped and brand in text:
         return brand.join(_translate_fragment(part, shipped, brand) for part in text.split(brand))
     return _translate_fragment(text, shipped, brand)
 

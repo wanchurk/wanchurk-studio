@@ -312,7 +312,7 @@ def connection_oauth_start(request, token):
         return redirect("onboarding:connection_page", token=token)
 
     platform = request.POST.get("platform", "").strip()
-    if platform in ("x", "discord", "wordpress") or platform in RETIRED_PLATFORMS:
+    if platform in ("x", "discord", "wordpress", "telegram") or platform in RETIRED_PLATFORMS:
         raise Http404
     if platform not in dict(PlatformCredential.connection_choices()):
         return redirect("onboarding:connection_page", token=token)
@@ -359,7 +359,7 @@ def connection_oauth_callback(request, platform):
     platform-keyed lookup or state comparison.
     """
     platform = from_url_slug(platform)
-    if platform in ("x", "discord", "wordpress") or platform in RETIRED_PLATFORMS:
+    if platform in ("x", "discord", "wordpress", "telegram") or platform in RETIRED_PLATFORMS:
         raise Http404
     error = request.GET.get("error")
     if error:
@@ -437,6 +437,10 @@ def connection_oauth_callback(request, platform):
         provider = _get_provider_for_platform(platform, org.id, **extra_creds)
         redirect_uri = redirect_uri_from_request(request)
         tokens = provider.exchange_code(code, redirect_uri, **pkce_kwargs(session_data.get("code_verifier")))
+        if platform == "tiktok":
+            from apps.tiktok_inbox.consent import fence_exchange
+
+            inbox_checkpoint = fence_exchange(workspace_id, org.id, provider.credentials.get("client_key"), tokens)
 
         # Handle Facebook/Instagram multi-page: derive every Page token from a
         # long-lived user token and connect all publishable accounts exposed by
@@ -538,6 +542,11 @@ def connection_oauth_callback(request, platform):
         # Standard single-account flow
         profile = provider.get_profile(tokens.access_token)
         account = _create_or_update_account(
+            **(
+                {"tiktok_consent": (provider.credentials.get("client_key"), tokens, inbox_checkpoint)}
+                if platform == "tiktok"
+                else {}
+            ),
             workspace_id=workspace_id,
             platform=platform,
             profile=profile,

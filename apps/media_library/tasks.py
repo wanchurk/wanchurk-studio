@@ -110,24 +110,19 @@ def process_image_edit(version_id, operations):
     source_name = version.file.name
 
     try:
-        edited_file, (width, height) = apply_image_edits(version.media_asset.file, operations)
+        with version.file.open("rb") as source:
+            edited_file, (width, height) = apply_image_edits(source, operations)
 
-        version.file.save(f"edited_{version.id}.jpg", edited_file, save=False)
+        suffix = "png" if edited_file.name.lower().endswith(".png") else "jpg"
+        version.file.save(f"edited_{version.id}.{suffix}", edited_file, save=False)
         version.width = width
         version.height = height
         version.file_size = edited_file.size if hasattr(edited_file, "size") else len(edited_file.read())
-        version.save(update_fields=["file", "width", "height", "file_size"])
-
         thumbnail = generate_image_thumbnail(version.file)
         if thumbnail:
             version.thumbnail.save(f"thumb_v{version.id}.jpg", thumbnail, save=False)
-            version.save(update_fields=["thumbnail"])
-
-        asset = version.media_asset
-        asset.width = width
-        asset.height = height
-        asset.thumbnail = version.thumbnail
-        asset.save(update_fields=["width", "height", "thumbnail", "updated_at"])
+        # Expose the new file, preview and measurements together, or none.
+        version.save(update_fields=["file", "width", "height", "file_size", "thumbnail"])
 
     except ImageTooLargeError as exc:
         # The version row exists only to hold the edit result — ``create_version``
@@ -136,10 +131,7 @@ def process_image_edit(version_id, operations):
         # and will never become anything else. Retrying cannot help: the image is
         # the size it is.
         #
-        # ``create_version`` also pointed the asset at this row, and the FK is
-        # SET_NULL, so rewind to the version it superseded first. Deleting
-        # without that would leave an edited asset with no current version at
-        # all, which is a worse state than the one we are cleaning up.
+        # Only legacy edit jobs changed current_version when queued.
         logger.warning("Image edit for version %s rejected: %s", version_id, exc)
         asset = version.media_asset
 
@@ -153,10 +145,20 @@ def process_image_edit(version_id, operations):
         if version.file and version.file.name != source_name:
             version.file.delete(save=False)
 
-        previous = asset.versions.exclude(pk=version.pk).order_by("-version_number").first()
-        version.delete()
-        asset.current_version = previous
-        asset.save(update_fields=["current_version", "updated_at"])
+        from django.db import transaction
+
+        with transaction.atomic():
+            current = MediaAsset.objects.select_for_update().get(pk=asset.pk)
+            if current.current_version_id == version.pk:
+                previous = (
+                    asset.versions.exclude(pk=version.pk)
+                    .filter(file=current.file.name)
+                    .order_by("-version_number")
+                    .first()
+                )
+                current.current_version = previous
+                current.save(update_fields=["current_version", "updated_at"])
+            version.delete()
     except Exception:
         logger.exception("Failed to process image edit for version %s", version_id)
 
@@ -175,11 +177,10 @@ def process_video_trim(version_id, start_seconds, end_seconds):
     try:
         with tempfile.NamedTemporaryFile(suffix=f".{asset.file_extension}", delete=False) as tmp_in:
             input_path = tmp_in.name
-        download_to_path(asset.file, input_path)
-
         output_path = f"{input_path}_trimmed.mp4"
 
         try:
+            download_to_path(version.file, input_path)
             trim_video(input_path, output_path, start_seconds, end_seconds)
 
             # Wrapped, not read: ContentFile(f.read()) held the whole trimmed
@@ -187,25 +188,23 @@ def process_video_trim(version_id, start_seconds, end_seconds):
             # streams from disk perfectly well without.
             with open(output_path, "rb") as f:
                 version.file.save(f"trimmed_{version.id}.mp4", File(f, name=f"trimmed_{version.id}.mp4"), save=False)
-            version.duration = end_seconds - start_seconds
-
             metadata = extract_video_metadata(output_path)
-            version.width = metadata.get("width", asset.width)
-            version.height = metadata.get("height", asset.height)
+            version.duration = metadata.get("duration_seconds")
+            version.width = metadata.get("width")
+            version.height = metadata.get("height")
 
             import os
 
             version.file_size = os.path.getsize(output_path)
-            version.save(update_fields=["file", "duration", "width", "height", "file_size"])
-
             thumbnail = generate_video_thumbnail(output_path)
             if thumbnail:
                 version.thumbnail.save(f"thumb_v{version.id}.jpg", thumbnail, save=False)
-                version.save(update_fields=["thumbnail"])
-
-            asset.duration = version.duration
-            asset.thumbnail = version.thumbnail
-            asset.save(update_fields=["duration", "thumbnail", "updated_at"])
+            # A completed trim is a separate candidate until explicitly restored.
+            version.save(update_fields=["file", "duration", "width", "height", "file_size", "thumbnail"])
+            if asset.current_version_id == version.pk:
+                asset.duration = version.duration
+                asset.thumbnail = version.thumbnail
+                asset.save(update_fields=["duration", "thumbnail", "updated_at"])
 
         finally:
             import os

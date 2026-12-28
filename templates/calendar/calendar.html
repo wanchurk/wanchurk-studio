@@ -458,7 +458,9 @@ function replaceFilter(params, key, values) {
 }
 function filteredPublishURL(path, currentQuery) {
     const url = new URL(path, location.href), current = new URLSearchParams(currentQuery);
-    for (const key of ['channel', 'platform', 'author', 'category', 'tag', 'status', 'outcome', 'period', 'tab', 'tz', 'holidays', 'start_date', 'end_date']) {
+    // The switch handler applies the active tab separately. Without an
+    // explicit tab, keep the destination's server-rendered default.
+    for (const key of ['channel', 'platform', 'author', 'category', 'tag', 'status', 'outcome', 'period', 'tz', 'holidays', 'start_date', 'end_date']) {
         replaceFilter(url.searchParams, key, current.getAll(key));
     }
     return url.pathname + url.search;

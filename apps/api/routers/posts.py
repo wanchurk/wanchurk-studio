@@ -102,7 +102,7 @@ def _post_to_response(request: HttpRequest, post: Post) -> PostResponse:
     return PostResponse.from_post(post, include_internal_notes=_can_view_internal_notes(request))
 
 
-def _get_workspace_post(request: HttpRequest, post_id: uuid.UUID) -> Post:
+def _get_workspace_post(request: HttpRequest, post_id: uuid.UUID, *, for_update=False, retiming=False) -> Post:
     """Fetch a Post that belongs to the key's workspace **and** whose every
     ``PlatformPost`` child targets a ``SocialAccount`` in the key's
     allowlist.
@@ -121,6 +121,9 @@ def _get_workspace_post(request: HttpRequest, post_id: uuid.UUID) -> Post:
     IDs to a partial-scope bearer.
     """
     from django.http import Http404
+
+    if for_update:
+        return _locked_update(request, post_id, retiming=retiming)
 
     post = get_object_or_404(
         Post.objects.prefetch_related("platform_posts__social_account"),
@@ -296,6 +299,51 @@ def retrieve(request, post_id: uuid.UUID):
     return _post_to_response(request, post)
 
 
+def _locked_update(request, post_id, *, retiming=False, scheduling=False):
+    """Resolve edits and scheduling against current rows, not authentication-time prefetches."""
+    from django.http import Http404
+
+    from apps.api_keys.models import ApiKey
+    from apps.members.models import CustomRole, WorkspaceMembership
+
+    original = request.api_key
+    post = get_object_or_404(Post.objects.select_for_update(), pk=post_id, workspace_id=original.workspace_id)
+    children = list(post.platform_posts.select_for_update().order_by("pk"))
+    key = get_object_or_404(
+        ApiKey.objects.select_for_update(), pk=original.pk, workspace_id=post.workspace_id, issued_by_id=request.user.pk
+    )
+    if not key.is_active or key.token_hash != original.token_hash:
+        raise Http404
+    # Lock the through rows too: a cached list of accounts is not an authorization decision.
+    allowed = set(
+        key.social_accounts.filter(workspace_id=post.workspace_id)
+        .select_for_update()
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
+    if not children or any(child.social_account_id not in allowed for child in children):
+        raise Http404
+    member = get_object_or_404(
+        WorkspaceMembership.objects.select_for_update(), workspace_id=post.workspace_id, user_id=key.issued_by_id
+    )
+    if member.custom_role_id:
+        member.custom_role = get_object_or_404(
+            CustomRole.objects.select_for_update(),
+            pk=member.custom_role_id,
+            organization_id=post.workspace.organization_id,
+        )
+    required = ["create_posts"]
+    if scheduling or (retiming and any(child.status == "scheduled" for child in children)):
+        required.append("publish_directly")
+    for permission in required:
+        _require_perm(request, permission)
+        if permission not in (key.permissions or []) or not member.effective_permissions.get(permission):
+            raise HttpError(403, f"Permission denied: {permission}")
+    if not scheduling and not post.is_editable:
+        raise HttpError(409, f"Post is not editable in status {post.status}.")
+    return post
+
+
 @router.patch("/{post_id}", response=PostResponse, summary="Update draft fields")
 def update(request, post_id: uuid.UUID, payload: UpdatePostRequest):
     enforce_http_rate_limits(request, is_write=True)
@@ -335,26 +383,56 @@ def update(request, post_id: uuid.UUID, payload: UpdatePostRequest):
     from apps.composer.models import PostMedia
     from apps.media_library.models import MediaAsset
 
-    wanted_media: list = []
-    resolved_assets: dict = {}
-    if payload.media_asset_ids is not None:
-        wanted_media = list(payload.media_asset_ids)
-        resolved_assets = {a.id: a for a in MediaAsset.objects.filter(id__in=wanted_media, workspace=post.workspace)}
-        missing = [i for i in wanted_media if i not in resolved_assets]
-        if missing:
-            raise HttpError(422, f"Media asset(s) not in workspace: {missing}")
-        # A scheduled post may be edited, but not into one it can't publish:
-        # swapping a TikTok post's video for an image, or emptying a pin's
-        # media, would leave it queued to fail after the schedule route had
-        # checked it.
-        reason = media_change_blocker(
-            post, media_types_after=usable_media_types(resolved_assets[mid] for mid in wanted_media)
-        )
-        if reason:
-            raise HttpError(422, reason)
-
     with transaction.atomic():
+        post = _get_workspace_post(request, post_id, for_update=True, retiming=payload.scheduled_at is not None)
+        wanted_media: list = []
+        resolved_assets: dict = {}
+        if payload.media_asset_ids is not None:
+            wanted_media = list(payload.media_asset_ids)
+            resolved_assets = {
+                a.id: a
+                for a in MediaAsset.objects.select_for_update()
+                .filter(id__in=wanted_media, workspace=post.workspace)
+                .order_by("pk")
+            }
+            missing = [i for i in wanted_media if i not in resolved_assets]
+            if missing:
+                raise HttpError(422, f"Media asset(s) not in workspace: {missing}")
+            # A scheduled post may be edited, but not into one it can't publish:
+            # swapping a TikTok post's video for an image, or emptying a pin's
+            # media, would leave it queued to fail after the schedule route had
+            # checked it.
+            reason = media_change_blocker(
+                post, media_types_after=usable_media_types(resolved_assets[mid] for mid in wanted_media)
+            )
+            if reason:
+                raise HttpError(422, reason)
+
         update_fields: list[str] = []
+        if payload.caption is not None or payload.media_asset_ids is not None:
+            # A reviewed or scheduled channel cannot accept a new payload via PATCH.
+            if (
+                post.platform_posts.select_for_update()
+                .filter(
+                    social_account__platform="telegram",
+                    status__in=[
+                        "approved",
+                        "pending_review",
+                        "pending_client",
+                        "scheduled",
+                        "publishing",
+                        "failed",
+                        "on_hold",
+                        "published",
+                    ],
+                )
+                .exists()
+            ):
+                raise HttpError(409, "Return the Telegram post to draft before changing its content.")
+            from apps.composer.editor_sheet import mark_writer
+
+            mark_writer(request, post)
+            update_fields.append("editor_state")
         if payload.caption is not None:
             post.caption = payload.caption
             update_fields.append("caption")
@@ -376,6 +454,11 @@ def update(request, post_id: uuid.UUID, payload: UpdatePostRequest):
             from django.utils import timezone as _tz
 
             scheduled_children = post.platform_posts.filter(status="scheduled")
+            if scheduled_children.exists() and payload.media_asset_ids is None:
+                from apps.composer.services import media_intent_error
+
+                if problem := media_intent_error(post):
+                    raise HttpError(422, problem)
             scheduled_children.update(scheduled_at=payload.scheduled_at, updated_at=_tz.now())
             post.scheduled_at = payload.scheduled_at
             update_fields.append("scheduled_at")
@@ -390,6 +473,9 @@ def update(request, post_id: uuid.UUID, payload: UpdatePostRequest):
             # the only remaining failure modes are DB-level — the atomic
             # block rolls back the whole route if any single
             # ``PostMedia.objects.create`` raises.
+            from apps.composer.editor_sheet import remember
+
+            remember(post, [str(mid) for mid in wanted_media])
             post.media_attachments.all().delete()
             for position, mid in enumerate(wanted_media):
                 PostMedia.objects.create(
@@ -440,7 +526,11 @@ def schedule(request, post_id: uuid.UUID, payload: ScheduleRequest):
     from django.db import transaction
 
     with transaction.atomic():
-        for pp in drafts:
+        parent = _locked_update(request, post_id, scheduling=True)
+        current = list(parent.platform_posts.select_for_update().filter(status="draft").order_by("pk"))
+        if {(pp.pk, pp.social_account_id) for pp in current} != {(pp.pk, pp.social_account_id) for pp in drafts}:
+            raise HttpError(409, "The draft changed. Refresh and try again.")
+        for pp in current:
             try:
                 transition_platform_post(pp, "scheduled", scheduled_at=payload.scheduled_at)
             except ValueError as exc:

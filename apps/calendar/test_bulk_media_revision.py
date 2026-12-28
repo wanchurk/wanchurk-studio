@@ -129,12 +129,18 @@ class MediaReviewTests(BulkActionBase):
         pending = self.asset("pending.png")
         before = reviewed(self.client, self.workspace)
         pick = reverse("composer:attach_pending_media", args=[self.workspace.pk])
-        self.assertEqual(self.edit.post(pick, {"media_asset_id": pending.pk}).status_code, 200)
+        response = self.edit.post(pick, {"media_asset_id": pending.pk})
+        self.assertEqual(response.status_code, 200)
+        # Promote only the pending thumbnail explicitly carried by this page.
+        self.assertContains(response, f'name="pending_media_ids" value="{pending.pk}"')
         self.assertEqual(reviewed(self.client, self.workspace), before)
 
         upload = reverse("composer:upload_media_post", args=[self.workspace.pk, self.row.post_id])
         with patch("apps.media_library.tasks.process_media_asset"):
-            response = self.edit.post(upload, {"file": SimpleUploadedFile("uploaded.png", png(), "image/png")})
+            response = self.edit.post(
+                upload,
+                {"file": SimpleUploadedFile("uploaded.png", png(), "image/png"), "pending_media_ids": str(pending.pk)},
+            )
         self.assertEqual(response.status_code, 200)
         attachments = self.row.post.media_attachments.select_related("media_asset")
         self.assertEqual([a.media_asset.filename for a in attachments], ["pending.png", "uploaded.png"])

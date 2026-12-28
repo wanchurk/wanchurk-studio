@@ -4,6 +4,7 @@ import difflib
 import re
 
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.http import require_GET, require_POST
@@ -18,7 +19,7 @@ from apps.workspaces.models import Workspace
 from . import comments as comment_service
 from . import services
 from .models import PostComment
-from .review import HELD, PENDING, ReviewChangedError, locked_bundles
+from .review import HELD, INTERNAL_PENDING, ReviewChangedError, decision_stages, locked_bundles
 
 
 def _get_workspace(request, workspace_id):
@@ -59,17 +60,44 @@ def _review_changed(request):
     )
 
 
+def _decision_stages(request, workspace, decide):
+    """Apply current membership to the signed control, never the submitted role."""
+    from django.core.exceptions import PermissionDenied
+
+    from apps.members.models import WorkspaceMembership
+
+    member = WorkspaceMembership.objects.select_for_update().filter(workspace=workspace, user=request.user).first()
+    if not member or not member.effective_permissions.get("approve_posts"):
+        raise PermissionDenied
+    is_client = member.workspace_role == WorkspaceMembership.WorkspaceRole.CLIENT
+    if is_client and (decide is services.resume_hold or not request.POST.getlist("reviewed_bundle")):
+        raise ReviewChangedError
+    if decide is services.resume_hold:
+        return HELD
+    return decision_stages(workspace, is_client=is_client)
+
+
+@transaction.atomic
 def _single_decision(request, workspace, post_id, decide, *args):
-    # The scoped controls embed a reviewed-bundle proof, which is validated under
-    # locks so a child that became eligible after the page was rendered cannot ride
-    # along. Controls that carry no proof are the post-level composer buttons
-    # (approve / request changes / resume on the post itself): those deliberately
-    # act on the whole post, so they keep their shipped behaviour.
+    states = _decision_stages(request, workspace, decide)
     proofs = request.POST.getlist("reviewed_bundle")
     if not proofs:
-        post = get_object_or_404(Post, pk=post_id, workspace=workspace)
+        # An old parent-only control cannot prove which account was shown.
+        # Preserve the single ordinary row contract, never expand a bundle.
+        post = get_object_or_404(Post.objects.select_for_update(), pk=post_id, workspace=workspace)
+        targets = list(
+            post.platform_posts.select_for_update(of=("self",))
+            .order_by("pk")
+            .values_list("social_account__platform", "status")[:2]
+        )
+        if (
+            len(targets) != 1
+            or targets[0][0] == "telegram"
+            or request.headers.get("HX-Current-URL")
+            or (states == INTERNAL_PENDING and targets[0][1] not in states)
+        ):
+            raise ReviewChangedError
         return decide(post, request.user, workspace, *args)
-    states = HELD if decide is services.resume_hold else PENDING
     with locked_bundles(workspace, request.user.pk, [str(post_id)], proofs, states=states) as bundles:
         return decide(bundles[0], request.user, workspace, *args)
 
@@ -180,10 +208,14 @@ def bulk_action(request, workspace_id):
         return _toast_response(tone="error", title="Couldn't reject", body="A comment is required for bulk rejection.")
     decide = services.approve_post if action == "approve" else services.reject_post
     try:
-        with locked_bundles(workspace, request.user.pk, post_ids, request.POST.getlist("reviewed_bundle")) as bundles:
-            for bundle in bundles:
-                decide(bundle, request.user, workspace, comment if action == "reject" else "")
-            n = len(bundles)
+        with transaction.atomic():
+            states = _decision_stages(request, workspace, decide)
+            with locked_bundles(
+                workspace, request.user.pk, post_ids, request.POST.getlist("reviewed_bundle"), states=states
+            ) as bundles:
+                for bundle in bundles:
+                    decide(bundle, request.user, workspace, comment if action == "reject" else "")
+                n = len(bundles)
     except ReviewChangedError:
         return _review_changed(request)
     plural = "s" if n != 1 else ""

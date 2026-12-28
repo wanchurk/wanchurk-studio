@@ -1147,11 +1147,11 @@
                         backgroundColor: gradient,
                         fill: true,
                         tension: 0.32,
-                        pointRadius: canvas.dataset.platform === 'youtube' ? data.map(function(value, index) {
+                        pointRadius: data.map(function(value, index) {
                             // A reported day surrounded by gaps still needs a visible dot.
                             return value !== null && (index === 0 || data[index - 1] === null)
                                 && (index === data.length - 1 || data[index + 1] === null) ? 3 : 0;
-                        }) : 0,
+                        }),
                         pointHoverRadius: 4,
                         pointHoverBackgroundColor: color,
                         borderWidth: 2,

@@ -3,9 +3,18 @@
 from __future__ import annotations
 
 import base64
+import io
 import logging
 import os
+import stat
+import subprocess
+import tempfile
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager, suppress
+from typing import BinaryIO
 from urllib.parse import urlencode
+
+from PIL import Image
 
 from .base import SocialProvider
 from .exceptions import OAuthError, PublishError
@@ -26,6 +35,174 @@ logger = logging.getLogger(__name__)
 AUTH_URL = "https://www.pinterest.com/oauth/"
 API_BASE = os.environ.get("PINTEREST_API_BASE", "https://api.pinterest.com/v5")
 TOKEN_URL = f"{API_BASE}/oauth/token"
+
+
+_VIDEO_DIAGNOSTIC_LIMIT = 8192
+_VIDEO_DEMUXERS = {
+    "video/mp4": "mov",
+    "video/quicktime": "mov",
+    "video/webm": "matroska",
+    "video/x-msvideo": "avi",
+}
+
+
+def _invalid_video(diagnostic: bytes) -> bool:
+    """Only explicit input errors are permanent. Exit codes alone are ambiguous."""
+    diagnostic = diagnostic.lower()
+    if b"exceeds max_streams" in diagnostic or b"exceeds specified max pixel count" in diagnostic:
+        return True  # FFmpeg can also report ENOMEM for a configured policy limit.
+    # A full prefix can hide a trailing I/O or decoder failure. Without an
+    # explicit policy violation, keep the rejection retryable in that case.
+    if len(diagnostic) >= _VIDEO_DIAGNOSTIC_LIMIT:
+        return False
+    # Tool failures can be followed by generic invalid-input or empty-output
+    # messages. Empty output on its own doesn't identify the cause either.
+    if any(
+        reason in diagnostic
+        for reason in (
+            b"cannot allocate memory",
+            b"input/output error",
+            b"resource temporarily unavailable",
+            b"no space left on device",
+            b"disk quota exceeded",
+            b"file too large",
+            b"permission denied",
+            b"too many open files",
+            b"error opening decoder",
+            b"error opening encoder",
+            b"decoder not found",
+            b"encoder not found",
+            b"unknown decoder",
+            b"unknown encoder",
+        )
+    ):
+        return False
+    return any(
+        reason in diagnostic
+        for reason in (
+            b"matches no streams",
+            b"invalid data found when processing input",
+            b"moov atom not found",
+            b"no jpeg data found",
+        )
+    )
+
+
+def _check_video_track(video: BinaryIO, demuxer: str) -> None:
+    """Decode one non-attached frame; never upload the decoded representation."""
+    # Seekable stdin supports a trailing moov. A single gray pixel gives a
+    # measurable output even when the first frame is completely black.
+    command = ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-abort_on", "empty_output"]
+    command += ["-max_alloc", "67108864", "-threads", "1", "-protocol_whitelist", "file"]
+    command += ["-probesize", "4194304", "-analyzeduration", "3000000", "-max_streams", "32"]
+    command += ["-filter_threads", "1", "-max_pixels", "33554432", "-err_detect", "explode"]
+    command += ["-f", demuxer, "-i", "/dev/fd/0", "-map", "0:V:0", "-frames:v", "1"]
+    command += ["-vf", "scale=1:1:flags=neighbor,format=gray", "-c:v", "rawvideo"]
+    command += ["-threads:v", "1", "-f", "rawvideo", "pipe:1"]
+    video.seek(0)
+    # Retain a bounded diagnostic prefix without blocking a noisy decoder or
+    # exposing its output in exceptions. Unknown failures remain retryable.
+    reader, writer = os.pipe()
+    try:
+        try:
+            os.set_blocking(writer, False)
+            result = subprocess.run(command, stdin=video, stdout=subprocess.PIPE, stderr=writer, timeout=8, check=False)
+        finally:
+            os.close(writer)
+        if result.returncode > 0 and _invalid_video(os.read(reader, _VIDEO_DIAGNOSTIC_LIMIT)):
+            raise ValueError
+        if result.returncode or len(result.stdout) != 1:
+            raise subprocess.SubprocessError
+    finally:
+        os.close(reader)
+    video.seek(0)
+
+
+def _snapshot_video(source: BinaryIO, video: BinaryIO) -> int:
+    """Copy an exact, bounded stream before registration; never trust stale media_types."""
+    from django.conf import settings
+
+    from apps.media_library.validators import sniff_mime
+
+    info = os.fstat(source.fileno())
+    size = info.st_size
+    if not stat.S_ISREG(info.st_mode) or not 0 < size <= settings.MEDIA_LIBRARY_MAX_VIDEO_SIZE:
+        raise ValueError
+    # Read directly: sniff_mime intentionally maps some I/O errors to unknown.
+    source.seek(0)
+    head = source.read(32)
+    if len(head) != min(32, size):
+        raise OSError
+    demuxer = _VIDEO_DEMUXERS.get(sniff_mime(io.BytesIO(head)))
+    if not demuxer:
+        raise ValueError
+    if video.write(head) != len(head):
+        raise OSError
+    remaining = size - len(head)
+    while remaining:
+        chunk = source.read(min(remaining, 1024 * 1024))
+        if not chunk or video.write(chunk) != len(chunk):
+            raise OSError
+        remaining -= len(chunk)
+    if source.read(1) != b"" or os.fstat(source.fileno()).st_mtime_ns != info.st_mtime_ns:
+        raise OSError
+    _check_video_track(video, demuxer)
+    return size
+
+
+@contextmanager
+def _primary_video(content: PublishContent) -> Iterator[tuple[BinaryIO, int]]:
+    """Keep the private file used for the track check through upload."""
+
+    with ExitStack() as files:
+        try:
+            path = os.fspath(content.media_files[0])
+            with ExitStack() as inputs:
+                try:
+                    source = inputs.enter_context(
+                        open(path, "rb", opener=lambda name, flags: os.open(name, flags | os.O_NONBLOCK))
+                    )
+                except (FileNotFoundError, NotADirectoryError, IsADirectoryError, PermissionError):
+                    # Only catch missing or inaccessible input here, not a missing decoder or scratch directory.
+                    raise ValueError from None
+                video = files.enter_context(tempfile.TemporaryFile(mode="w+b"))
+                size = _snapshot_video(source, video)
+        except (IndexError, TypeError, ValueError, OSError, subprocess.SubprocessError, MemoryError) as error:
+            # A failed seek may leave buffered bytes. Close the snapshot now
+            # so a second flush failure cannot replace the preflight verdict.
+            with suppress(OSError, MemoryError):
+                files.close()
+            if isinstance(error, (IndexError, TypeError, ValueError)):
+                raise PublishError("Choose a readable primary video.", platform="Pinterest", retryable=False) from None
+            raise PublishError(
+                "Video verification is temporarily unavailable.", platform="Pinterest", retryable=True
+            ) from None
+        yield video, size
+
+
+def _video_cover(path: str) -> dict[str, str]:
+    """Encode only the staged, reviewed file. Never send a path or a signed URL."""
+    from apps.media_library.services import ImageTooLargeError, open_image
+
+    limit = 20 * 1024 * 1024
+    try:
+        with open(path, "rb") as stream:
+            raw = stream.read(limit + 1)
+        if not raw or len(raw) > limit:
+            raise ValueError
+        with Image.open(io.BytesIO(raw), formats=("PNG", "JPEG")) as image:
+            if image.format not in ("JPEG", "PNG"):
+                raise ValueError
+            mime = "image/jpeg" if image.format == "JPEG" else "image/png"
+            image.verify()
+        # A JPEG header may be intact even when the upload ended mid-frame.
+        # Decode the same bytes before staging the video; never re-encode the cover.
+        # Apply the library's full-resolution pixel budget before decoding.
+        with open_image(io.BytesIO(raw)) as decoded:
+            decoded.load()
+    except (OSError, ValueError, TypeError, SyntaxError, Image.DecompressionBombError, ImageTooLargeError):
+        raise PublishError("Choose a valid JPEG or PNG video cover.", platform="Pinterest", retryable=False) from None
+    return {"cover_image_content_type": mime, "cover_image_data": base64.b64encode(raw).decode("ascii")}
 
 
 class PinterestProvider(SocialProvider):
@@ -204,10 +381,13 @@ class PinterestProvider(SocialProvider):
             payload["alt_text"] = alt_text[:500]
 
         # Determine media source
-        is_video = content.extra.get("is_video", False)
-
+        # The editor stores a separate image ID, not an is_video flag. The
+        # engine's measured primary type takes precedence over a legacy hint.
+        is_video = content.is_video() if content.media_types else content.extra.get("is_video", content.is_video())
         if is_video:
             return self._publish_video_pin(access_token, content, payload)
+        if content.extra.get("cover_image_file"):
+            raise PublishError("A video cover needs a primary video.", platform=self.platform_name, retryable=False)
 
         # Image pin
         if content.media_urls:
@@ -250,28 +430,28 @@ class PinterestProvider(SocialProvider):
         payload: dict,
     ) -> PublishResult:
         """Upload a video pin via the media endpoint."""
-        # Step 1: Register media upload
-        media_resp = self._request(
-            "POST",
-            f"{API_BASE}/media",
-            access_token=access_token,
-            json={"media_type": "video"},
-        )
-        media_body = media_resp.json()
-        media_id = media_body.get("media_id", "")
-        upload_url = media_body.get("upload_url")
+        cover_file = content.extra.get("cover_image_file")
+        cover = _video_cover(cover_file) if cover_file else {}
+        with _primary_video(content) as (video, size):
+            # Step 1: Register only after both local inputs passed preflight.
+            media_resp = self._request(
+                "POST",
+                f"{API_BASE}/media",
+                access_token=access_token,
+                json={"media_type": "video"},
+            )
+            media_body = media_resp.json()
+            media_id = media_body.get("media_id", "")
+            upload_url = media_body.get("upload_url")
 
-        if upload_url and content.media_files:
-            # Step 2: Upload video binary, streamed from disk rather than read
-            # into memory (see the same change in the TikTok/YouTube providers).
-            video_path = content.media_files[0]
-            with open(video_path, "rb") as video:
+            if upload_url:
+                # Step 2: Stream from the checked descriptor, not a reopened path.
                 self._request(
                     "PUT",
                     upload_url,
                     headers={
                         "Content-Type": "video/mp4",
-                        "Content-Length": str(os.path.getsize(video_path)),
+                        "Content-Length": str(size),
                     },
                     data=video,
                     timeout=120.0,
@@ -281,6 +461,7 @@ class PinterestProvider(SocialProvider):
         payload["media_source"] = {
             "source_type": "video_id",
             "media_id": media_id,
+            **cover,
         }
         resp = self._request(
             "POST",
