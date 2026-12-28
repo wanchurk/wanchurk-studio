@@ -25,13 +25,13 @@ class UploadFence(models.Model):
     revision = models.UUIDField(default=uuid.uuid4)
     observed_at = models.DateTimeField(default=timezone.now)
     # Durable interlock, not proof of consent. No additional token material.
-    revocation = models.CharField(max_length=12, blank=True, default="")
+    revocation = models.CharField(max_length=12, blank=True, default="", db_default="")
 
 
 class UploadGrant(models.Model):
     # A failed local disconnect may be resumed, not sent to the platform twice.
     # This keyed digest belongs to the departing account only; it is not consent.
-    disconnect_key = models.CharField(max_length=64, blank=True, default="")
+    disconnect_key = models.CharField(max_length=64, blank=True, default="", db_default="")
     credential = models.CharField(max_length=64, blank=True, db_index=True)
     account = models.OneToOneField("social_accounts.SocialAccount", primary_key=True, on_delete=models.CASCADE)
     generation = models.UUIDField(default=uuid.uuid4)
