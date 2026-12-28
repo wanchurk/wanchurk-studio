@@ -2,8 +2,6 @@
 
 import base64
 import functools
-import subprocess
-import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -15,37 +13,13 @@ from providers.exceptions import PublishError
 from providers.pinterest import PinterestProvider
 from providers.types import PublishContent
 
+MINIMAL_MP4_PATH = Path(__file__).resolve().parent / "fixtures" / "minimal_video.mp4"
+
 
 @functools.cache
 def sample_mp4() -> bytes:
-    """Generate a minimal single-frame MP4 accepted by the real ffmpeg video check."""
-    with tempfile.NamedTemporaryFile(suffix=".mp4") as out:
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-nostdin",
-                "-v",
-                "error",
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                "color=c=blue:s=16x16:d=0.04",
-                "-frames:v",
-                "1",
-                "-c:v",
-                "mpeg4",
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
-                "-f",
-                "mp4",
-                out.name,
-            ],
-            check=True,
-        )
-        return Path(out.name).read_bytes()
+    """Return the committed minimal single-frame MP4 fixture."""
+    return MINIMAL_MP4_PATH.read_bytes()
 
 
 def assert_refused(content, tmp_path):
