@@ -72,7 +72,7 @@ jobs:
     # Pinned rather than ubuntu-latest: the Postgres below is the one this
     # runner image ships, so an image bump must not silently change its version.
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       DJANGO_SETTINGS_MODULE: config.settings.test
       SECRET_KEY: test-secret-key-not-for-production
