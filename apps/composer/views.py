@@ -363,8 +363,55 @@ def _composer_extra(data, post, account, previous):
     return extra
 
 
-def _account_values(data, post, row, account):
+def _account_values(data, post, row, account, *, preserve_omitted=False):
     key = str(account.pk)
+    if account.platform == "youtube":
+        if preserve_omitted:
+            extra = dict(row.platform_extra or {})
+            if f"yt_privacy_status_{key}" in data:
+                privacy = data[f"yt_privacy_status_{key}"]
+                if privacy in ("public", "unlisted", "private"):
+                    extra["privacy_status"] = privacy
+            if f"yt_tags_{key}" in data:
+                extra["tags"] = parse_and_truncate_youtube_tag_string(data[f"yt_tags_{key}"])
+            if f"yt_made_for_kids_{key}" in data:
+                extra["self_declared_made_for_kids"] = data.get(f"yt_made_for_kids_{key}") == "true"
+            if f"yt_thumbnail_asset_id_{key}" in data:
+                extra["thumbnail_asset_id"] = _chosen_cover(data, "youtube", key, row.platform_extra or {})
+            title = (
+                (data[f"override_title_{key}"] or None)
+                if f"override_title_{key}" in data
+                else row.platform_specific_title
+            )
+            caption = data.get(f"override_caption_{key}", row.platform_specific_caption)
+            comment = (
+                (data[f"override_comment_{key}"] or None)
+                if f"override_comment_{key}" in data
+                else row.platform_specific_first_comment
+            )
+            return (title, caption, comment, extra)
+        override_title = data.get(f"override_title_{key}", "")
+        choices = _youtube_choices(data, key)
+        committing = data.get("action") in _PUBLISH_COMMITTING_ACTIONS
+        custom_comment = data.get(f"override_comment_{key}")
+        if not committing:
+            # Saving a draft never signs a publication or resolves a missing decision.
+            choices["youtube_notice_acknowledged"] = False
+            choices["youtube_first_comment_approved"] = False
+        first_comment = custom_comment if not committing or choices["youtube_first_comment_approved"] else ""
+        tags_list = parse_and_truncate_youtube_tag_string(data.get(f"yt_tags_{key}", ""))
+        thumb_id = data.get(f"yt_thumbnail_asset_id_{key}", "").strip() or None
+        extra = {
+            **choices,
+            "tags": tags_list,
+            "thumbnail_asset_id": thumb_id,
+        }
+        return (
+            override_title if override_title else None,
+            data.get(f"override_caption_{key}"),
+            first_comment,
+            extra,
+        )
 
     def override(field, existing):
         name = f"override_{field}_{key}"
@@ -385,7 +432,7 @@ def _delivery_values(platform, shared, fields):
     title, caption, comment, extra = fields
     options = {"tags": list(shared[3])}
     if platform == "youtube":
-        options.update(privacy_status="public", self_declared_made_for_kids=False, thumbnail_asset_id=None)
+        options.update(thumbnail_asset_id=None)
     elif platform == "pinterest":
         options.update(
             allow_comments=True,
@@ -396,6 +443,8 @@ def _delivery_values(platform, shared, fields):
             cover_image_asset_id=None,
         )
     options.update(extra or {})
+    if platform == "youtube":
+        options.pop("youtube_reviewed_material", None)
     return (
         shared[0] if title is None else title,
         shared[1] if caption is None else caption,
@@ -412,6 +461,8 @@ def _check_ordinary_material(request, post, selected, original):
         pk__in=selected, workspace=post.workspace, platform__in=_COVER_INPUTS
     ).order_by("pk")
     for account in chosen:
+        if account.platform == "youtube" and request.POST.get("action") in _PUBLISH_COMMITTING_ACTIONS:
+            continue
         field, _ = _COVER_INPUTS[account.platform]
         cover = _chosen_cover(request.POST, account.platform, str(account.pk), {})
         if cover:
@@ -435,7 +486,13 @@ def _check_ordinary_material(request, post, selected, original):
             row.platform_specific_first_comment,
             row.platform_extra,
         )
-        values = _account_values(request.POST, post, row, row.social_account)
+        values = _account_values(
+            request.POST,
+            post,
+            row,
+            row.social_account,
+            preserve_omitted=row.status not in {"draft", "rejected", "changes_requested"},
+        )
         baseline = _delivery_values(platform, original, prior)
         shared = _base_content_snapshot(post)
         effective = _delivery_values(platform, shared, values)
@@ -527,13 +584,27 @@ def _sync_platform_posts(request, post, workspace, initial_status=None):
             pp.transition_to("pending_review")
         proposed = getattr(post, "_reviewed_values", {}).get(pp.pk)
         if proposed is None:
-            proposed = _account_values(request.POST, post, pp, account)
+            proposed = _account_values(
+                request.POST,
+                post,
+                pp,
+                account,
+                preserve_omitted=not _created and pp.status not in {"draft", "rejected", "changes_requested"},
+            )
         (
             pp.platform_specific_title,
             pp.platform_specific_caption,
             pp.platform_specific_first_comment,
             pp.platform_extra,
         ) = proposed
+        if account.platform == "youtube" and (pp.platform_extra or {}).get("youtube_notice_acknowledged"):
+            from .services import youtube_settings_digest
+
+            pp.post = post
+            pp.platform_extra = {
+                **(pp.platform_extra or {}),
+                "youtube_reviewed_material": youtube_settings_digest(pp),
+            }
 
         if before != (
             pp.status,
@@ -623,6 +694,71 @@ _PUBLISH_COMMITTING_ACTIONS = frozenset(
         "resubmit_for_approval",
     }
 )
+
+
+def _youtube_choices(data, account_id):
+    """Never infer consent or an audience from a missing, duplicate or stale field."""
+    from providers.youtube_upload import VISIBILITY
+
+    def one(field):
+        values = data.getlist(f"yt_{field}_{account_id}")
+        return values[0] if len(values) == 1 else None
+
+    privacy = one("privacy_status")
+    return {
+        "privacy_status": privacy if privacy in VISIBILITY else "",
+        "self_declared_made_for_kids": {"true": True, "false": False}.get(one("made_for_kids")),
+        "youtube_notice_acknowledged": one("upload_notice") == "yes",
+        "youtube_first_comment_approved": one("first_comment") == "yes",
+    }
+
+
+def _youtube_commit_error(request, workspace, selected, post, action):
+    if action not in _PUBLISH_COMMITTING_ACTIONS:
+        return None
+    from apps.ui_zh.language import is_chinese
+    from apps.ui_zh.middleware import translate_text
+    from providers.youtube_upload import upload_issue
+
+    channels = SocialAccount.objects.filter(workspace=workspace, platform="youtube", pk__in=selected)
+    approved_unchanged = set()
+    if not post._state.adding and action in {"add_to_queue", "add_to_queue_priority"}:
+        recheck = getattr(post, "_channel_recheck", set())
+        approved_unchanged = set(
+            post.platform_posts.filter(social_account_id__in=channels, status="approved")
+            .exclude(pk__in=recheck)
+            .values_list("social_account_id", flat=True)
+        )
+    for account_id in channels.values_list("pk", flat=True):
+        if account_id in approved_unchanged:
+            continue
+        title = request.POST.get(f"override_title_{account_id}", "") or post.title
+        description = request.POST.get(f"override_caption_{account_id}", post.caption)
+        comment = request.POST.get(f"override_comment_{account_id}", post.first_comment)
+        raw_tags = request.POST.get(f"yt_tags_{account_id}", "")
+        tags = [tag.strip() for tag in raw_tags.split(",") if tag.strip()]
+        thumb = request.POST.get(f"yt_thumbnail_asset_id_{account_id}", "").strip()
+        if thumb and (
+            not _is_valid_uuid(thumb)
+            or not MediaAsset.objects.filter(pk=thumb, workspace=workspace, media_type=MediaAsset.MediaType.IMAGE)
+            .exclude(file="")
+            .exists()
+        ):
+            issue = "Choose a valid YouTube thumbnail from this workspace."
+        elif comment and request.POST.getlist(f"yt_first_comment_{account_id}") not in (["yes"], ["no"]):
+            issue = "Choose whether to post the first comment on this YouTube video."
+        elif (
+            tags != parse_and_truncate_youtube_tag_string(raw_tags)
+            or len(",".join(tags)) + 2 * sum(" " in tag for tag in tags) > 500
+        ):
+            issue = "Remove duplicate or oversized YouTube tags before scheduling."
+        else:
+            issue = upload_issue(title, description, _youtube_choices(request.POST, account_id))
+        if issue:
+            return JsonResponse(
+                {"errors": {"youtube": translate_text(issue) if is_chinese(request) else issue}}, status=400
+            )
+    return None
 
 
 def _composer_media_types(request, post, workspace) -> set[str]:
@@ -1182,6 +1318,20 @@ def compose(request, workspace_id, post_id=None):
                 if row.platform_specific_caption is not None
             },
         },
+        "youtube_overrides": {
+            str(pp.social_account_id): {
+                "title": pp.platform_specific_title or "",
+                "caption": pp.platform_specific_caption,
+                "first_comment": pp.platform_specific_first_comment,
+            }
+            for pp in scoped_platform_posts
+            if pp.social_account.platform == "youtube"
+            and (
+                pp.platform_specific_title is not None
+                or pp.platform_specific_caption is not None
+                or pp.platform_specific_first_comment is not None
+            )
+        },
         "media_attachments": media_attachments,
         "media_items": media_items,
         "char_limits": char_limits,
@@ -1436,6 +1586,9 @@ def save_post(request, workspace_id, post_id=None):
     if approval_error is not None:
         return approval_error
 
+    if SocialAccount.objects.filter(workspace=workspace, platform="youtube", pk__in=selected).exists():
+        for field in ("title", "caption", "first_comment"):
+            form.fields[field].strip = False
     if not form.is_valid():
         return JsonResponse({"errors": form.errors}, status=400)
 
@@ -1494,6 +1647,10 @@ def save_post(request, workspace_id, post_id=None):
     ordinary_error = _check_ordinary_material(request, post, selected, _orig_content)
     if ordinary_error is not None:
         return ordinary_error
+
+    youtube_error = _youtube_commit_error(request, workspace, selected, post, action)
+    if youtube_error is not None:
+        return youtube_error
 
     # Handle action — note that Post itself no longer carries an editorial
     # status: every transition below operates on the PlatformPost children,
@@ -2109,8 +2266,15 @@ def preview(request, workspace_id):
         for account in accounts:
             override_title_key = f"override_title_{account.id}"
             effective_title = request.POST.get(override_title_key, "") or title
+            override_key = f"override_caption_{account.id}"
             override = _account_caption(request.POST, str(account.pk), account.platform, None)
             effective_caption = caption if override is None else override
+            effective_comment = first_comment
+            if account.platform == "youtube":
+                effective_caption = request.POST.get(override_key, caption)
+                effective_comment = request.POST.get(f"override_comment_{account.id}", first_comment)
+                if request.POST.get(f"yt_first_comment_{account.id}") == "no":
+                    effective_comment = ""
             char_limit = account.char_limit
             # Counted after escaping, so the badge matches what gets published.
             char_count = account.caption_wire_length(effective_caption)
@@ -2120,7 +2284,7 @@ def preview(request, workspace_id):
                     "account": account,
                     "title": effective_title,
                     "caption": effective_caption,
-                    "first_comment": first_comment,
+                    "first_comment": effective_comment,
                     "char_count": char_count,
                     "char_limit": char_limit,
                     "is_over_limit": char_count > char_limit,

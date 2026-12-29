@@ -765,6 +765,9 @@ class InboxMessageResponse(Schema):
     message_type: str
     status: str
     sentiment: str
+    youtube_video_title: str = ""
+    youtube_uploader: str = ""
+    youtube_reply_as: str = ""
     sender_name: str
     sender_handle: str = ""
     body: str
@@ -799,7 +802,16 @@ class InboxMessageResponse(Schema):
             platform=message.social_account.platform,
             message_type=message.message_type,
             status=message.status,
-            sentiment=message.sentiment,
+            sentiment="" if message.social_account.platform == "youtube" else message.sentiment,
+            youtube_video_title=(message.extra or {}).get("video_title") or ""
+            if message.social_account.platform == "youtube"
+            else "",
+            youtube_uploader=(message.extra or {}).get("video_channel_title") or ""
+            if message.social_account.platform == "youtube"
+            else "",
+            youtube_reply_as=message.social_account.account_name or ""
+            if message.social_account.platform == "youtube"
+            else "",
             sender_name=message.sender_name,
             sender_handle=message.sender_handle or "",
             body=message.body or "",

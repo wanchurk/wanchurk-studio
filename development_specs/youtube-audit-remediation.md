@@ -42,10 +42,26 @@ an em dash; numeric API metric entries are omitted when unavailable. A reported
 zero remains numeric zero. REST/MCP return `engagement: null`, with
 likes/comments/shares in `hero_metrics`, preserving numeric types and routes.
 Responses include `reporting_period` (start, end, timezone, latest reported day)
-and per-metric `comparison_available`. A percentage comparison is shown only when
-both periods have complete daily coverage for that metric, both period values
-exist, and the previous value is nonzero. No additional derived analytics approval
-is assumed. Other platforms keep their existing analytics behaviour.
+and per-metric `comparison_available`. For YouTube this is always false. Do not
+compute a custom engagement score from likes and comments, a period-to-period
+ratio or sentiment from comments. Other platforms retain their existing behaviour.
+
+### Connection and publication checks before rollout
+
+- Consent must be visible on direct connections, invitation links and renewals.
+  Keep Google sign-in separate. Verify the requested and granted scopes against
+  enabled features. Do not remove existing grants or initiate a new OAuth flow
+  simply to deploy this code. Confirm the original channel on reconnect.
+- On the deployed privacy and terms pages, verify the YouTube-specific sections,
+  Google privacy and revocation links, and the operator’s working deletion route.
+  These pages may be deployment overrides. Do not replace them with stock pages.
+- Rebuild CSS and deploy matching Web and worker code. Inventory older queued
+  uploads and unverified comments. They must be reviewed in the composer or
+  refreshed through the normal worker before sending. Do not auto-approve old jobs.
+- Review the read-only compliance report before considering enforcement. Confirm
+  both scheduled tasks complete and recur, including a controlled failed revocation,
+  before enabling cleanup. Confirm the actual processor list and backup policy with
+  the operator. New scopes, external verification and uploads are independent gates.
 
 Legacy YouTube channel estimates are excluded by the native source marker.
 The daily refresh/backfill replaces the reporting window with native observations,

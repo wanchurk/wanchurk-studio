@@ -32,7 +32,7 @@ from apps.notifications.engine import notify
 from apps.notifications.models import EventType
 from apps.social_accounts.oauth_aliases import from_url_slug, redirect_uri_from_request, to_url_slug
 from apps.social_accounts.oauth_pkce import issue_pkce_verifier, pkce_kwargs
-from apps.social_accounts.provider_factory import _get_provider_for_platform
+from apps.social_accounts.provider_factory import _get_provider_for_platform, apply_analytics_scope_flag
 from apps.social_accounts.views import (
     _create_or_update_account,
     _get_configured_platforms,
@@ -42,6 +42,7 @@ from apps.social_accounts.views import (
     promote_meta_user_token,
     resolve_page_account_token,
 )
+from providers.youtube import YouTubePermissionError
 
 from .models import ConnectionLink, ConnectionLinkUsage, OnboardingChecklist
 
@@ -331,7 +332,11 @@ def connection_oauth_start(request, token):
         return redirect("onboarding:connection_page", token=token)
 
     # Standard OAuth flow
+    if platform == "youtube" and request.POST.getlist("youtube_consent") != ["yes"]:
+        return render(request, "social_accounts/youtube_consent.html", {"target": link.workspace.name})
     provider = _get_provider_for_platform(platform, org.id)
+    if platform == "youtube":
+        apply_analytics_scope_flag(provider, platform)
     nonce = secrets.token_urlsafe(32)
     state = _sign_connection_link_state(link.workspace_id, platform, token, nonce)
     code_verifier = issue_pkce_verifier(provider)
@@ -345,6 +350,8 @@ def connection_oauth_start(request, token):
         "code_verifier": code_verifier,
     }
 
+    if platform == "youtube":
+        request.session[CONNECTION_LINK_OAUTH_SESSION_KEY]["youtube_scopes"] = sorted(provider.required_scopes)
     redirect_uri = _build_connection_redirect_uri(request, platform)
     auth_url = provider.get_auth_url(redirect_uri, state, **pkce_kwargs(code_verifier))
     return redirect(auth_url)
@@ -363,7 +370,11 @@ def connection_oauth_callback(request, platform):
         raise Http404
     error = request.GET.get("error")
     if error:
-        error_desc = request.GET.get("error_description", error)
+        error_desc = (
+            "YouTube connection was not authorized."
+            if platform == "youtube"
+            else request.GET.get("error_description", error)
+        )
         session_data = request.session.pop(CONNECTION_LINK_OAUTH_SESSION_KEY, {})
         token = session_data.get("token")
         if token:
@@ -435,6 +446,12 @@ def connection_oauth_callback(request, platform):
             extra_creds = _resolve_mastodon_extra_creds(session_data)
 
         provider = _get_provider_for_platform(platform, org.id, **extra_creds)
+        if platform == "youtube":
+            apply_analytics_scope_flag(provider, platform)
+            if session_data.get("youtube_scopes") != sorted(provider.required_scopes):
+                raise YouTubePermissionError(
+                    "YouTube permissions changed. Start the connection again.", platform=platform, retryable=False
+                )
         redirect_uri = redirect_uri_from_request(request)
         tokens = provider.exchange_code(code, redirect_uri, **pkce_kwargs(session_data.get("code_verifier")))
         if platform == "tiktok":
@@ -560,6 +577,8 @@ def connection_oauth_callback(request, platform):
             social_account=account,
         )
 
+    except YouTubePermissionError as exc:
+        request.session["connection_link_error"] = str(exc)
     except Exception:
         logger.exception("Connection link OAuth callback failed for %s", platform)
         # Store error in session to display on connection page

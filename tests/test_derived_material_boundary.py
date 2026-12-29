@@ -239,12 +239,19 @@ def test_card_and_final_material_use_exact_restored_cover(page, user, platform, 
     variant = services.create_version(cover, cover.file, "Rotate", user, activate=False)
     tasks.process_image_edit.now(str(variant.pk), {"rotate": 90})
     clip = original(page, user, "video")
-    post = qa.Post.objects.create(workspace=page.workspace, author=user, caption="Demo")
+    post = qa.Post.objects.create(workspace=page.workspace, author=user, title="Demo", caption="Demo")
     PostMedia.objects.create(post=post, media_asset=clip, position=0)
     field = "thumbnail_asset_id" if platform == "youtube" else "cover_image_asset_id"
-    row = qa.PlatformPost.objects.create(
-        post=post, social_account=page, status="draft", platform_extra={field: str(cover.pk), "board_id": "2"}
-    )
+    from apps.composer.services import youtube_settings_digest
+
+    extra = {field: str(cover.pk), "board_id": "2"}
+    if platform == "youtube":
+        extra.update(
+            privacy_status="private",
+            self_declared_made_for_kids=False,
+            youtube_notice_acknowledged=True,
+        )
+    row = qa.PlatformPost.objects.create(post=post, social_account=page, status="draft", platform_extra=extra)
     prior = _version(post, [row], user.pk)
     restored = services.restore_version(cover, variant, user)
     cover.refresh_from_db()
@@ -256,6 +263,10 @@ def test_card_and_final_material_use_exact_restored_cover(page, user, platform, 
     assert shown.pk == cover.pk and shown.current_version_id == restored.pk and shown.mime_type == mime
     with shown.file.open("rb") as image:
         expected = image.read()
+    if platform == "youtube":
+        row.platform_extra = {**row.platform_extra, "youtube_reviewed_material": youtube_settings_digest(row)}
+        row.status = "publishing"
+        row.save(update_fields=["platform_extra", "status"])
     captured = capture_material(row)
     assert captured["suffix"] == suffix and captured["video"] == sample_mp4()
     if platform == "youtube":

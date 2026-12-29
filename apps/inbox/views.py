@@ -216,7 +216,7 @@ def _feed_filters(request, workspace=None):
 
     sentiments = filter_values("sentiment")
     if sentiments:
-        member_filter &= Q(sentiment__in=sentiments)
+        member_filter &= Q(sentiment__in=sentiments) & ~Q(social_account__platform="youtube")
 
     date_from = request.GET.get("date_from")
     if date_from:
@@ -596,6 +596,8 @@ def change_sentiment(request, workspace_id, message_id):
     workspace = _get_workspace(request, workspace_id)
     message = get_object_or_404(InboxMessage, id=message_id, workspace=workspace)
 
+    if message.social_account.platform == "youtube":
+        return HttpResponse("Sentiment analysis is not available for YouTube.", status=400)
     form = SentimentForm(request.POST)
     if not form.is_valid():
         return HttpResponse("Invalid sentiment.", status=400)

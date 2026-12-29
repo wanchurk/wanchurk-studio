@@ -12,7 +12,6 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django_ratelimit.decorators import ratelimit
 
-from apps.common.validators import safe_xml_fromstring
 from apps.credentials.models import resolve_app_secret, resolve_app_secrets
 from apps.social_accounts.models import SocialAccount
 from providers.meta_messaging import message_timestamp, normalize_attachments
@@ -463,7 +462,7 @@ def _create_if_new(
         "sender_name": sender_name,
         "sender_handle": sender_id,  # Platform user ID as fallback handle
         "body": body,
-        "sentiment": analyze_sentiment(body),
+        "sentiment": "" if account.platform == "youtube" else analyze_sentiment(body),
         "extra": extra,
         "received_at": received_at or timezone.now(),
     }
@@ -502,7 +501,7 @@ def youtube_webhook(request):
     """YouTube PubSubHubbub webhook endpoint.
 
     GET:  Subscription verification (echo hub.challenge).
-    POST: Atom XML notification for new comments/activity.
+    POST: Atom feed notification about a video, not a viewer comment.
     """
     if request.method == "GET":
         challenge = request.GET.get("hub.challenge", "")
@@ -527,51 +526,9 @@ def youtube_webhook(request):
         logger.warning("Invalid YouTube webhook signature.")
         return HttpResponseForbidden("Invalid signature.")
 
-    try:
-        _process_youtube_notification(request.body)
-    except Exception:
-        logger.exception("Error processing YouTube webhook.")
-
+    # Video uploads and metadata changes are not comments. Do not persist,
+    # score or notify on their titles. Poll verified comment threads instead.
     return HttpResponse("OK", status=200)
-
-
-def _process_youtube_notification(body: bytes):
-    """Parse Atom XML notification from YouTube and upsert messages."""
-    root = safe_xml_fromstring(body)
-    if root is None:
-        logger.warning("Invalid or unsafe XML in YouTube webhook payload.")
-        return
-
-    ns = {
-        "atom": "http://www.w3.org/2005/Atom",
-        "yt": "http://www.youtube.com/xml/schemas/2015",
-    }
-
-    for entry in root.findall("atom:entry", ns):
-        video_id = entry.findtext("yt:videoId", default="", namespaces=ns)
-        channel_id = entry.findtext("yt:channelId", default="", namespaces=ns)
-        title = entry.findtext("atom:title", default="", namespaces=ns)
-        entry_id = entry.findtext("atom:id", default="", namespaces=ns)
-
-        if not channel_id or not entry_id:
-            continue
-
-        accounts = SocialAccount.objects.filter(
-            account_platform_id=channel_id,
-            platform="youtube",
-            connection_status=SocialAccount.ConnectionStatus.CONNECTED,
-        ).select_related("workspace__organization")
-
-        for account in accounts:
-            _create_if_new(
-                account=account,
-                platform_message_id=entry_id,
-                message_type=InboxMessage.MessageType.COMMENT,
-                sender_name="YouTube",
-                sender_id=channel_id,
-                body=title,
-                extra={"video_id": video_id, "entry_id": entry_id},
-            )
 
 
 # --- WhatsApp Cloud API ---

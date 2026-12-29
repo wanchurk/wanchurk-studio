@@ -1,0 +1,8 @@
+<div data-youtube-upload-notice class="space-y-2 rounded-lg border border-stone-200 bg-stone-50 p-3 text-xs leading-5 text-stone-700">
+    <p class="font-semibold">{% if ui_is_zh %}上传至 YouTube 前{% else %}Before uploading to YouTube{% endif %}</p>
+    <p>{% if ui_is_zh %}点击“上传”，即表示您确认所上传的内容符合《YouTube 服务条款》（包括《YouTube 社区准则》），详见 <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer" class="hidden sm:inline underline break-all">https://www.youtube.com/t/terms</a><a href="https://m.youtube.com/terms" target="_blank" rel="noopener noreferrer" class="sm:hidden underline break-all">https://m.youtube.com/terms</a>。请勿侵犯他人的版权或隐私权。{% else %}By clicking 'upload,' you certify that the content you are uploading complies with the YouTube Terms of Service (including the YouTube Community Guidelines) at <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer" class="hidden sm:inline underline break-all">https://www.youtube.com/t/terms</a><a href="https://m.youtube.com/terms" target="_blank" rel="noopener noreferrer" class="sm:hidden underline break-all">https://m.youtube.com/terms</a>. Please be sure not to violate others' copyright or privacy rights.{% endif %}</p>
+    <label class="flex items-start gap-2 cursor-pointer">
+        <input type="checkbox" :name="'yt_upload_notice_' + accId" value="yes" class="mt-1 shrink-0">
+        <span>{% if ui_is_zh %}我已阅读上传提示，并确认此频道的视频标题、说明、受众和可见范围。{% else %}I have read the notice and checked the title, description, audience and visibility for this channel.{% endif %}</span>
+    </label>
+</div>

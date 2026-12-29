@@ -136,7 +136,7 @@ def youtube_message_kwargs(account, *, since, deep: bool = False, skip_stored_re
     fetches every reply thread. ``skip_stored_replies=False`` is that choice for
     callers that also sweep deep.
     """
-    kwargs: dict = {"since": since, "deep": deep}
+    kwargs: dict = {"since": since, "deep": deep, "include_video_context": True}
     if account.account_platform_id:
         kwargs["channel_id"] = account.account_platform_id
     if deep and since is not None and skip_stored_replies:
@@ -639,6 +639,8 @@ class InboxSyncEngine:
             ):
                 return
             defaults["api_refreshed_at"] = timezone.now()
+            defaults["sentiment"] = ""
+            defaults["sentiment_source"] = ""
         if related_post_id:
             defaults["related_post_id"] = related_post_id
 
@@ -648,7 +650,8 @@ class InboxSyncEngine:
             defaults=defaults,
         )
         if not created:
-            defaults["extra"] = {**(obj.extra or {}), **defaults["extra"]}
+            if account.platform != "youtube":
+                defaults["extra"] = {**(obj.extra or {}), **defaults["extra"]}
             if (obj.extra or {}).get("is_deleted"):
                 defaults["body"] = ""
                 defaults["extra"].update(is_deleted=True, attachments=[])
@@ -661,8 +664,9 @@ class InboxSyncEngine:
                 # Do not change the SLA of existing live items on backfill.
                 obj.extra = {**obj.extra, "ig_silent_history": True}
                 obj.save(update_fields=["extra"])
-            obj.sentiment = analyze_sentiment(obj.body)
-            obj.save(update_fields=["sentiment"])
+            if account.platform != "youtube":
+                obj.sentiment = analyze_sentiment(obj.body)
+                obj.save(update_fields=["sentiment"])
             if notify:
                 self._notify_new_message(obj)
 

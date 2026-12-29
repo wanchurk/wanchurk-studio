@@ -13,6 +13,7 @@ from apps.social_accounts.error_messages import (
     PUBLISH_CONFIRM_TIMEOUT_MESSAGE,
     PUBLISH_INTERRUPTED_MESSAGE,
     PUBLISH_UNCONFIRMED_MESSAGE,
+    YOUTUBE_UPLOAD_UNKNOWN,
 )
 
 
@@ -79,11 +80,12 @@ def failure_reason(log, summary):
     # may still finish, regardless of the original upload status or wording.
     from providers.telegram import UNCERTAIN
 
-    if summary in (
+    if (log and log.error_message == YOUTUBE_UPLOAD_UNKNOWN) or summary in (
         PUBLISH_CONFIRM_TIMEOUT_MESSAGE,
         PUBLISH_INTERRUPTED_MESSAGE,
         PUBLISH_UNCONFIRMED_MESSAGE,
         UNCERTAIN,
+        YOUTUBE_UPLOAD_UNKNOWN,
     ):
         return "uncertain"
     text = (log.error_message if log else "") or summary or ""

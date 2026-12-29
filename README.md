@@ -694,7 +694,11 @@ The Instagram (Direct) connector uses the **Instagram API with Instagram Login**
 
 ### Google (YouTube, Google Business Profile)
 
-YouTube and Google Business Profile share the same Google Cloud credentials.
+YouTube and Google Business Profile can share the deployment’s Google Cloud credentials. Google website sign-in is separate.
+
+- First connection, reconnection and workspace invitations require consent before redirecting to Google. Publishing and comments use `youtube.force-ssl`; channel analytics additionally requests `youtube.readonly` and `yt-analytics.readonly`. The upload grant is not requested twice. A partial grant cannot replace a connection.
+- Create YouTube drafts through the API, then use the web composer to confirm the channel, title, description, visibility, audience and upload notice. Reopen older drafts and queued items to confirm those choices. Changed material and copies require a new review.
+- Before a public reply, display `youtube_video_title`, `youtube_uploader`, the full comment body and `youtube_reply_as`. Check `reply_eligibility.can_send` on the original top-level comment. Sentiment is unavailable. An unconfirmed delivery is not proof of failure: check the original thread before retrying.
 
 YouTube analytics uses native channel reports: views, total watch time, average
 percentage viewed, likes, comments, shares and subscribers gained. The 7/30/90-day

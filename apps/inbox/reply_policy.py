@@ -41,6 +41,34 @@ def reply_eligibility(message, *, origin=PROGRAMMATIC, actor=None, credentials=N
         "human_agent": False,
     }
     account = message.social_account
+    if account.platform == "youtube":
+        extra = message.extra or {}
+        reason = ""
+        if account.needs_reconnect or account.connection_status != "connected" or not account.oauth_access_token:
+            reason = "Reconnect this YouTube channel before replying."
+        elif extra.get("parent_id"):
+            reason = "Open the original top-level YouTube comment to reply."
+        elif not (
+            message.message_type == "comment"
+            and message.workspace_id == account.workspace_id
+            and message.body
+            and not extra.get("is_deleted")
+            and extra.get("can_reply", True) is True
+            and message.api_refreshed_at
+            and message.api_refreshed_at > (now or timezone.now()) - timedelta(days=25)
+            and extra.get("video_id")
+            and extra.get("video_title")
+            and extra.get("video_channel_title")
+            and account.account_name
+            and account.account_platform_id
+            and extra.get("video_channel_id") == account.account_platform_id
+            and message.platform_message_id
+            and extra.get("comment_id") == message.platform_message_id
+        ):
+            reason = "Check the original YouTube video and channel. Replies are unavailable until verified."
+        if reason:
+            result.update(can_send=False, window="unavailable", reason=reason)
+        return result
     if message.message_type != "dm" or account.platform not in META_DM_PLATFORMS:
         return result
     result.update(can_send=False, window="unavailable")

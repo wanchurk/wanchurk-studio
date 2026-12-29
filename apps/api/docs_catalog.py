@@ -59,8 +59,8 @@ GROUPS: tuple[Group, ...] = (
         key="posts",
         title_en="Posts",
         title_zh="帖子",
-        intro_en="Create a draft, then schedule it, or do both in one call.",
-        intro_zh="先建草稿再排期，也可以一次调用直接创建并排期。",
+        intro_en="Create a draft, then schedule it, or do both in one call. For YouTube, create a draft and confirm the channel, upload notice, visibility and audience in the web composer before scheduling.",
+        intro_zh="先建草稿再排期，也可以一次调用直接创建并排期。YouTube 请先创建草稿，在网页编辑器确认频道、上传提示、可见范围和受众后再排期。",
         endpoints=(
             Endpoint(
                 "POST",
@@ -183,8 +183,8 @@ GROUPS: tuple[Group, ...] = (
         key="inbox",
         title_en="Inbox",
         title_zh="收件箱",
-        intro_en="Read comments, mentions, DMs and reviews, then draft a reply. Sending needs its own permission.",
-        intro_zh="读取评论、提及、私信与评价并起草回复；发送需要单独权限。",
+        intro_en="Read comments, mentions, DMs and reviews, then draft a reply. Sending needs its own permission. For YouTube, show youtube_video_title, youtube_uploader, the full body and youtube_reply_as before a public reply. Check reply_eligibility.can_send. Sentiment is not provided.",
+        intro_zh="读取评论、提及、私信与评价并起草回复；发送需要单独权限。公开回复 YouTube 顶层评论前，展示视频标题、上传者、正文和发送频道，核对 reply_eligibility.can_send。YouTube 不提供情感评分。",
         endpoints=(
             Endpoint(
                 "GET",

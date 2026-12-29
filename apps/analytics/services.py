@@ -439,7 +439,7 @@ def calculated_metrics_note(
     A disclosure label does not authorize a derived metric.
     """
     if account.platform == "youtube":
-        return "Metrics reported by YouTube. Data may be delayed. Percentage comparisons, when available, are calculated from reported totals."
+        return "Metrics reported by YouTube. Data may be delayed."
     shown = [card["derived"] for card in cards]
     if engagement:
         shown += [part["derived"] for part in engagement["parts"]]
@@ -475,7 +475,11 @@ def combined_totals(accounts, days: int) -> dict:
     follower_total = 0.0
     follower_known = False
     follower_estimated = False
+    separate_youtube = []
     for account in accounts:
+        if account.platform == "youtube":
+            separate_youtube.append(account)
+            continue
         bundle = account_analytics_bundle(account, days)
         growth_pair = follower_growth_metric(account, days, bundle=bundle)
         growth = growth_pair[1] if growth_pair else None
@@ -518,6 +522,7 @@ def combined_totals(accounts, days: int) -> dict:
                     entry["series"] = list(derived.series)
     return {
         "accounts": rows,
+        "separate_youtube": separate_youtube,
         "cards": sorted(cards.values(), key=lambda item: item["label"]),
         "followers": {
             "value": follower_total,

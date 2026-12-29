@@ -115,6 +115,19 @@ def _quota_scope_for(url: str) -> str:
     return "data"
 
 
+class YouTubeUnconfirmedError(PublishError):
+    """An upload may already have landed. Never open a second session automatically."""
+
+    def __init__(self):
+        super().__init__(
+            "Upload unconfirmed. Check YouTube Studio before retrying.", platform="youtube", retryable=False
+        )
+
+
+class YouTubePermissionError(OAuthError):
+    """Do not replace a working channel with a partial grant."""
+
+
 class YouTubeMessageBatch(list[InboxMessage]):
     """Messages plus the cursor left by a page cap, if the walk is incomplete."""
 
@@ -152,11 +165,8 @@ class YouTubeProvider(SocialProvider):
 
     @property
     def required_scopes(self) -> list[str]:
-        scopes = [
-            "https://www.googleapis.com/auth/youtube.upload",
-            "https://www.googleapis.com/auth/youtube.readonly",
-            "https://www.googleapis.com/auth/youtube.force-ssl",
-        ]
+        # The same grant supports channel identity, comments, uploads and thumbnails.
+        scopes = ["https://www.googleapis.com/auth/youtube.force-ssl"]
         if self.include_analytics_scopes:
             scopes.extend(self.analytics_only_scopes)
         return scopes
@@ -166,7 +176,10 @@ class YouTubeProvider(SocialProvider):
         # Required for the YouTube Analytics API (watch time, retention,
         # demographics). Only requested when analytics is enabled so the
         # Google OAuth consent screen doesn't list it when not needed.
-        return ["https://www.googleapis.com/auth/yt-analytics.readonly"]
+        return [
+            "https://www.googleapis.com/auth/youtube.readonly",
+            "https://www.googleapis.com/auth/yt-analytics.readonly",
+        ]
 
     @property
     def rate_limits(self) -> RateLimitConfig:
@@ -202,23 +215,33 @@ class YouTubeProvider(SocialProvider):
         return f"{AUTH_URL}?{urlencode(params)}"
 
     def exchange_code(self, code: str, redirect_uri: str, code_verifier: str | None = None) -> OAuthTokens:
-        resp = self._request(
-            "POST",
-            TOKEN_URL,
-            data={
-                "code": code,
-                "client_id": self.credentials["client_id"],
-                "client_secret": self.credentials["client_secret"],
-                "redirect_uri": redirect_uri,
-                "grant_type": "authorization_code",
-            },
-        )
-        body = resp.json()
-        if "access_token" not in body:
+        try:
+            resp = self._request(
+                "POST",
+                TOKEN_URL,
+                data={
+                    "code": code,
+                    "client_id": self.credentials["client_id"],
+                    "client_secret": self.credentials["client_secret"],
+                    "redirect_uri": redirect_uri,
+                    "grant_type": "authorization_code",
+                },
+            )
+            body = resp.json()
+        except (OAuthError, ValueError, httpx.HTTPError):
+            # An invalid authorization code is not revocation of any existing connection.
+            raise OAuthError("YouTube token exchange failed.", platform=self.platform_name, retryable=False) from None
+        if not isinstance(body, dict) or not body.get("access_token"):
             raise OAuthError(
-                f"YouTube token exchange failed: {body}",
+                "YouTube token exchange failed.",
                 platform=self.platform_name,
-                raw_response=body,
+            )
+        granted = body.get("scope")
+        if not isinstance(granted, str) or not set(self.required_scopes).issubset(granted.split()):
+            raise YouTubePermissionError(
+                "Check the selected YouTube channel and grant the requested permissions.",
+                platform=self.platform_name,
+                retryable=False,
             )
         return OAuthTokens(
             access_token=body["access_token"],
@@ -242,9 +265,9 @@ class YouTubeProvider(SocialProvider):
         body = resp.json()
         if "access_token" not in body:
             raise OAuthError(
-                f"YouTube token refresh failed: {body}",
+                "YouTube token refresh failed.",
                 platform=self.platform_name,
-                raw_response=body,
+                raw_response={"error": "invalid_grant"} if body.get("error") == "invalid_grant" else {},
             )
         return OAuthTokens(
             access_token=body["access_token"],
@@ -284,6 +307,8 @@ class YouTubeProvider(SocialProvider):
             if channel is None:
                 return AccountProfile(platform_id="", name="Unknown")
         else:
+            if len(items) != 1 or body.get("nextPageToken"):
+                raise YouTubePermissionError("Select one YouTube channel and try again.", platform=self.platform_name)
             channel = items[0]
         snippet = channel.get("snippet", {})
         stats = channel.get("statistics", {})
@@ -313,22 +338,22 @@ class YouTubeProvider(SocialProvider):
                 retryable=False,
             )
 
-        title = content.title or content.text or ""
-        description = content.description or content.text or ""
+        from .youtube_upload import upload_issue
 
-        # Shorts: add #Shorts tag if not already present
-        if content.post_type == PostType.SHORT and "#Shorts" not in title:
-            title = f"{title} #Shorts".strip()
-
-        privacy_status = content.extra.get("privacy_status", "public")
-        made_for_kids = content.extra.get("self_declared_made_for_kids", False)
+        title = content.title
+        description = content.description if content.description is not None else content.text
+        problem = upload_issue(title, description, content.extra)
+        if problem:
+            raise PublishError(problem, platform=self.platform_name, retryable=False)
+        privacy_status = content.extra["privacy_status"]
+        made_for_kids = content.extra["self_declared_made_for_kids"]
         category_id = content.extra.get("category_id", "22")  # 22 = People & Blogs
         tags = content.extra.get("tags", [])
 
         metadata = {
             "snippet": {
-                "title": title[:100],
-                "description": description[: self.max_caption_length],
+                "title": title,
+                "description": description,
                 "tags": tags,
                 "categoryId": category_id,
             },
@@ -361,18 +386,35 @@ class YouTubeProvider(SocialProvider):
             video_size = os.path.getsize(video_path)
 
             with open(video_path, "rb") as video:
-                upload_resp = self._request(
-                    "PUT",
-                    upload_uri,
-                    headers={
-                        "Content-Type": "video/*",
-                        "Content-Length": str(video_size),
-                    },
-                    data=video,
-                    timeout=300.0,
-                )
-            upload_body = upload_resp.json()
-            video_id = upload_body.get("id", "")
+                try:
+                    upload_resp = self._request(
+                        "PUT",
+                        upload_uri,
+                        headers={"Content-Type": "video/*", "Content-Length": str(video_size)},
+                        data=video,
+                        timeout=300.0,
+                    )
+                    upload_body = upload_resp.json()
+                except ProviderError as exc:
+                    status = getattr(exc, "status_code", None)
+                    if isinstance(status, int) and 400 <= status < 500 and status != 408:
+                        raise
+                    raise YouTubeUnconfirmedError() from None
+                except Exception:
+                    # A transport error or a malformed receipt after the PUT is not a rejection.
+                    raise YouTubeUnconfirmedError() from None
+            if not isinstance(upload_body, dict):
+                raise YouTubeUnconfirmedError()
+            video_id = upload_body.get("id")
+            status_body = upload_body.get("status", {})
+            if (
+                not isinstance(video_id, str)
+                or not video_id.strip()
+                or video_id != video_id.strip()
+                or not isinstance(status_body, dict)
+                or status_body.get("uploadStatus") in ("failed", "rejected", "deleted")
+            ):
+                raise YouTubeUnconfirmedError()
 
             # Step 3 (optional): upload custom thumbnail
             thumbnail_path = content.extra.get("thumbnail_file")
@@ -435,6 +477,10 @@ class YouTubeProvider(SocialProvider):
         )
         body = resp.json()
         comment_id = body.get("id", "")
+        if not comment_id:
+            raise PublishError(
+                "Comment unconfirmed. Check YouTube before retrying.", platform=self.platform_name, retryable=False
+            )
         return CommentResult(
             platform_comment_id=comment_id,
             extra=body,
@@ -453,6 +499,7 @@ class YouTubeProvider(SocialProvider):
         page_token: str | None = None,
         channel_id: str | None = None,
         stored_reply_counts: Callable[[list[str]], Mapping[str, int]] | None = None,
+        include_video_context: bool = False,
     ) -> YouTubeMessageBatch:
         """Comment threads on this channel, newest first.
 
@@ -530,6 +577,7 @@ class YouTubeProvider(SocialProvider):
             params: dict = {
                 "part": "snippet,replies",
                 "allThreadsRelatedToChannelId": channel_id,
+                "textFormat": "plainText",
                 "maxResults": 100,
                 "order": "time",
             }
@@ -571,7 +619,9 @@ class YouTubeProvider(SocialProvider):
                     oldest_on_page = published
 
                 top_comment_id = thread["snippet"]["topLevelComment"]["id"]
-                video_id = top_snippet["videoId"]
+                video_id = top_snippet.get("videoId") or thread["snippet"].get("videoId")
+                if not video_id:
+                    continue
 
                 if not since or published >= since:
                     messages.append(
@@ -585,6 +635,7 @@ class YouTubeProvider(SocialProvider):
                             extra={
                                 "video_id": video_id,
                                 "comment_id": top_comment_id,
+                                "can_reply": thread["snippet"].get("canReply", True),
                                 "sender_avatar_url": top_snippet.get("authorProfileImageUrl", ""),
                             },
                         )
@@ -644,7 +695,39 @@ class YouTubeProvider(SocialProvider):
                 continuation = page_token
                 break
 
+        if include_video_context and messages:
+            contexts = self.get_video_contexts(access_token, [m.extra["video_id"] for m in messages], channel_id)
+            for message in messages:
+                message.extra.update(contexts.get(message.extra["video_id"], {}))
         return YouTubeMessageBatch(messages, continuation)
+
+    def get_video_contexts(self, access_token: str, video_ids: list[str], channel_id: str) -> dict[str, dict]:
+        """Request only the original title and uploader, in batches of at most 50."""
+        ids = sorted(set(filter(None, video_ids)))
+        result = {}
+        for start in range(0, len(ids), _DATA_API_VIDEO_ID_CHUNK):
+            chunk = ids[start : start + _DATA_API_VIDEO_ID_CHUNK]
+            self.last_call_quota_units += 1
+            response = self._request(
+                "GET",
+                f"{API_BASE}/videos",
+                access_token=access_token,
+                params={
+                    "part": "snippet",
+                    "id": ",".join(chunk),
+                    "fields": "items(id,snippet(title,channelTitle,channelId))",
+                },
+            )
+            for item in response.json().get("items", []):
+                snippet = item.get("snippet") or {}
+                if not channel_id or item.get("id") not in chunk or snippet.get("channelId") != channel_id:
+                    continue
+                result[item["id"]] = {
+                    "video_title": snippet.get("title", ""),
+                    "video_channel_title": snippet.get("channelTitle", ""),
+                    "video_channel_id": channel_id,
+                }
+        return result
 
     def _all_comment_replies(self, access_token: str, parent_id: str) -> list[dict]:
         """Fetch every reply when ``commentThreads.list`` embeds only a subset.
@@ -655,7 +738,7 @@ class YouTubeProvider(SocialProvider):
         replies: list[dict] = []
         page_token: str | None = None
         while True:
-            params = {"part": "snippet", "parentId": parent_id, "maxResults": 100}
+            params = {"part": "snippet", "parentId": parent_id, "maxResults": 100, "textFormat": "plainText"}
             if page_token:
                 params["pageToken"] = page_token
             self.last_call_quota_units += 1
@@ -719,6 +802,15 @@ class YouTubeProvider(SocialProvider):
         of patching this module's imports.
         """
         body = self._safe_json(response)
+        if str(response.url).split("?", 1)[0] == TOKEN_URL:
+            # Never propagate an OAuth body, even when _request raises before exchange_code.
+            rejected = isinstance(body, dict) and body.get("error") == "invalid_grant"
+            return OAuthError(
+                "YouTube authorization failed.",
+                platform=self.platform_name,
+                raw_response={"error": "invalid_grant"} if rejected else {},
+                retryable=not rejected,
+            )
         reasons = google_error_reasons(body)
         now = now or datetime.now(UTC)
         scope = _quota_scope_for(str(response.url))
@@ -816,7 +908,6 @@ class YouTubeProvider(SocialProvider):
             video_views=views,
             likes=likes,
             comments=comments,
-            engagements=likes + comments,
             extra={
                 "favorite_count": int(stats.get("favoriteCount", 0)),
                 "reported_metrics": {

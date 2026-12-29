@@ -44,7 +44,7 @@ Context: previews (list of dicts with account, title, caption, first_comment, ch
             </div>
             {% endif %}
             <div class="p-3">
-                <div class="text-[13px] font-semibold text-stone-900 leading-snug mb-1.5 line-clamp-2">{% if p.title %}{{ p.title|truncatechars:100 }}{% elif p.caption %}{{ p.caption|truncatechars:100 }}{% else %}<span class="text-stone-300 italic font-normal">{% trans "Video title…" %}</span>{% endif %}</div>
+                <div data-yt-preview-title class="text-[13px] font-semibold text-stone-900 leading-snug mb-1.5 whitespace-pre-wrap" style="overflow-wrap:anywhere">{% if p.title %}<span translate="no">{{ p.title }}</span>{% else %}<span class="text-stone-500 italic font-normal">{% if ui_is_zh %}请输入视频标题{% else %}Enter a video title{% endif %}</span>{% endif %}</div>
                 <div class="flex items-center gap-2 mb-2">
                     {% if p.account.avatar_url %}
                     <img src="{{ p.account.avatar_url }}" class="w-6 h-6 rounded-full object-cover">
@@ -56,7 +56,7 @@ Context: previews (list of dicts with account, title, caption, first_comment, ch
                         <div class="text-[10px] text-stone-400">{% trans "Publishing preview" %}</div>
                     </div>
                 </div>
-                {% if p.caption %}<div class="text-[11px] text-stone-500 leading-relaxed line-clamp-3 whitespace-pre-wrap break-words">{{ p.truncated_caption|truncatechars:200 }}</div>{% endif %}
+                {% if p.caption %}<div data-yt-preview-description class="text-xs text-stone-700 leading-relaxed whitespace-pre-wrap max-h-48 overflow-y-auto" style="overflow-wrap:anywhere"><span translate="no">{{ p.caption }}</span></div>{% endif %}
             </div>
         </div>
 

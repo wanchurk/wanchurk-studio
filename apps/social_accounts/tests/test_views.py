@@ -446,13 +446,23 @@ class TestOAuthCallbackView:
         from providers.exceptions import QuotaExceededError
 
         resets_at = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=5)
-        nonce = "nonce-quota"
-        state = _sign_state(workspace.id, "youtube", user.id, nonce)
-        session = authenticated_client.session
-        session[OAUTH_SESSION_KEY] = {"nonce": nonce}
-        session.save()
+        from providers.youtube import YouTubeProvider
 
-        provider = MagicMock()
+        # Start with a real consent request: a nonce alone must no longer allow exchange.
+        provider = YouTubeProvider({"client_id": "local.apps.test", "client_secret": "unused"})
+        with (
+            patch("apps.social_accounts.views._get_configured_platforms", return_value={"youtube"}),
+            patch("apps.social_accounts.views._get_provider_for_platform", return_value=provider),
+        ):
+            start = authenticated_client.post(
+                reverse("social_accounts:connect", kwargs={"workspace_id": workspace.id}),
+                {"platform": "youtube", "youtube_consent": "yes"},
+            )
+        assert start.status_code == 302
+        query = parse_qs(urlparse(start.url).query)
+        assert authenticated_client.session[OAUTH_SESSION_KEY]["youtube_scopes"] == sorted(query["scope"][0].split())
+        state = query["state"][0]
+        provider = MagicMock(required_scopes=provider.required_scopes)
         provider.exchange_code.return_value = OAuthTokens(access_token="tok", refresh_token="r", expires_in=3600)
         provider.get_profile.side_effect = QuotaExceededError(
             "YouTube daily quota exhausted (data API)",

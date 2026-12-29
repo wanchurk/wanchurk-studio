@@ -442,7 +442,9 @@ class TestGetPostMetricsBatch:
         assert mock_request.call_args.kwargs["params"]["id"] == "a,b,c"
         assert set(result) == {"a", "b", "c"}
         assert result["a"].video_views == 10
-        assert result["a"].engagements == 2
+        assert result["a"].likes == 2
+        assert result["a"].extra["reported_metrics"] == {"views": 10.0, "likes": 2.0}
+        assert result["a"].engagements == 0  # No synthetic sum of likes and comments.
 
     @patch.object(YouTubeProvider, "_request")
     def test_chunks_at_fifty(self, mock_request):

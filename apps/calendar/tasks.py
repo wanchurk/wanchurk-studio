@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from apps.composer.models import PlatformPost, Post, PostMedia
 from apps.composer.services import post_media_types, publish_blocker
+from apps.social_accounts.youtube_compliance import youtube_draft_settings
 
 from .models import RecurrenceRule
 
@@ -113,6 +114,9 @@ def generate_recurring_posts():
                     blocked = publish_blocker(
                         pp.social_account, media_types=media_types, platform_extra=pp.platform_extra
                     )
+                    youtube = pp.social_account.platform == "youtube"
+                    if youtube:
+                        blocked = "Review the new YouTube occurrence in the composer."
                     if blocked:
                         logger.warning(
                             "Recurrence of post %s on %s left as a draft for %s: %s",
@@ -132,6 +136,7 @@ def generate_recurring_posts():
                         PlatformPost(
                             post=new_post,
                             social_account=pp.social_account,
+                            platform_specific_title=pp.effective_title if youtube else None,
                             platform_specific_caption=pp.platform_specific_caption,
                             platform_specific_first_comment=pp.platform_specific_first_comment,
                             platform_specific_media=pp.platform_specific_media,
@@ -139,7 +144,9 @@ def generate_recurring_posts():
                             # comment/duet/stitch toggles, disclosure flags) into each
                             # recurrence. Without this the publisher falls back to
                             # provider defaults and loses the creator's choices.
-                            platform_extra=copy.deepcopy(pp.platform_extra) if pp.platform_extra else {},
+                            platform_extra=copy.deepcopy(
+                                youtube_draft_settings(pp.platform_extra) if youtube else pp.platform_extra or {}
+                            ),
                             scheduled_at=pp_scheduled,
                             status=(
                                 "scheduled" if pp.status in _RECURRING_COMMITTED_STATUSES and not blocked else "draft"

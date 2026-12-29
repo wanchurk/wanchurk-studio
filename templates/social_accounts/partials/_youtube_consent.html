@@ -1,0 +1,24 @@
+<section class="mx-auto max-w-xl px-5 py-10 text-stone-800" data-youtube-consent>
+    <h1 class="text-xl font-semibold">{% if ui_is_zh %}连接 YouTube 频道{% else %}Connect a YouTube channel{% endif %}</h1>
+    <p class="mt-2 break-words font-medium">{{ target }}{% if channel %} · {{ channel }}{% endif %}</p>
+    <div class="mt-5 space-y-3 text-sm leading-6">
+        {% if ui_is_zh %}
+        <p>这不是网站登录。请在 Google 中选择您有权管理的频道。获授权的工作区成员可查看频道资料、视频和评论，按您的设置发布或排期视频、发送评论和回复。上传或回复不是连接时自动执行的操作。</p>
+        <p>Google 的管理权限还涵盖修改和删除。我们使用此权限读取频道、上传视频及封面并处理评论。启用分析时还会申请频道和分析报表只读权限。离线访问用于定期同步、核验授权及执行已安排的任务。</p>
+        <p>您可在频道详情中断开连接并删除本站副本，也可通过 <a class="underline" href="https://security.google.com/settings/security/permissions" target="_blank" rel="noopener noreferrer">Google 安全设置</a>撤销访问。此操作不会删除 YouTube 原件。</p>
+        {% else %}
+        <p>This is separate from signing in. Choose a channel you manage at Google. Authorized members of this workspace can see channel details, videos and comments, schedule or upload videos, and post comments and replies. Connecting alone does not publish anything.</p>
+        <p>Google’s management permission also permits edits and deletions. We use it to identify the channel, upload videos and thumbnails and handle comments. When analytics is enabled we also request read access to your channel and reports. Offline access supports synchronization, authorization checks and scheduled actions.</p>
+        <p>Disconnect in channel details to remove local copies, or revoke access in <a class="underline" href="https://security.google.com/settings/security/permissions" target="_blank" rel="noopener noreferrer">Google security settings</a>. Neither deletes original content on YouTube.</p>
+        {% endif %}
+    </div>
+    <form method="post" class="mt-6 space-y-5">
+        {% csrf_token %}
+        <input type="hidden" name="platform" value="youtube">
+        <label class="flex items-start gap-3 text-sm leading-6">
+            <input type="checkbox" name="youtube_consent" value="yes" required class="mt-1 shrink-0">
+            <span>{% if ui_is_zh %}我同意上述用途、{% else %}I agree to these uses, the {% endif %}<a class="underline" href="{% url 'legal:privacy' %}#youtube" target="_blank" rel="noopener noreferrer">{% if ui_is_zh %}隐私政策{% else %}Privacy Policy{% endif %}</a>{% if ui_is_zh %}、{% else %}, {% endif %}<a class="underline" href="{% url 'legal:terms' %}#youtube" target="_blank" rel="noopener noreferrer">{% if ui_is_zh %}服务条款{% else %}Terms of Service{% endif %}</a>{% if ui_is_zh %}和{% else %} and the {% endif %}<a class="underline" href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">{% if ui_is_zh %}YouTube 服务条款{% else %}YouTube Terms of Service{% endif %}</a>{% if ui_is_zh %}。{% else %}.{% endif %}</span>
+        </label>
+        <button type="submit" class="rounded-lg bg-stone-900 px-4 py-3 text-sm font-semibold text-white">{% if ui_is_zh %}继续前往 Google{% else %}Continue to Google{% endif %}</button>
+    </form>
+</section>

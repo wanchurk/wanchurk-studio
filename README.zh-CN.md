@@ -641,7 +641,11 @@ Instagram（直连）连接器使用 **Instagram API with Instagram Login**—�
 
 ### Google（YouTube、Google Business Profile）
 
-YouTube 与 Google Business Profile 共用同一套 Google Cloud 凭据。
+YouTube 与 Google Business Profile 可共用部署端的 Google Cloud 凭据，网站 Google 登录与频道授权相互独立。
+
+- 首次连接、重新连接和邀请连接均须先确认数据用途和条款。发布和评论使用 `youtube.force-ssl`，启用分析时另申请 `youtube.readonly` 和 `yt-analytics.readonly`，不重复申请上传权限。授权不完整时不会覆盖原连接。
+- 通过 API 创建 YouTube 草稿后，请在网页编辑器核对频道、标题、说明、可见范围、受众和上传提示。旧草稿和原排期须重新检查；复制稿或材料变更后需要再次确认。
+- 公开回复前展示 `youtube_video_title`、`youtube_uploader`、评论全文和 `youtube_reply_as`，核对原始顶层评论的 `reply_eligibility.can_send`。不提供情感评分。未取得回执不代表投递失败，重试前请先核对原评论串。
 
 YouTube 分析使用原生频道报告：播放次数、总观看时长、平均观看比例、点赞、评论、分享与新增订阅。7/30/90 天窗口按太平洋时区的日历日计算，截止到昨天。缺失的报告保持不可用；不会用生命周期总量反推每日缺口。YouTube 不计算互动率。头部平均值取自整段报告，而不是每日百分比的平均。
 

@@ -188,6 +188,9 @@ def create_post(
         )
         if reason:
             raise ValueError(reason)
+        # New API posts have no channel-specific controls or upload acknowledgement.
+        if social_account.platform == "youtube":
+            raise ValueError("Review the YouTube upload notice and confirm the video settings in the composer.")
 
     override = (platform_overrides or {}).get(social_account.id) or {}
 
@@ -335,7 +338,7 @@ def clone_post(post, *, author=None):
     from django.db import transaction
 
     from apps.composer.models import PlatformPost, Post, PostMedia
-    from apps.social_accounts.youtube_compliance import authored_youtube_settings
+    from apps.social_accounts.youtube_compliance import youtube_draft_settings
 
     with transaction.atomic():
         # The caller may have loaded the source before a library cascade.
@@ -363,7 +366,7 @@ def clone_post(post, *, author=None):
                         platform_specific_first_comment=pp.platform_specific_first_comment,
                         platform_specific_media=copy.deepcopy(pp.platform_specific_media),
                         platform_extra=copy.deepcopy(
-                            authored_youtube_settings(pp.platform_extra)
+                            youtube_draft_settings(pp.platform_extra)
                             if pp.social_account.platform == "youtube"
                             else pp.platform_extra or {}
                         ),
@@ -518,6 +521,70 @@ def media_intent_error(post, assets=None):
     return ""
 
 
+def youtube_settings_digest(platform_post):
+    """Bind a review to one destination and its exact outgoing material, not just a boolean."""
+    import hashlib
+    import json
+
+    from apps.media_library.models import MediaAsset
+
+    extra = platform_post.platform_extra or {}
+    cover_id = extra.get("thumbnail_asset_id")
+    cover = None
+    if cover_id:
+        cover = (
+            MediaAsset.objects.filter(
+                pk=cover_id,
+                workspace_id=platform_post.social_account.workspace_id,
+                media_type=MediaAsset.MediaType.IMAGE,
+            )
+            .exclude(file="")
+            .values_list("pk", "file", "current_version_id", "file_size")
+            .first()
+        )
+    material = [
+        cover,
+        str(platform_post.social_account_id),
+        platform_post.social_account.account_platform_id,
+        platform_post.effective_title,
+        platform_post.effective_caption,
+        platform_post.effective_first_comment,
+        [
+            extra.get(key)
+            for key in (
+                "privacy_status",
+                "self_declared_made_for_kids",
+                "tags",
+                "thumbnail_asset_id",
+                "category_id",
+                "youtube_first_comment_approved",
+            )
+        ],
+        list(
+            platform_post.post.media_attachments.order_by("position", "pk").values_list(
+                "media_asset_id",
+                "media_asset__file",
+                "media_asset__current_version_id",
+                "media_asset__file_size",
+                "media_asset__media_type",
+            )
+        ),
+    ]
+    return hashlib.sha256(json.dumps(material, default=str, separators=(",", ":")).encode()).hexdigest()
+
+
+def youtube_publish_issue(platform_post) -> str:
+    from providers.youtube_upload import upload_issue
+
+    extra = platform_post.platform_extra or {}
+    issue = upload_issue(platform_post.effective_title, platform_post.effective_caption, extra)
+    if issue:
+        return issue
+    if extra.get("youtube_reviewed_material") != youtube_settings_digest(platform_post):
+        return "Review the YouTube upload notice and confirm the video settings in the composer."
+    return ""
+
+
 def require_publishable(platform_post, *, media_types=None) -> None:
     """Raise ``ValueError`` if ``platform_post`` is certain to fail at publish time.
 
@@ -552,6 +619,8 @@ def require_publishable(platform_post, *, media_types=None) -> None:
         media_types=media_types,
         platform_extra=platform_post.platform_extra,
     )
+    if not reason and platform_post.social_account.platform == "youtube":
+        reason = youtube_publish_issue(platform_post)
     if reason:
         raise ValueError(reason)
 

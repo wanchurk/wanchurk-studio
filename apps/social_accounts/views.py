@@ -28,6 +28,7 @@ from apps.credentials.models import RETIRED_PLATFORMS, PlatformCredential, deriv
 from apps.members.decorators import membership_permissions, require_permission
 from providers import instagram_unified
 from providers.exceptions import QuotaExceededError
+from providers.youtube import YouTubePermissionError
 
 from .error_messages import quota_connect_error
 from .models import MastodonAppRegistration, PlatformVisibility, SocialAccount
@@ -365,6 +366,9 @@ def connect_platform(request, workspace_id):
         )
         return redirect("social_accounts:connect", workspace_id=workspace_id)
 
+    if platform == "youtube" and request.POST.getlist("youtube_consent") != ["yes"]:
+        return render(request, "social_accounts/youtube_consent.html", {"target": request.workspace.name})
+
     # Special auth flows
     if platform == "wordpress":
         return redirect("social_accounts:wp_connect", workspace_id=workspace_id)
@@ -410,6 +414,8 @@ def connect_platform(request, workspace_id):
         "code_verifier": code_verifier,
     }
 
+    if platform == "youtube":
+        request.session[OAUTH_SESSION_KEY]["youtube_scopes"] = sorted(provider.required_scopes)
     redirect_uri = _build_redirect_uri(request, platform)
     if unified:
         request.session.pop("oauth_page_select", None)
@@ -439,7 +445,11 @@ def oauth_callback(request, platform):
         raise Http404
     error = request.GET.get("error")
     if error:
-        error_desc = request.GET.get("error_description", error)
+        error_desc = (
+            "YouTube connection was not authorized."
+            if platform == "youtube"
+            else request.GET.get("error_description", error)
+        )
         messages.error(request, f"OAuth error: {error_desc}")
         session_data = request.session.pop(OAUTH_SESSION_KEY, {})
         workspace_id = session_data.get("workspace_id")
@@ -503,6 +513,12 @@ def oauth_callback(request, platform):
         else:
             owner_id = request.org.id
         provider = _get_provider_for_platform(platform, owner_id, **extra_creds)
+        if platform == "youtube":
+            apply_analytics_scope_flag(provider, platform)
+            if session_data.get("youtube_scopes") != sorted(provider.required_scopes):
+                raise YouTubePermissionError(
+                    "YouTube permissions changed. Start the connection again.", platform=platform, retryable=False
+                )
         redirect_uri = redirect_uri_from_request(request)
         tokens = provider.exchange_code(code, redirect_uri, **pkce_kwargs(session_data.get("code_verifier")))
         if platform == "tiktok":
@@ -604,7 +620,25 @@ def oauth_callback(request, platform):
                 return redirect("social_accounts:list", workspace_id=workspace_id)
 
         # Standard single-account flow (non-Facebook/Instagram platforms)
-        profile = provider.get_profile(tokens.access_token)
+        target = session_data.get("youtube_target") if platform == "youtube" else None
+        if target is not None:
+            if (
+                not target
+                or not SocialAccount.objects.filter(
+                    workspace_id=workspace_id, platform="youtube", account_platform_id=target
+                ).exists()
+            ):
+                raise YouTubePermissionError(
+                    "Check the selected YouTube channel and grant the requested permissions.", platform=platform
+                )
+            # Write requests use the token's implicit channel, not an arbitrary member of mine=true.
+            profile = provider.get_profile(tokens.access_token)
+            if profile.platform_id != target:
+                raise YouTubePermissionError(
+                    "Check the selected YouTube channel and grant the requested permissions.", platform=platform
+                )
+        else:
+            profile = provider.get_profile(tokens.access_token)
         _create_or_update_account(
             **(
                 {"tiktok_consent": (provider.credentials.get("client_key"), tokens, inbox_checkpoint)}
@@ -624,6 +658,8 @@ def oauth_callback(request, platform):
 
     except (signing.BadSignature, PermissionDenied):
         raise
+    except YouTubePermissionError as exc:
+        messages.error(request, str(exc))
     except QuotaExceededError as exc:
         # Before the blanket clause below, whose "Please try again" is the one
         # piece of advice that cannot work here: the grant is fine, the
@@ -1057,6 +1093,12 @@ def reconnect(request, workspace_id, account_id):
     if not account.can_reconnect:
         raise Http404
     platform = account.platform
+    if platform == "youtube" and request.POST.getlist("youtube_consent") != ["yes"]:
+        return render(
+            request,
+            "social_accounts/youtube_consent.html",
+            {"target": request.workspace.name, "channel": account.account_name},
+        )
 
     if platform == "wordpress":
         return redirect("social_accounts:wp_reconnect", workspace_id=workspace_id, account_id=account_id)
@@ -1095,6 +1137,9 @@ def reconnect(request, workspace_id, account_id):
         "code_verifier": code_verifier,
     }
 
+    if platform == "youtube":
+        request.session[OAUTH_SESSION_KEY]["youtube_target"] = account.account_platform_id
+        request.session[OAUTH_SESSION_KEY]["youtube_scopes"] = sorted(provider.required_scopes)
     redirect_uri = _build_redirect_uri(request, platform)
     if platform == "instagram" and account.instagram_business_id:
         config = instagram_unified.config_id()
@@ -1423,6 +1468,9 @@ def _create_or_update_account(
     analytics_defaults = {}
     if platform == "youtube":
         from apps.organizations.models import Organization
+
+        if not profile.platform_id or not profile.platform_id.strip():
+            raise YouTubePermissionError("Select one YouTube channel and try again.", platform=platform)
 
         org = Organization.objects.select_for_update().get(workspaces__pk=workspace_id)
         if org.is_deletion_pending:

@@ -1,0 +1,10 @@
+{% if message.social_account.platform == "youtube" %}
+<div data-youtube-context class="mb-2 text-xs leading-5 text-stone-700 break-words" style="overflow-wrap:anywhere">
+    {% if message.extra.video_id and message.extra.video_title and message.extra.video_channel_title %}
+    <a class="underline font-medium" href="https://www.youtube.com/watch?v={{ message.extra.video_id|urlencode }}&amp;lc={{ message.platform_message_id|urlencode }}" target="_blank" rel="noopener noreferrer" @click.stop><span translate="no">{{ message.extra.video_title }}</span></a>
+    <div>{% if ui_is_zh %}上传频道：{% else %}Uploaded by {% endif %}<span translate="no">{{ message.extra.video_channel_title }}</span></div>
+    {% else %}
+    <span>{% if ui_is_zh %}暂时无法核实 YouTube 视频信息，请在原视频上查看。{% else %}YouTube video details unavailable. Check the original video.{% endif %}</span>
+    {% endif %}
+</div>
+{% endif %}

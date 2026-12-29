@@ -56,7 +56,17 @@ def reply_failure_reason(exc: Exception) -> str:
     """
     import httpx
 
-    from providers.exceptions import OAuthError, RateLimitError, TokenExpiredError
+    from apps.social_accounts.error_messages import (
+        YOUTUBE_PERMISSION_MESSAGE,
+        friendly_health_check_error,
+        youtube_access_denied,
+    )
+    from providers.exceptions import OAuthError, QuotaExceededError, RateLimitError, TokenExpiredError
+
+    if youtube_access_denied(exc):
+        return YOUTUBE_PERMISSION_MESSAGE
+    if isinstance(exc, QuotaExceededError) and str(exc.platform).lower() == "youtube":
+        return friendly_health_check_error(exc)
 
     if isinstance(exc, MessagingError):
         return str(exc)
@@ -78,6 +88,10 @@ def _dispatch_to_platform(message: InboxMessage, body: str, *, origin=PROGRAMMAT
     from apps.publisher.engine import _resolve_publish_credentials
 
     account = message.social_account
+    if account.platform == "youtube":
+        policy = reply_eligibility(message, origin=origin, actor=actor)
+        if not policy["can_send"]:
+            raise MessagingError(policy["reason"], platform=account.platform)
     credentials = _resolve_publish_credentials(account)
     provider = get_provider(account.platform, credentials)
 
@@ -107,7 +121,9 @@ def _dispatch_to_platform(message: InboxMessage, body: str, *, origin=PROGRAMMAT
             human_agent=policy["human_agent"],
         )
 
-    if message.message_type == "dm" and account.platform in META_DM_PLATFORMS and not result.platform_message_id:
+    if (
+        account.platform == "youtube" or (message.message_type == "dm" and account.platform in META_DM_PLATFORMS)
+    ) and not result.platform_message_id:
         raise MessagingError(
             "Delivery could not be confirmed. Check the conversation before retrying.", platform=account.platform
         )
@@ -200,13 +216,16 @@ def send_reply_now(reply: InboxReply, *, actor=None, origin=PROGRAMMATIC) -> Inb
             platform_reply_id = _dispatch_to_platform(message, reply.body, origin=origin, actor=actor)
         except Exception as exc:
             if isinstance(exc, NotImplementedError) and not (
-                message.message_type == "dm" and message.social_account.platform in META_DM_PLATFORMS
+                message.social_account.platform == "youtube"
+                or (message.message_type == "dm" and message.social_account.platform in META_DM_PLATFORMS)
             ):
                 platform_reply_id = ""
             else:
                 if isinstance(exc, NotImplementedError):
                     exc = MessagingError(
-                        "This connection cannot send DMs. Reconnect the account or check its configuration."
+                        "This YouTube connection cannot send replies."
+                        if message.social_account.platform == "youtube"
+                        else "This connection cannot send DMs. Reconnect the account or check its configuration."
                     )
                 logger.warning(
                     "Inbox reply failed: reply_id=%s platform=%s error_type=%s",

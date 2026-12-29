@@ -54,7 +54,8 @@
         {% if receiving_account %}<p class="text-[11px] text-stone-500 truncate" data-dm-account>{% if ui_is_zh %}接收账号：{% else %}Account: {% endif %}<span translate="no">{{ receiving_account|truncatechars:36 }}</span></p>{% endif %}
         <p class="inbox-row-preview text-[12px] text-stone-500 truncate leading-snug">{% if message.conversation_last_outgoing %}{% if ui_is_zh %}团队：{% else %}Team: {% endif %}{% endif %}{% if message.conversation_preview %}{{ message.conversation_preview|truncatewords:20 }}{% elif message.extra.is_deleted %}{% if ui_is_zh %}消息已删除{% else %}Message deleted{% endif %}{% elif message.extra.is_unsupported or message.attachments %}{% if ui_is_zh %}附件{% else %}Attachment{% endif %}{% endif %}</p>
         {% else %}
-        <p class="inbox-row-preview text-[12px] text-stone-500 truncate leading-snug">{{ message.body|truncatewords:20 }}</p>
+        {% include "inbox/partials/_youtube_context.html" %}
+        <p class="inbox-row-preview text-[12px] text-stone-500 truncate leading-snug"><span translate="no">{{ message.body|truncatewords:20 }}</span></p>
         {% endif %}
         <div class="flex items-center gap-1.5 mt-1.5{% if message.message_type == 'dm' %} flex-wrap{% endif %}">
             <!-- Type badge -->

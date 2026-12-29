@@ -125,15 +125,13 @@ def account_bundle(account, days):
 
 
 def native_metric(bundle, metric, days):
-    current, previous = bundle["native_current"], bundle["native_previous"]
+    current = bundle["native_current"]
     available = metric in current
-    complete = all(bundle["present_map"].get(metric, []))
-    comparison = available and metric in previous and previous[metric] != 0 and complete
     return DerivedMetric(
         value=float(current.get(metric, 0)),
         kind=kind_of(metric),
         series=bundle["series_map"].get(metric, [None] * (days * 2))[-days:],
-        delta=round((current[metric] - previous[metric]) / previous[metric] * 100, 1) if comparison else 0,
+        delta=0,
         available=available,
-        comparison_available=comparison,
+        comparison_available=False,
     )

@@ -71,6 +71,7 @@
          @htmx:after-settle="$el.scrollTop = $el.scrollHeight"{% endif %}>
         {% if not is_dm_conversation %}
         <!-- Original message -->
+        {% include "inbox/partials/_youtube_context.html" %}
         <div class="bg-stone-50 rounded-xl p-4 mb-4 border border-stone-100">
             <div class="flex items-center gap-2 mb-2">
                 <span class="badge-pill badge-type">{{ message.get_message_type_display }}</span>
@@ -103,7 +104,7 @@
                 <span class="text-[12px] font-semibold text-stone-700">{{ child.sender_name }}</span>
                 <span class="text-[11px] text-stone-400">{{ child.received_at|timesince }} ago</span>
             </div>
-            <p class="text-[13px] text-stone-600 leading-relaxed">{{ child.body }}</p>
+            <p class="text-[13px] text-stone-600 leading-relaxed"><span translate="no">{{ child.body }}</span></p>
         </div>
         {% endfor %}{% endif %}
     </div>

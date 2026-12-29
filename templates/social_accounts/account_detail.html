@@ -58,6 +58,10 @@
                         {% if ui_is_zh %}断开后取消待发消息，保留发布记录。Discord 服务器中的 Webhook 不会被删除，可在服务器设置的「整合」中移除。{% else %}Disconnecting cancels pending messages and keeps delivery history. The webhook stays in Discord until removed in Server Settings → Integrations.{% endif %}
                     {% elif account.platform == "telegram" %}
                         {% if ui_is_zh %}此操作仅断开本站连接并停止待发内容。若要撤销机器人权限，请在 Telegram 的频道管理员列表中移除该机器人。{% else %}This disconnects the channel here and stops queued posts. To revoke the bot’s permissions, remove it from the list of channel administrators in Telegram.{% endif %}
+                    {% elif account.platform == "youtube" %}
+                        {% if ui_is_zh %}断开会取消该频道的待发任务，清除此连接的本站数据，并请求 Google 撤权。不会删除 YouTube 上的原视频或评论。{% else %}Disconnecting cancels pending jobs for this channel, removes local API copies and requests revocation at Google. Original videos and comments stay on YouTube.{% endif %}
+                        <a href="https://security.google.com/settings/security/permissions" target="_blank" rel="noopener noreferrer" class="underline">{% if ui_is_zh %}Google 安全设置{% else %}Google security settings{% endif %}</a> ·
+                        <a href="/support/#deletion" class="underline">{% if ui_is_zh %}申请删除数据{% else %}Request deletion{% endif %}</a>
                     {% elif account.revokes_platform_grant_on_disconnect %}
                         {% if ui_is_zh %}此操作会撤销 {{ brand_name }} 对该账号的访问授权。{% else %}This revokes {{ brand_name }}'s access to the account.{% endif %}
                     {% elif account.keeps_platform_grant_on_disconnect %}

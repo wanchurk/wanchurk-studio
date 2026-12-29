@@ -22,6 +22,7 @@ from providers.exceptions import (
 )
 
 RECONNECT_MESSAGE = "Account connection expired. Please reconnect."
+YOUTUBE_PERMISSION_MESSAGE = "Check the selected YouTube channel and grant the requested permissions."
 CHANNEL_UNAVAILABLE_MESSAGE = (
     "This YouTube channel is no longer available to the connected Google account. Please reconnect."
 )
@@ -77,6 +78,7 @@ PUBLISH_CONFIRM_TIMEOUT_MESSAGE = (
 # ACCEPTED the upload and then we could not reach it to ask what happened — so
 # the post may well be live. Never tell this user to "try again": that is how a
 # duplicate ends up on a real account. Ask them to look first.
+YOUTUBE_UPLOAD_UNKNOWN = "Upload unconfirmed. Check YouTube Studio before retrying."
 PUBLISH_UNCONFIRMED_MESSAGE = (
     "This post was uploaded, but we couldn't confirm whether the platform published it. "
     "Check the account before publishing again — it may already be live."
@@ -216,6 +218,17 @@ def _quota_reset_phrase(resets_at, *, verb: str = "We'll resume after") -> str:
     return f" {verb} {resets_utc:%H:%M} UTC."
 
 
+def youtube_access_denied(exc: Exception, platform: str = "") -> bool:
+    # Quota and authentication errors have dedicated types and recovery steps.
+    return (
+        isinstance(exc, APIError)
+        and not isinstance(exc, RateLimitError | TokenExpiredError | QuotaExceededError)
+        and str(platform or exc.platform).lower() == "youtube"
+        and exc.status_code == 403
+        and not _has_expired_token_code(exc)
+    )
+
+
 def _friendly(exc: Exception, copy: dict[str, str], fallback: str) -> str:
     """Map ``exc`` to user-facing text, preserving messages we authored.
 
@@ -231,6 +244,8 @@ def _friendly(exc: Exception, copy: dict[str, str], fallback: str) -> str:
     ``OAuthError`` interpolates a token-exchange body on some providers, and an
     auth failure maps to better advice than its own wording anyway.
     """
+    if youtube_access_denied(exc):
+        return YOUTUBE_PERMISSION_MESSAGE
     if type(exc) is PublishError:
         message = str(exc).strip()
         if _is_user_safe(message):
@@ -248,6 +263,10 @@ def _friendly(exc: Exception, copy: dict[str, str], fallback: str) -> str:
 
 def profile_check_error(exc: Exception, platform: str) -> str:
     """Persist a precise profile-check result without changing publish retry rules."""
+    if youtube_access_denied(exc, platform):
+        return YOUTUBE_PERMISSION_MESSAGE
+    if platform == "youtube" and isinstance(exc, RateLimitError):
+        return friendly_health_check_error(exc)
     if isinstance(exc, APIError):
         if platform in {"facebook", "instagram", "instagram_login", "threads", "whatsapp"}:
             error = exc.raw_response.get("error") if isinstance(exc.raw_response, dict) else None
@@ -371,6 +390,10 @@ def friendly_publish_error(exc: Exception) -> str:
     The raw text is not lost: every publish failure writes a PublishLog row
     carrying ``error_message`` before the post is marked failed.
     """
+    from providers.youtube import YouTubeUnconfirmedError
+
+    if isinstance(exc, YouTubeUnconfirmedError):
+        return YOUTUBE_UPLOAD_UNKNOWN
     return _friendly(
         exc,
         {

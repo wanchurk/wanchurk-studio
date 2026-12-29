@@ -17,6 +17,7 @@ from .models import SocialAccount, YouTubeRevocation
 logger = logging.getLogger(__name__)
 REFRESH_DAYS = 25
 DELETE_DAYS = 29
+DISCLOSED_RETENTION_DAYS = 30
 HISTORY_DAYS = 180
 VIDEO_RESPONSE_KEYS = ("kind", "etag", "id", "snippet", "status", "contentDetails", "statistics")
 
@@ -24,6 +25,14 @@ VIDEO_RESPONSE_KEYS = ("kind", "etag", "id", "snippet", "status", "contentDetail
 def authored_youtube_settings(extra):
     """Keep composer inputs, excluding copied videos.insert resource fields."""
     return {key: value for key, value in (extra or {}).items() if key not in VIDEO_RESPONSE_KEYS}
+
+
+def youtube_draft_settings(extra):
+    """New drafts keep settings, never a different publication's review."""
+    settings = authored_youtube_settings(extra)
+    for key in ("youtube_notice_acknowledged", "youtube_reviewed_material", "youtube_first_comment_approved"):
+        settings.pop(key, None)
+    return settings
 
 
 def delete_version_payload_copies(account):
@@ -78,10 +87,34 @@ def delete_video_notification_copies(posts):
 
 
 def invalidate_pending_jobs(account):
+    import json
+
     from background_task.models import Task
 
-    # All account-scoped jobs contain the UUID, never the grant itself.
-    Task.objects.filter(task_params__contains=str(account.pk)).delete()
+    # Match actual task arguments, not an arbitrary occurrence in task_params.
+    account_id = str(account.pk)
+    deliveries = {str(pk) for pk in account.platform_posts.values_list("pk", flat=True)}
+    comment_task = "apps.publisher.engine._post_first_comment_task"
+    candidates = Q(task_params__contains=account_id)
+    if deliveries:
+        candidates |= Q(task_name=comment_task)
+    jobs = Task.objects.filter(candidates).only("pk", "task_name", "task_params")
+    for job in jobs.iterator():
+        try:
+            args, kwargs = json.loads(job.task_params)
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(args, list) or not isinstance(kwargs, dict):
+            continue
+        if job.task_name == comment_task:
+            target = args[0] if len(args) == 1 else kwargs.get("platform_post_id")
+            matched = isinstance(target, str) and target in deliveries
+        else:
+            matched = (bool(args) and args[0] == account_id) or any(
+                kwargs.get(k) == account_id for k in ("account_id", "social_account_id")
+            )
+        if matched:
+            Task.objects.filter(pk=job.pk, task_name=job.task_name, task_params=job.task_params).delete()
 
 
 def queue_revocation(account):
@@ -183,6 +216,23 @@ def _mark_channel_unavailable(account) -> None:
     SocialAccount.objects.filter(pk=account.pk, youtube_data_generation=account.youtube_data_generation).exclude(
         connection_status=SocialAccount.ConnectionStatus.DISCONNECTED
     ).update(connection_status=SocialAccount.ConnectionStatus.ERROR, last_error=CHANNEL_UNAVAILABLE_MESSAGE)
+
+
+def _delete_past_disclosed_retention_comments(account, now):
+    """Remove stored YouTube comment copies that crossed the 30-day privacy ceiling.
+
+    Even when ``YOUTUBE_COMPLIANCE_ENFORCEMENT`` is False (preventing proactive
+    29-day staging purges and background batch runs), an active connection check
+    must still honor the publicly disclosed 30-calendar-day refresh-or-remove
+    ceiling for stored API comment copies that could not be refreshed.
+    """
+    from apps.inbox.models import InboxMessage
+
+    ceiling = now - timedelta(days=DISCLOSED_RETENTION_DAYS)
+    comments = InboxMessage.objects.filter(social_account=account).filter(
+        Q(api_refreshed_at__lte=ceiling) | Q(api_refreshed_at__isnull=True, created_at__lte=ceiling)
+    )
+    delete_comments(comments)
 
 
 def _delete_expired(account, now):
@@ -360,6 +410,14 @@ def check_connection(account, *, provider=None, now=None, enforce=True):
         for offset in range(0, len(due), 50):
             batch = due[offset : offset + 50]
             refreshed = provider.get_comments_by_id(token, [m.platform_message_id for m in batch])
+            video_ids_due = [
+                refreshed[m.platform_message_id].get("videoId") or m.extra.get("video_id", "")
+                for m in batch
+                if m.platform_message_id in refreshed
+            ]
+            contexts = (
+                provider.get_video_contexts(token, video_ids_due, account.account_platform_id) if video_ids_due else {}
+            )
             with transaction.atomic():
                 if (
                     not SocialAccount.objects.select_for_update()
@@ -374,15 +432,21 @@ def check_connection(account, *, provider=None, now=None, enforce=True):
                             delete_comments(InboxMessage.objects.filter(pk=message.pk))
                     else:
                         delete_notification_copies(InboxMessage.objects.filter(pk=message.pk))
+                        video_id = snippet.get("videoId") or message.extra.get("video_id", "")
                         InboxMessage.objects.filter(pk=message.pk).update(
-                            body=snippet.get("textOriginal", snippet.get("textDisplay", "")),
+                            body=snippet.get("textDisplay", snippet.get("textOriginal", "")),
+                            sentiment="",
+                            sentiment_source="",
                             sender_name=snippet.get("authorDisplayName", ""),
                             sender_handle=(snippet.get("authorChannelId") or {}).get("value", ""),
                             sender_avatar_url=snippet.get("authorProfileImageUrl", ""),
                             api_refreshed_at=now,
                             extra={
-                                "video_id": snippet.get("videoId", message.extra.get("video_id", "")),
-                                "parent_id": snippet.get("parentId", ""),
+                                "video_id": video_id,
+                                "comment_id": message.platform_message_id,
+                                "parent_id": snippet.get("parentId", message.extra.get("parent_id", "")),
+                                "can_reply": message.extra.get("can_reply", True),
+                                **(contexts.get(video_id, {}) if isinstance(contexts, dict) else {}),
                             },
                         )
     except Exception as exc:
@@ -393,9 +457,23 @@ def check_connection(account, *, provider=None, now=None, enforce=True):
             quota.trip_from_exception("youtube", quota.credential_key(provider.credentials), exc)
         if isinstance(exc, ChannelNotAuthorizedError):
             _mark_channel_unavailable(account)
+        elif isinstance(exc, APIError | QuotaExceededError | TokenExpiredError):
+            from .error_messages import profile_check_error
+
+            SocialAccount.objects.filter(pk=account.pk, youtube_data_generation=account.youtube_data_generation).update(
+                last_error=profile_check_error(exc, "youtube")
+            )
         logger.warning("YouTube verification deferred for %s (%s)", account.pk, type(exc).__name__)
     # A failed attempt is never a successful verification timestamp.
     if not enforce:
+        with transaction.atomic():
+            current = (
+                SocialAccount.objects.select_for_update()
+                .filter(pk=account.pk, youtube_data_generation=account.youtube_data_generation)
+                .first()
+            )
+            if current is not None:
+                _delete_past_disclosed_retention_comments(current, now)
         return
     with transaction.atomic():
         current = (

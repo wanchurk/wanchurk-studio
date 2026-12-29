@@ -319,8 +319,8 @@ def _provider_and_access_token(account):
     minutes after the publish, which is long enough for a token that was fine
     at publish time to have gone stale.
 
-    Best-effort refresh — on failure we keep the old token and let the API call
-    surface the real error rather than masking it with a refresh error.
+    YouTube fails closed on refresh errors. Other providers keep their
+    existing best-effort refresh behavior.
     """
     provider = get_provider(account.platform, _resolve_publish_credentials(account))
 
@@ -330,6 +330,10 @@ def _provider_and_access_token(account):
             access_token = account.refresh_oauth_token(provider, enqueue_backfill=False)
             logger.info("Refreshed token for %s", account)
         except Exception:
+            if account.platform == "youtube":
+                # Refresh failure may already have purged a revoked grant.
+                # Do not try a write with the access token from before the refresh.
+                raise
             logger.exception("Token refresh failed for %s", account)
 
     return provider, access_token
@@ -493,10 +497,15 @@ class PublishEngine:
             # ``updated_at`` is explicit because queryset .update() bypasses
             # auto_now, and the confirmation sweep uses it to tell a publish
             # that is merely slow from one whose worker died mid-flight.
+            claimed_at = timezone.now()
             PlatformPost.objects.filter(id__in=[pp.id for pp in platform_posts]).update(
                 status=PlatformPost.Status.PUBLISHING,
-                updated_at=timezone.now(),
+                updated_at=claimed_at,
             )
+            # QuerySet.update() does not refresh the objects passed to worker threads.
+            for pp in platform_posts:
+                pp.status = PlatformPost.Status.PUBLISHING
+                pp.updated_at = claimed_at
 
         # The transition is committed, and what follows is minutes of media
         # download and platform I/O during which this thread asks the database
@@ -620,12 +629,8 @@ class PublishEngine:
                     # own status endpoint, so a post that TikTok later rejects
                     # doesn't sit in the UI reading "Published".
                     #
-                    # ``status`` is assigned explicitly and NOT taken for granted:
-                    # this object was loaded before _publish_post_group flipped
-                    # the status with a queryset .update(), so its in-memory
-                    # ``status`` is still ``scheduled``. Saving without setting it
-                    # wrote that stale value back, leaving the row due again and
-                    # re-uploading the video on every 15s tick.
+                    # Do not save an asynchronous delivery as scheduled again:
+                    # the next poll would upload the same video a second time.
                     platform_post.status = PlatformPost.Status.PUBLISHING
                 else:
                     platform_post.status = PlatformPost.Status.PUBLISHED
@@ -682,6 +687,12 @@ class PublishEngine:
                 error_msg = str(e) if isinstance(e, ChannelError) else UNCERTAIN
             else:
                 error_msg = str(e)
+            if (
+                account.platform == "youtube"
+                and not PlatformPost.objects.filter(pk=platform_post.pk, social_account_id=account.pk).exists()
+            ):
+                # invalid_grant can synchronously remove the delivery and all API copies.
+                return {"success": False, "error": "YouTube connection is no longer available."}
 
             PublishLog.objects.create(
                 platform_post=platform_post,
@@ -739,7 +750,9 @@ class PublishEngine:
         """
         account = platform_post.social_account
         platform = account.platform
-        attachments = list(platform_post.post.media_attachments.select_related("media_asset").order_by("position"))
+        attachments = list(
+            platform_post.post.media_attachments.select_related("media_asset").order_by("position", "pk")
+        )
 
         from apps.composer.editor_sheet import usable
         from apps.composer.services import media_intent_error
@@ -764,6 +777,10 @@ class PublishEngine:
             media_types=usable_media_types(pm.media_asset for pm in attachments),
             platform_extra=platform_post.platform_extra,
         )
+        if not blocker and platform == "youtube":
+            from apps.composer.services import youtube_publish_issue
+
+            blocker = youtube_publish_issue(platform_post)
         if blocker:
             raise PublishError(blocker, platform=account.get_platform_display(), retryable=False)
 
@@ -872,6 +889,16 @@ class PublishEngine:
                 extra.pop(destination, None)
                 if extra.pop(source, None):
                     cover = covers[source]
+                    if (
+                        platform == "youtube"
+                        and source == "thumbnail_asset_id"
+                        and (cover.workspace_id != account.workspace_id or cover.media_type != "image")
+                    ):
+                        raise PublishError(
+                            "Choose a valid YouTube thumbnail from this workspace.",
+                            platform=platform,
+                            retryable=False,
+                        )
                     suffix = os.path.splitext(cover.filename)[1] or ".jpg"
                     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
                         temp_files.append(tmp.name)
@@ -914,6 +941,26 @@ class PublishEngine:
                 post_type.value,
                 len(media_files),
             )
+            if platform == "youtube":
+                # A grant, attachment or caption may have changed during file retrieval.
+                live = PlatformPost.objects.select_related("post", "social_account").filter(pk=platform_post.pk).first()
+                if (
+                    not live
+                    or platform_post.status != PlatformPost.Status.PUBLISHING
+                    or live.status != PlatformPost.Status.PUBLISHING
+                    or live.social_account_id != account.pk
+                    or live.social_account.connection_status != "connected"
+                    or live.social_account.needs_reconnect
+                    or live.social_account.youtube_data_generation != account.youtube_data_generation
+                    or (live.platform_extra or {}).get("youtube_reviewed_material")
+                    != (platform_post.platform_extra or {}).get("youtube_reviewed_material")
+                    or youtube_publish_issue(live)
+                ):
+                    raise PublishError(
+                        "Review the YouTube upload notice and confirm the video settings in the composer.",
+                        platform=platform,
+                        retryable=False,
+                    )
             result = provider.publish_post(access_token, content)
             return {
                 "success": True,
@@ -1629,6 +1676,15 @@ def _post_first_comment_task(platform_post_id):
     if not comment_text:
         return
 
+    if platform_post.social_account.platform == "youtube":
+        from apps.composer.services import youtube_publish_issue
+
+        if (platform_post.platform_extra or {}).get(
+            "youtube_first_comment_approved"
+        ) is not True or youtube_publish_issue(platform_post):
+            message = "Review this YouTube first comment before posting it."
+            _record_first_comment_failure(platform_post, message, retryable=False, user_message=message)
+            return
     if not platform_post.platform_post_id:
         _record_first_comment_failure(
             platform_post,
@@ -1642,6 +1698,11 @@ def _post_first_comment_task(platform_post_id):
     try:
         provider, access_token = _provider_and_access_token(account)
     except Exception as exc:
+        if (
+            account.platform == "youtube"
+            and not PlatformPost.objects.filter(pk=platform_post.pk, social_account_id=account.pk).exists()
+        ):
+            return
         _record_first_comment_failure(
             platform_post,
             str(exc),

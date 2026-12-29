@@ -3,6 +3,7 @@
 import json
 from datetime import timedelta
 
+from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db.models import Q
 from django.utils import timezone
@@ -10,7 +11,7 @@ from django.utils import timezone
 from apps.analytics.models import AccountInsightsSnapshot, PostInsightsSnapshot, YouTubePeriodReport
 from apps.composer.models import PlatformPost
 from apps.inbox.models import InboxMessage
-from apps.social_accounts.models import SocialAccount
+from apps.social_accounts.models import SocialAccount, YouTubeRevocation
 from apps.social_accounts.youtube_compliance import DELETE_DAYS, HISTORY_DAYS, REFRESH_DAYS
 
 
@@ -25,6 +26,9 @@ class Command(BaseCommand):
         comments = InboxMessage.objects.filter(social_account__in=accounts)
         report = {
             "dry_run": True,
+            "enforcement_enabled": settings.YOUTUBE_COMPLIANCE_ENFORCEMENT,
+            "pending_revocations": YouTubeRevocation.objects.count(),
+            "past_due_revocations": YouTubeRevocation.objects.filter(expires_at__lte=now).count(),
             "connections": accounts.count(),
             "connections_by_status": {
                 status: accounts.filter(connection_status=status).count()
