@@ -5,6 +5,7 @@ import hashlib
 import json
 import secrets
 import uuid
+from contextlib import closing
 from datetime import timedelta
 from io import BytesIO
 from unittest.mock import patch
@@ -12,7 +13,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connection
+from django.db import DEFAULT_DB_ALIAS, connection, connections
+from django.db.utils import ConnectionHandler
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -20,9 +22,11 @@ from PIL import Image
 
 from apps.members.models import WorkspaceMembership
 from apps.publisher.tasks import run_publish_cycle
-from apps.social_accounts.models import PlatformVisibility, SocialAccount, XDelivery, XFlow, XGrant
+from apps.social_accounts.models import PlatformVisibility, SocialAccount, XDelivery, XFlow, XGrant, XOutboundControl
 from apps.social_accounts.tasks import check_social_account_health
 from apps.workspaces.models import Workspace
+
+pytestmark = pytest.mark.django_db(transaction=True)
 
 APP = "1" * 18
 OWNER = "2" * 18
@@ -33,6 +37,27 @@ ORIGIN = "https://studio.example.com"
 CALLBACK = "/social-accounts/callback/x/"
 
 
+def _commit_x_visibility(visible: bool) -> None:
+    """Commit an out-of-band admin visibility toggle without locking the caller's transaction."""
+    primary = connections[DEFAULT_DB_ALIAS].settings_dict
+    options = {k: v for k, v in primary["OPTIONS"].items() if k != "pool"}
+    config = {**primary, "OPTIONS": options, "AUTOCOMMIT": True, "CONN_MAX_AGE": 0}
+    with closing(ConnectionHandler({DEFAULT_DB_ALIAS: config})[DEFAULT_DB_ALIAS]) as db, db.cursor() as cursor:
+        cursor.execute(
+            "UPDATE social_accounts_platform_visibility SET is_visible = %s WHERE platform = %s",
+            [visible, "x"],
+        )
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _restore_x_control_migration_defaults(django_db_setup, django_db_blocker):
+    """Restore 0031_x_outbound_control committed defaults after transactional flushes."""
+    yield
+    with django_db_blocker.unblock():
+        PlatformVisibility.objects.update_or_create(platform="x", defaults={"is_visible": False})
+        XOutboundControl.objects.update_or_create(pk=1, defaults={"pending": None})
+
+
 @pytest.fixture
 def ws(client, org_owner, organization, settings):
     settings.APP_URL = ORIGIN
@@ -40,11 +65,17 @@ def ws(client, org_owner, organization, settings):
     settings.STUDIO_X_ENABLED = True
     settings.STUDIO_X_ORGANIZATION_ID = str(organization.pk)
     settings.STUDIO_X_CLIENT_SECRET = secrets.token_urlsafe(38)
+    PlatformVisibility.objects.update_or_create(platform="x", defaults={"is_visible": True})
+    XOutboundControl.objects.update_or_create(pk=1, defaults={"pending": None})
     space = Workspace.objects.create(organization=organization, name="My workspace")
     WorkspaceMembership.objects.create(workspace=space, user=org_owner, workspace_role="owner")
     client.defaults["HTTP_HOST"] = "studio.example.com"
     client.force_login(org_owner)
-    return space
+    try:
+        yield space
+    finally:
+        PlatformVisibility.objects.update_or_create(platform="x", defaults={"is_visible": False})
+        XOutboundControl.objects.update_or_create(pk=1, defaults={"pending": None})
 
 
 def route(name, ws, *ids):
@@ -435,6 +466,8 @@ def test_worker_checks(client, ws, bound, wire, case, settings):
     job.refresh_from_db()
     if case == "future":
         assert job.status == "published" and wire.ops == ["post"]
+    elif case == "hidden":
+        assert job.status == "scheduled" and not wire.ops
     else:
         assert job.status in ("blocked", "revoked", "cancelled", "reconnected") and not wire.ops
 
@@ -507,6 +540,10 @@ def test_uncertain_delivery(client, ws, bound, wire, code, status, caplog):
     if code == 429:
         assert job.retry_at > timezone.now() + timedelta(seconds=95)
     if status == "unknown":
+        if code in (503, 0):
+            assert XOutboundControl.objects.get(pk=1).pending is not None
+            assert client.get(route("x_publish", ws, bound.pk), secure=True).status_code == 404
+            XOutboundControl.objects.filter(pk=1).update(pending=None)
         assert submit(client, bound).status_code == 409
 
 
@@ -1025,7 +1062,7 @@ def test_sitewide_budget_exhaustion_stops_every_workspace(client, ws, settings, 
     assert not available(second), "Exhausted shared credits must stop the entire trial"
     assert not available(ws.organization_id) and not bound.can_reconnect
     cycle()
-    assert wire.ops == ["post"] and XDelivery.objects.filter(status="blocked").count() == 1
+    assert wire.ops == ["post"] and XDelivery.objects.filter(status="scheduled").count() == 1
     assert XGrant.objects.count() == 1 and not settings.STUDIO_X_METRICS_ENABLED
 
 
@@ -1208,29 +1245,43 @@ def test_sitewide_requires_active_configured_organization(client, ws, customer, 
 def test_sitewide_other_organization_exhausts_credits_during_image_upload(client, ws, bound, customer, wire):
     from concurrent.futures import ThreadPoolExecutor
 
-    from django.db import connections
+    from providers import x as x_api
 
     browser, second = customer
+    blocked_auth = launch(browser, second)
     auth = launch(browser, second)
     assert submit(client, bound, attachment=picture()).status_code == 302
+    blocked_wire = Wire()
     second_wire = Wire()
     second_wire.failure["me"] = (402, {})
 
-    def exhaust():
+    def run_bind(active_wire, flow_auth):
         try:
-            with patch("http.client.HTTPSConnection", second_wire):
-                return finish(browser, auth).url != route("list", second)
+            with patch("http.client.HTTPSConnection", active_wire):
+                return finish(browser, flow_auth).url != route("list", second)
         finally:
             connections.close_all()
 
     def during_upload(op):
         if op == "image":
-            # A different database connection commits the stop before the upload returns.
+            # While the image upload holds the single outbound control slot, a concurrent
+            # call from another organization is denied before any transport starts.
             with ThreadPoolExecutor(max_workers=1) as pool:
-                assert pool.submit(exhaust).result(timeout=12)
+                assert pool.submit(run_bind, blocked_wire, blocked_auth).result(timeout=12)
+
+    real_create = x_api.create
+
+    def exhaust_before_post(job, token):
+        # Once the image upload releases the control slot, another organization hits 402
+        # and commits the sitewide stop before this post can reserve the next slot.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            assert pool.submit(run_bind, second_wire, auth).result(timeout=12)
+        return real_create(job, token)
 
     wire.after = during_upload
-    cycle()
+    with patch("providers.x.create", side_effect=exhaust_before_post):
+        cycle()
+    assert blocked_wire.ops == []
     assert second_wire.ops == ["token", "me"] and not PlatformVisibility.objects.get(platform="x").is_visible
     assert wire.ops == ["image"], "Do not start the post after a shared credit stop"
     job = XDelivery.objects.get()
@@ -1250,7 +1301,7 @@ def test_sitewide_pause_between_requests(client, ws, bound, customer, wire, afte
 
     def pause(op):
         if op == after:
-            PlatformVisibility.objects.update_or_create(platform="x", defaults={"is_visible": False})
+            _commit_x_visibility(False)
 
     wire.after = pause
     cycle()
@@ -1270,7 +1321,7 @@ def test_sitewide_pause_during_exchange(customer, wire):
 
     def pause(op):
         if op == "token":
-            PlatformVisibility.objects.update_or_create(platform="x", defaults={"is_visible": False})
+            _commit_x_visibility(False)
 
     wire.after = pause
     assert finish(browser, launch(browser, space)).url != route("list", space)
@@ -1283,7 +1334,7 @@ def test_sitewide_pause_during_metrics_refresh(client, ws, bound, published, cus
 
     def pause(op):
         if op == "refresh":
-            PlatformVisibility.objects.update_or_create(platform="x", defaults={"is_visible": False})
+            _commit_x_visibility(False)
 
     wire.after = pause
     assert read_metrics(client, ws, bound, published).status_code == 302
