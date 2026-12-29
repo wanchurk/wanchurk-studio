@@ -25,7 +25,8 @@ from providers import x as api
 from providers.types import AccountProfile
 
 from .discord import access, current_login, digest, protected
-from .models import PlatformVisibility, SocialAccount, XDelivery, XFlow, XGrant
+from .models import SocialAccount, XDelivery, XFlow, XGrant
+from .x_control import visible as visible
 from .x_privacy import CALLBACK
 
 
@@ -64,18 +65,8 @@ def allowed(org_id):
     return key.int != 0 and (settings.STUDIO_X_SITEWIDE is True or str(key) == settings.STUDIO_X_ORGANIZATION_ID)
 
 
-def visible():
-    return not PlatformVisibility.objects.filter(platform="x", is_visible=False).exists()
-
-
 def available(org_id):
     return allowed(org_id) and visible()
-
-
-def stop_on_credits(reason):
-    # A 402 is shared by the whole app. Only an administrator can resume it.
-    if reason == "credits" and settings.STUDIO_X_SITEWIDE is True:
-        PlatformVisibility.objects.update_or_create(platform="x", defaults={"is_visible": False})
 
 
 @transaction.atomic
@@ -274,7 +265,6 @@ def callback(request):
         ws = bind(request, flow, api.exchange(flow, code))
     except Exception as error:
         reason = error.reason if isinstance(error, api.XError) else ""
-        stop_on_credits(reason)
         messages.error(request, notice(reason, zh))
         return protected(redirect("dashboard"))
     messages.success(request, "X 账号已连接。" if zh else "X account connected.")

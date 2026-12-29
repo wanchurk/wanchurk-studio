@@ -87,14 +87,35 @@ def request(path, *, token=None, data=None, token_form=None, append=False, media
     try:
         # The workspace may have been admitted before another request paused X.
         # Recheck at the transport boundary, including every video chunk and OAuth step.
-        from apps.social_accounts.x_channel import enabled, visible
+        from apps.social_accounts.x_control import record_outcome, reserve
 
         conn = http.client.HTTPSConnection("api.x.com", timeout=9)
-        if not enabled() or not visible():
+        ticket = reserve()
+        if ticket is None:
             raise XError("blocked")
         conn.request("POST" if body is not None else "GET", path, body=body, headers=headers)
         response = conn.getresponse()
         status = response.status
+        # No response or an indeterminate upstream result leaves the committed ticket in place.
+        if type(status) is not int or status not in (
+            200,
+            201,
+            202,
+            204,
+            400,
+            401,
+            402,
+            403,
+            404,
+            409,
+            413,
+            415,
+            422,
+            429,
+        ):
+            raise XError("unavailable")
+        if not record_outcome(ticket, credits=status == 402):
+            raise XError("credits" if status == 402 else "control_unknown")
         if status == 429:
             raise XError("limited", wait_seconds(response))
         if status in (401, 402, 403):

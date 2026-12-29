@@ -711,6 +711,16 @@ class XGrant(models.Model):
     metrics_after = models.DateTimeField(null=True)
 
 
+class XOutboundControl(models.Model):
+    """The single X reservation (pk=1). Missing or pending never authorizes another outbound step."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True)
+    pending = models.UUIDField(null=True, editable=False)
+
+    class Meta:
+        db_table = "social_accounts_xoutboundcontrol"
+
+
 class XDelivery(models.Model):
     """Immutable per-form outbox, not a mutable multi-network draft."""
 
@@ -790,19 +800,19 @@ class PlatformVisibility(models.Model):
         the sidebar's connect shortcuts both read it, so they can't drift
         (the sidebar used to keep its own hand-maintained copy, which had
         fallen behind by two platforms). Platforms without a row default to
-        visible, matching ``is_visible``.
+        visible, except X, which requires an explicit, confirmed control record.
         """
         from .telegram import enabled as telegram_enabled
 
         hidden = set(cls.objects.filter(is_visible=False).values_list("platform", flat=True))
         from .discord import enabled
         from .wordpress import enabled as wp_enabled
-        from .x_channel import allowed
+        from .x_channel import available
 
         choices = PlatformCredential.connection_choices()
         if wp_enabled():
             choices.append(("wordpress", "WordPress"))
-        if allowed(organization_id):
+        if available(organization_id):
             choices.append(("x", "X (Twitter)"))
         if enabled():
             choices.append(("discord", "Discord"))
