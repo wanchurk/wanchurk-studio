@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="{% if ui_is_zh %}zh-Hans{% else %}en{% endif %}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    {% load denied_brand %}<title>{% if ui_is_zh %}403 无权访问{% else %}403 Access Denied{% endif %}{% if brand_name %} · {{ brand_name|denied_title_brand:ui_is_zh }}{% endif %}</title>
+    <style>
+        :root {
+            color-scheme: light dark;
+            --paper: #fbfaf8;
+            --surface: #ffffff;
+            --ink: #211d1b;
+            --muted: #645d58;
+            --line: #ded9d5;
+            --accent: #b93e0c;
+            --accent-hover: #9f3409;
+            --focus: #cf4d16;
+            --badge-bg: #f6ebe6;
+            --badge-ink: #8f2f08;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --paper: #191715;
+                --surface: #221f1c;
+                --ink: #faf8f5;
+                --muted: #c5bfb9;
+                --line: #3f3934;
+                --accent: #e0612d;
+                --accent-hover: #ee7442;
+                --focus: #ffab80;
+                --badge-bg: #342119;
+                --badge-ink: #ffab80;
+            }
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            background: var(--paper);
+            color: var(--ink);
+            font: 16px/1.6 system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+        .hdr {
+            width: 100%;
+            max-width: 44rem;
+            margin: 0 auto;
+            padding: 1.5rem 1.5rem 0;
+        }
+        .brand {
+            display: inline-block;
+            font-size: 1rem;
+            font-weight: 650;
+            letter-spacing: -0.02em;
+            color: var(--ink);
+            overflow-wrap: anywhere;
+        }
+        .wrap {
+            flex: 1;
+            display: grid;
+            place-items: center;
+            padding: 2rem 1.5rem 4rem;
+        }
+        .card {
+            width: 100%;
+            max-width: 32rem;
+            padding: 2.25rem 2rem;
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: 14px;
+        }
+        .code {
+            display: inline-block;
+            margin: 0 0 1rem;
+            padding: 0.2rem 0.65rem;
+            border-radius: 999px;
+            background: var(--badge-bg);
+            color: var(--badge-ink);
+            font: 600 0.8125rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+            letter-spacing: 0.04em;
+        }
+        h1 {
+            margin: 0 0 0.75rem;
+            font-size: clamp(1.5rem, 3vw, 1.875rem);
+            line-height: 1.25;
+            letter-spacing: -0.025em;
+            color: var(--ink);
+        }
+        .lead {
+            margin: 0 0 1.75rem;
+            color: var(--muted);
+            font-size: 0.95rem;
+        }
+        .actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+        }
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 2.65rem;
+            padding: 0.55rem 1.25rem;
+            border-radius: 8px;
+            background: var(--accent);
+            color: #ffffff;
+            font-size: 0.9rem;
+            font-weight: 600;
+            text-decoration: none;
+        }
+        .btn:hover { background: var(--accent-hover); }
+        .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+    </style>
+</head>
+<body>
+    {% if brand_name %}
+    <header class="hdr">
+        <span class="brand" translate="no">{{ brand_name }}</span>
+    </header>
+    {% endif %}
+    <main class="wrap">
+        <section class="card" aria-labelledby="denied-title">
+            <p class="code">403</p>
+            {% if ui_is_zh %}
+            <h1 id="denied-title">无权访问此页面</h1>
+            <p class="lead">当前账号角色没有权限查看或管理此页面。如需访问权限，请联系工作区管理员。</p>
+            <div class="actions">
+                <a class="btn" href="/">返回首页</a>
+            </div>
+            {% else %}
+            <h1 id="denied-title">Access Denied</h1>
+            <p class="lead">You do not have permission to view or manage this page. If you believe this is a mistake, contact your workspace administrator.</p>
+            <div class="actions">
+                <a class="btn" href="/">Back to Home</a>
+            </div>
+            {% endif %}
+        </section>
+    </main>
+</body>
+</html>
