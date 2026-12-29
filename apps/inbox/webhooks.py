@@ -1,5 +1,6 @@
-"""Inbound webhook receivers for Facebook/Instagram and YouTube."""
+"""Inbound webhook receivers for Facebook/Instagram, YouTube, WhatsApp, and LINE."""
 
+import base64
 import hashlib
 import hmac
 import json
@@ -7,7 +8,7 @@ import logging
 
 from django.conf import settings
 from django.db import transaction
-from django.http import HttpResponse, HttpResponseForbidden
+from django.http import HttpResponse, HttpResponseForbidden, HttpResponseNotAllowed
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django_ratelimit.decorators import ratelimit
@@ -618,3 +619,183 @@ def whatsapp_webhook(request):
     if request.method == "GET":
         return _meta_verify(request, settings.WHATSAPP_WEBHOOK_VERIFY_TOKEN)
     return _whatsapp_receive(request)
+
+
+# --- LINE Messaging API (default-closed test receiver) ---
+
+
+def _verify_line_signature(body: bytes, signature_header: str, channel_secret: str) -> bool:
+    """Verify HMAC-SHA256 signature (base64 digest in X-Line-Signature) from LINE."""
+    if not channel_secret or not channel_secret.strip() or not signature_header:
+        return False
+    expected = base64.b64encode(
+        hmac.new(
+            channel_secret.encode("utf-8"),
+            body,
+            hashlib.sha256,
+        ).digest()
+    ).decode("ascii")
+    return hmac.compare_digest(expected, signature_header)
+
+
+def _line_message_body(message: dict) -> tuple[str, str]:
+    """Return ``(message_type, summary_body)`` for a LINE message payload."""
+    msg_type = str(message.get("type") or "").strip().lower()
+    if msg_type == "text":
+        return msg_type, str(message.get("text") or "")
+    if msg_type == "file":
+        file_name = str(message.get("fileName") or "").strip()
+        return msg_type, f"[LINE file: {file_name}]" if file_name else "[LINE file]"
+    if msg_type in {"image", "video", "audio", "sticker", "location"}:
+        return msg_type, f"[LINE {msg_type}]"
+    return msg_type, f"[LINE {msg_type}]" if msg_type else ""
+
+
+def _handle_line_event(account, destination: str, event: dict):
+    """Persist an inbound LINE message event with idempotent deduplication."""
+    if event.get("type") != "message":
+        return
+    message = event.get("message")
+    if not isinstance(message, dict):
+        return
+
+    webhook_event_id = str(event.get("webhookEventId") or "").strip()
+    message_id = str(message.get("id") or "").strip()
+    platform_message_id = webhook_event_id or message_id
+    if not platform_message_id:
+        return
+
+    if (
+        message_id
+        and InboxMessage.objects.filter(
+            social_account=account,
+            extra__line_message_id=message_id,
+        ).exists()
+    ):
+        return
+
+    source = event.get("source")
+    source_dict = source if isinstance(source, dict) else {}
+    source_type = str(source_dict.get("type") or "").strip()
+    sender_id = str(source_dict.get("userId") or source_dict.get("groupId") or source_dict.get("roomId") or "").strip()
+    sender_name = sender_id or "LINE User"
+
+    msg_type, body = _line_message_body(message)
+    stamp = message_timestamp(event.get("timestamp"))
+    delivery_context = event.get("deliveryContext")
+    is_redelivery = bool(delivery_context.get("isRedelivery")) if isinstance(delivery_context, dict) else False
+
+    # Explicit allowlist: never persist or echo replyToken, tokens, or raw secrets.
+    extra: dict[str, object] = {
+        "source": "webhook",
+        "platform": "line",
+        "destination": destination,
+        "event_type": "message",
+        "line_message_type": msg_type,
+        "is_redelivery": is_redelivery,
+    }
+    if webhook_event_id:
+        extra["webhook_event_id"] = webhook_event_id
+    if message_id:
+        extra["line_message_id"] = message_id
+    if source_type:
+        extra["source_type"] = source_type
+    if sender_id:
+        extra["sender_id"] = sender_id
+    if stamp is not None:
+        extra["platform_timestamp"] = stamp.isoformat()
+    if msg_type == "sticker":
+        if message.get("packageId"):
+            extra["sticker_package_id"] = str(message["packageId"])
+        if message.get("stickerId"):
+            extra["sticker_id"] = str(message["stickerId"])
+    elif msg_type == "file" and message.get("fileName"):
+        extra["file_name"] = str(message["fileName"])
+
+    _create_if_new(
+        account=account,
+        platform_message_id=platform_message_id,
+        message_type=InboxMessage.MessageType.DM,
+        sender_name=sender_name,
+        sender_id=sender_id,
+        body=body,
+        extra=extra,
+        received_at=stamp,
+    )
+
+
+def _process_line_events(payload: dict, valid_secrets: set[str]):
+    """Process inbound LINE webhook events strictly bound to owning org accounts."""
+    events = payload.get("events") or []
+    if not events:
+        return
+    destination = payload.get("destination")
+    if not isinstance(destination, str) or not destination.strip():
+        return
+    destination = destination.strip()
+
+    accounts = SocialAccount.objects.filter(
+        account_platform_id=destination,
+        platform="line",
+        connection_status=SocialAccount.ConnectionStatus.CONNECTED,
+    ).select_related("workspace__organization")
+
+    for account in accounts:
+        account_secret = resolve_app_secret("line", account.workspace.organization_id)
+        if not account_secret or account_secret not in valid_secrets:
+            logger.warning(
+                "LINE webhook: signature not valid for account %s's org channel; skipping.",
+                account.id,
+            )
+            continue
+        for event in events:
+            if isinstance(event, dict):
+                _handle_line_event(account, destination, event)
+
+
+def _line_receive(request):
+    """Validate raw-body HMAC-SHA256 X-Line-Signature and dispatch LINE events."""
+    signature = request.headers.get("X-Line-Signature", "")
+    candidate_secrets = resolve_app_secrets("line")
+    valid_secrets = {secret for secret in candidate_secrets if _verify_line_signature(request.body, signature, secret)}
+    if not valid_secrets:
+        logger.warning("LINE webhook: signature did not match any configured channel secret.")
+        return HttpResponseForbidden("Invalid signature.")
+
+    try:
+        payload = json.loads(request.body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        logger.warning("LINE webhook: invalid JSON payload.")
+        return HttpResponse("Bad request", status=400)
+
+    if not isinstance(payload, dict):
+        logger.warning("LINE webhook: payload root must be a JSON object.")
+        return HttpResponse("Bad request", status=400)
+
+    events = payload.get("events", [])
+    if not isinstance(events, list):
+        logger.warning("LINE webhook: events field is not a list.")
+        return HttpResponse("Bad request", status=400)
+
+    if not events:
+        return HttpResponse("OK", status=200)
+
+    _process_line_events(payload, valid_secrets)
+    return HttpResponse("OK", status=200)
+
+
+@csrf_exempt
+@ratelimit(key="ip", rate="60/m", block=True)
+def line_webhook(request):
+    """LINE Messaging API webhook endpoint (default-closed test receiver).
+
+    When ``STUDIO_LINE_WEBHOOK_ENABLED`` is False (default), returns 404 for
+    every HTTP method without touching the database or verifying signatures.
+    When enabled, accepts only POST deliveries signed with HMAC-SHA256 in
+    ``X-Line-Signature``.
+    """
+    if not getattr(settings, "STUDIO_LINE_WEBHOOK_ENABLED", False):
+        return HttpResponse(status=404)
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    return _line_receive(request)

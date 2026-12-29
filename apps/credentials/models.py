@@ -28,6 +28,8 @@ REQUIRED_CREDENTIAL_KEYS = {
     # WhatsApp Cloud API: a permanent token, the app secret for webhook HMAC,
     # and the verify token for the subscription handshake.
     "whatsapp": (("access_token",), ("app_secret",), ("verify_token",)),
+    # LINE Messaging API (default-closed test webhook receiver): channel secret for HMAC.
+    "line": (("channel_secret", "app_secret", "client_secret"),),
 }
 
 
@@ -134,7 +136,7 @@ class PlatformCredential(models.Model):
 def _extract_secret(credentials):
     """Return the app secret from a credentials dict, accepting either spelling."""
     creds = credentials or {}
-    return creds.get("app_secret") or creds.get("client_secret") or ""
+    return creds.get("app_secret") or creds.get("client_secret") or creds.get("channel_secret") or ""
 
 
 def resolve_platform_credentials(platform, org_id):

@@ -11,4 +11,5 @@ urlpatterns = [
     path("instagram_login/", webhooks.instagram_login_webhook, name="webhook_instagram_login"),
     path("youtube/", webhooks.youtube_webhook, name="webhook_youtube"),
     path("whatsapp/", webhooks.whatsapp_webhook, name="webhook_whatsapp"),
+    path("line/", webhooks.line_webhook, name="webhook_line"),
 ]

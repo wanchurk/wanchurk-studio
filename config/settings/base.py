@@ -46,6 +46,9 @@ STUDIO_TELEGRAM_BOT = env.str("STUDIO_TELEGRAM_BOT", default="")
 STUDIO_TELEGRAM_TOKEN = env.str("STUDIO_TELEGRAM_TOKEN", default="")
 STUDIO_TELEGRAM_WEBHOOK_SECRET = env.str("STUDIO_TELEGRAM_WEBHOOK_SECRET", default="")
 
+# Default-closed LINE Messaging API test webhook receiver (not open to end users).
+STUDIO_LINE_WEBHOOK_ENABLED = env.bool("STUDIO_LINE_WEBHOOK_ENABLED", default=False)
+
 # Application definition
 
 DJANGO_APPS = [
