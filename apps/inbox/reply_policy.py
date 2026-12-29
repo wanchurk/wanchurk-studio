@@ -32,6 +32,8 @@ def verified_timestamp(extra, received_at):
 
 
 def reply_eligibility(message, *, origin=PROGRAMMATIC, actor=None, credentials=None, now=None):
+    if message.social_account.platform == "threads":
+        return _threads_policy(message, now)
     result = {
         "can_send": True,
         "reason": "",
@@ -153,3 +155,39 @@ def reply_eligibility(message, *, origin=PROGRAMMATIC, actor=None, credentials=N
         )
     result.update(can_send=True, human_agent=True)
     return result
+
+
+def _threads_policy(message, now):
+    account = message.social_account
+    from providers.threads_inbox import UNKNOWN
+
+    extra = message.extra or {}
+    reason = ""
+    if (
+        account.workspace_id != message.workspace_id
+        or account.connection_status != "connected"
+        or not account.oauth_access_token
+        or (account.token_expires_at is not None and account.token_expires_at <= (now or timezone.now()))
+        or {"threads_content_publish", "threads_read_replies", "threads_manage_replies"}.intersection(
+            account.missing_scopes or []
+        )
+    ):
+        reason = "Reconnect the Threads account and grant reply access."
+    elif (
+        message.message_type != "comment"
+        or extra.get("threads_owner") != account.account_platform_id
+        or extra.get("comment_id") != message.platform_message_id
+        or extra.get("is_deleted")
+        or extra.get("hide_status") != "NOT_HUSHED"
+    ):
+        reason = "This Threads reply is unavailable."
+    elif message.replies.filter(status="unknown").exists():
+        reason = UNKNOWN
+    return {
+        "can_send": not reason,
+        "reason": reason,
+        "window": "unavailable" if reason else "unrestricted",
+        "standard_reply_until": None,
+        "human_reply_until": None,
+        "human_agent": False,
+    }

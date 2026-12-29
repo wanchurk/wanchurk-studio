@@ -365,6 +365,38 @@ class InboxSyncEngine:
             )
             return
 
+        if account.platform == "threads":
+            from .threads import store
+
+            try:
+                messages = provider.get_messages(
+                    access_token=account.oauth_access_token, page_token=account.inbox_initial_backfill_cursor
+                )
+                store(self, account, messages)
+            except Exception as exc:
+                from providers.exceptions import APIError
+                from providers.threads_inbox import ThreadsCursorError
+
+                # Expired continuations restart from the head on the next pass,
+                # without claiming a completed sweep. A timeout keeps the cursor.
+                if account.inbox_initial_backfill_cursor and (
+                    isinstance(exc, ThreadsCursorError)
+                    or (
+                        isinstance(exc, APIError)
+                        and exc.status_code == 400
+                        and (exc.raw_response.get("error") or {}).get("code") == 100
+                    )
+                ):
+                    SocialAccount.objects.filter(
+                        pk=account.pk,
+                        platform="threads",
+                        workspace_id=account.workspace_id,
+                        inbox_initial_backfill_cursor=account.inbox_initial_backfill_cursor,
+                        inbox_last_polled_at=account.inbox_last_polled_at,
+                    ).update(inbox_initial_backfill_cursor="")
+                logger.warning("Threads inbox sync incomplete: error_type=%s", type(exc).__name__)
+            return
+
         last_msg = (
             InboxMessage.objects.filter(social_account=account)
             .order_by("-received_at")
@@ -659,6 +691,9 @@ class InboxSyncEngine:
                 setattr(obj, key, value)
             obj.save(update_fields=list(defaults))
         if created:
+            if not notify and account.platform == "threads":
+                obj.extra = {**obj.extra, "threads_history": True}
+                obj.save(update_fields=["extra"])
             if not notify and account.platform in {"instagram", "instagram_login"}:
                 # A silent historical import has no new-response deadline.
                 # Do not change the SLA of existing live items on backfill.
@@ -708,6 +743,7 @@ class InboxSyncEngine:
                     received_at__lte=threshold,
                 )
                 .exclude(extra__has_key="sla_notified")
+                .exclude(social_account__platform="threads", extra__has_key="threads_history")
                 .exclude(
                     social_account__platform__in=("instagram", "instagram_login"), extra__has_key="ig_silent_history"
                 )

@@ -32,6 +32,7 @@ from apps.inbox.models import InboxMessage, InboxReply
 from apps.inbox.services import (
     ReplyStateError,
     create_reply_draft,
+    delivery_error,
     discard_reply_draft,
     send_reply_now,
     update_reply_draft,
@@ -1575,7 +1576,7 @@ def _send_reply(args: dict, context: dict[str, Any]) -> dict:
     except ReplyStateError as exc:
         raise JsonRpcError(INVALID_PARAMS, str(exc)) from exc
     except Exception as exc:  # platform refused it — reply is left in "failed"
-        raise JsonRpcError(INVALID_PARAMS, f"Reply not sent: {reply.send_error or 'Please try again later.'}") from exc
+        raise JsonRpcError(INVALID_PARAMS, delivery_error(reply)) from exc
 
     return _wrap_text(_serialize_inbox_reply(reply))
 

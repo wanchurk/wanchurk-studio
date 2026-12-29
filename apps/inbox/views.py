@@ -88,7 +88,10 @@ def _detail_context(workspace, message, *, actor=None):
         if is_dm
         else InboxMessage.objects.filter(workspace=workspace, parent_message=message).select_related("social_account")
     )
+    from providers.threads_inbox import link
+
     return {
+        "threads_root": link((message.extra or {}).get("root_url")) if message.platform == "threads" else "",
         "workspace": workspace,
         "message": message,
         "conversation_key": browser_conversation_key(message),
@@ -401,6 +404,7 @@ def send_reply(request, workspace_id, message_id):
             {
                 "platform_label": account.get_platform_display(),
                 "reason": inbox_services.reply_failure_reason(exc),
+                "threads_unknown": account.platform == "threads" and message.replies.filter(status="unknown").exists(),
             },
         )
         # htmx does not swap on a 4xx/5xx, so the failure is reported as a

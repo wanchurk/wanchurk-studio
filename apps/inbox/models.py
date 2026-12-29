@@ -161,6 +161,7 @@ class InboxReply(models.Model):
         DRAFT = "draft", "Draft"
         SENT = "sent", "Sent"
         FAILED = "failed", "Failed"
+        UNKNOWN = "unknown", "Delivery unconfirmed"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     inbox_message = models.ForeignKey(

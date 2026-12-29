@@ -55,7 +55,12 @@
 
     <!-- Reply form -->
     <div x-show="draft.mode === 'reply'" x-transition>
-        {% if not reply_eligibility.can_send %}
+        {% if message.social_account.platform == 'threads' %}
+        <p class="mb-2 text-xs">{% if ui_is_zh %}公开回复 · 以 {{ message.social_account.account_name }} 身份发送，限 500 字符。{% else %}Public reply as {{ message.social_account.account_name }} · 500 characters maximum.{% endif %}</p>
+        {% endif %}
+        {% if message.social_account.platform == 'threads' and ui_is_zh and not reply_eligibility.can_send %}
+        <p class="mb-2 text-xs text-amber-800">暂时无法发送，请核对原评论和账号授权。你仍可以存为草稿。</p>
+        {% elif not reply_eligibility.can_send %}
         <p class="mb-2 text-xs text-amber-800">{% blocktrans trimmed with reply_eligibility_reason=reply_eligibility.reason %}{{ reply_eligibility_reason }} You can still save a draft.{% endblocktrans %}</p>
         {% elif reply_eligibility.human_agent %}
         <p class="mb-2 text-xs text-amber-800">{% trans "Human support reply: review the message before sending. This reply uses your app's approved seven-day Human Agent access." %}</p>
@@ -65,7 +70,7 @@
               hx-swap="beforeend"
               data-compose-for="{{ conversation_key }}" data-compose-field="replyText">
             {% csrf_token %}
-            <textarea name="body"
+            <textarea name="body" {% if message.social_account.platform == 'threads' %}maxlength="500"{% endif %}
                       id="reply-{{ message.id }}" x-model="draft.replyText"
                       placeholder="{% trans 'Write a reply...' %}"
                       rows="2"
@@ -86,7 +91,7 @@
                     </button>
                     <button type="submit"
                             {% if not reply_eligibility.can_send %}disabled{% endif %}
-                            class="btn-primary-hover inline-flex items-center gap-1.5 px-4 py-1.5 text-[12px] font-semibold text-white rounded-full transition-all duration-150 cursor-pointer"
+                            class="{% if message.social_account.platform == 'threads' %}disabled:opacity-40 disabled:cursor-not-allowed {% endif %}btn-primary-hover inline-flex items-center gap-1.5 px-4 py-1.5 text-[12px] font-semibold text-white rounded-full transition-all duration-150 cursor-pointer"
                             style="background: var(--primary); box-shadow: var(--shadow-primary);">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
                         {% trans "Send Reply" %}

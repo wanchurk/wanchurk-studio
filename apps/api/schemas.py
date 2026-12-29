@@ -703,6 +703,8 @@ class InboxReplyResponse(Schema):
     platform and moves it to ``sent`` (or ``failed`` with a human-readable
     ``send_error`` if the platform refused it). ``sent_at`` /
     ``platform_reply_id`` are populated only once ``status == "sent"``.
+    For Threads, ``unknown`` means in-flight or not verified. Do not retry,
+    edit, or discard it; check the original conversation first.
     """
 
     id: uuid.UUID

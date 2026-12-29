@@ -109,6 +109,36 @@ class Command(BaseCommand):
                     credentials = dict(credentials)
                     credentials.pop("instagram_dm_poll_state", None)
                 provider = get_provider(account.platform, credentials)
+                if account.platform == "threads":
+                    from apps.inbox.threads import store
+
+                    cursor = ""
+                    visited = set()
+                    keys = set()
+                    for _ in range(12):
+                        batch = provider.get_messages(
+                            access_token=account.oauth_access_token, since=since, page_token=cursor
+                        )
+                        window = [m for m in batch if since <= m.timestamp < until]
+                        from providers.threads_inbox import ThreadsBatch
+
+                        filtered = ThreadsBatch()
+                        filtered.extend(window)
+                        filtered.answered = {
+                            item for item in batch.answered if item[1] in {m.platform_message_id for m in window} | keys
+                        }
+                        store(engine, account, filtered, history=True)
+                        keys.update(m.platform_message_id for m in window)
+                        cursor = batch.next_page_token
+                        if not cursor:
+                            break
+                        if cursor in visited:
+                            raise CommandError("Repeated Threads page")
+                        visited.add(cursor)
+                    else:
+                        raise CommandError("Threads import incomplete")
+                    self.stdout.write(f"  threads: {len(keys)} messages")
+                    continue
                 # Explicit history seeding is the one caller that must not
                 # stop early: the routine poll's cutoff and its 5-page cap exist
                 # to protect a daily budget across hundreds of automatic polls,
@@ -150,10 +180,10 @@ class Command(BaseCommand):
                         break
                 self.stdout.write(self.style.SUCCESS(f"  {account.platform}/{account.account_name}: {count} messages"))
             except Exception as exc:
-                if isinstance(exc, NotImplementedError) and not instagram:
+                if isinstance(exc, NotImplementedError) and not instagram and account.platform != "threads":
                     self.stdout.write(f"  {account.platform}/{account.account_name}: skipped (not supported)")
                     continue
-                if instagram:
+                if instagram or account.platform == "threads":
                     incomplete = True
                 else:
                     # Preserve the existing nonfatal exit for other providers.

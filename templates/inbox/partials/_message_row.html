@@ -46,7 +46,7 @@
             {% if message.message_type == 'dm' %}
             <time class="text-[11px] text-stone-400 ml-auto flex-shrink-0" datetime="{{ message.conversation_activity_at|date:'c' }}" title="{{ message.conversation_activity_at|date:'Y-m-d H:i' }}">{{ message.conversation_activity_at|date:'m-d H:i' }}</time>
             {% else %}
-            <span class="text-[11px] text-stone-400 ml-auto flex-shrink-0" title="{{ message.received_at|date:'N j, Y g:i A' }}">{{ message.received_at|timesince }} ago</span>
+            <span class="text-[11px] text-stone-400 ml-auto flex-shrink-0" title="{{ message.received_at|date:'N j, Y g:i A' }}">{% if ui_is_zh and message.social_account.platform == "threads" %}{{ message.received_at|date:"m-d H:i" }}{% else %}{{ message.received_at|timesince }} ago{% endif %}</span>
             {% endif %}
         </div>
         {% if message.message_type == 'dm' %}
@@ -80,7 +80,7 @@
             </span>
             {% endif %}
             <!-- SLA -->
-            {% if sla_config and sla_config.is_active and message.status != 'resolved' and message.status != 'archived' %}
+            {% if sla_config and sla_config.is_active and not message.extra.threads_history and message.status != 'resolved' and message.status != 'archived' %}
             <span class="sla-countdown ml-auto"
                   :class="getSlaClass('{{ message.received_at|date:'c' }}')"
                   x-text="formatSla('{{ message.received_at|date:'c' }}')"></span>

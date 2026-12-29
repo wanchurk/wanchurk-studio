@@ -41,6 +41,7 @@ from apps.inbox.models import InboxMessage, InboxReply
 from apps.inbox.services import (
     ReplyStateError,
     create_reply_draft,
+    delivery_error,
     discard_reply_draft,
     send_reply_now,
     update_reply_draft,
@@ -200,7 +201,7 @@ def create_reply(request, message_id: uuid.UUID, payload: CreateReplyRequest):
             except ReplyStateError as exc:
                 raise HttpError(409, str(exc)) from exc
             except Exception as exc:  # platform refused it — reply is left in "failed"
-                raise HttpError(502, f"Reply not sent: {reply.send_error or 'Please try again later.'}") from exc
+                raise HttpError(502, delivery_error(reply)) from exc
 
         body = InboxReplyResponse.from_reply(reply)
         log_audit_entry(request, action="inbox.reply.create", target_id=reply.id, status_code=201)
@@ -246,7 +247,7 @@ def send_reply(request, reply_id: uuid.UUID):
     except ReplyStateError as exc:
         raise HttpError(409, str(exc)) from exc
     except Exception as exc:
-        raise HttpError(502, f"Reply not sent: {reply.send_error or 'Please try again later.'}") from exc
+        raise HttpError(502, delivery_error(reply)) from exc
     log_audit_entry(request, action="inbox.reply.send", target_id=reply.id, status_code=200)
     return InboxReplyResponse.from_reply(reply)
 

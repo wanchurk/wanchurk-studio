@@ -430,6 +430,16 @@ class ThreadsProvider(SocialProvider):
     # Comments (replies)
     # ------------------------------------------------------------------
 
+    def get_messages(self, access_token, since=None, *, page_token=None):
+        from .threads_inbox import collect
+
+        return collect(self, access_token, since, page_token)
+
+    def reply_to_comment(self, access_token, comment_id, text, extra=None):
+        from .threads_inbox import deliver
+
+        return deliver(self, access_token, comment_id, text, extra or {})
+
     def publish_comment(self, access_token: str, post_id: str, text: str) -> CommentResult:
         """Reply to a thread (uses the container flow with reply_to_id)."""
         user_id_resp = self._request(

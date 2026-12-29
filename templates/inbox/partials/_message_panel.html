@@ -30,7 +30,7 @@
                         {% include "inbox/partials/_sentiment_badge.html" %}
                         {% if sla_config and sla_config.is_active and message.status != 'resolved' and message.status != 'archived' %}{% include "inbox/partials/_sla_badge.html" %}{% endif %}
                         {% else %}
-                        <span class="text-[11px] text-stone-400">{{ message.received_at|date:"N j, Y g:i A" }}</span>
+                        <span class="text-[11px] text-stone-400">{% if ui_is_zh and message.social_account.platform == 'threads' %}{{ message.received_at|date:"Y-m-d H:i" }}{% else %}{{ message.received_at|date:"N j, Y g:i A" }}{% endif %}</span>
                         {% endif %}
                     </div>
                 </div>
@@ -80,6 +80,13 @@
                 {% include "inbox/partials/_sla_badge.html" %}
                 {% endif %}
             </div>
+            {% if message.social_account.platform == "threads" %}
+            <div class="flex flex-wrap items-center gap-2 mb-2 text-xs">
+                {% if threads_root %}<a class="underline" rel="noopener noreferrer" target="_blank" href="{{ threads_root }}">{% if ui_is_zh %}查看 Threads 原帖{% else %}View original on Threads{% endif %}</a>{% else %}Threads · {{ message.extra.post_id }}{% endif %}
+                {% if message.extra.threads_answered %}<span>{% if ui_is_zh %}已在 Threads 回复{% else %}Answered on Threads{% endif %}</span>{% endif %}
+                {% if message.extra.threads_history %}<span>{% if ui_is_zh %}历史评论{% else %}Imported history{% endif %}</span>{% endif %}
+            </div>
+            {% endif %}
             {% include "inbox/partials/_incoming_content.html" %}
         </div>
         {% endif %}

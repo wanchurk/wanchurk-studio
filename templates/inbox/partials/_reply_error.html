@@ -1,4 +1,7 @@
 {% load i18n %}
+{% if threads_unknown %}
+<p role="alert" class="text-sm text-amber-800">{% if ui_is_zh %}发送结果待确认，请在 Threads 核对原评论，勿重复发送。{% else %}Delivery unconfirmed. Check Threads before sending another reply.{% endif %}</p>
+{% else %}
 <div class="flex gap-2.5 items-start">
     <div class="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 bg-red-100">
         <svg class="w-3.5 h-3.5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
@@ -15,3 +18,6 @@
         </div>
     </div>
 </div>
+
+
+{% endif %}

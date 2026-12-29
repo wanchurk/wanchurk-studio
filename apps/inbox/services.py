@@ -47,6 +47,12 @@ class ReplyStateError(ValueError):
 # ---------------------------------------------------------------------------
 
 
+def delivery_error(reply: InboxReply) -> str:
+    if reply.status == InboxReply.Status.UNKNOWN:
+        return reply.send_error or "Delivery unconfirmed. Check Threads before sending another reply."
+    return f"Reply not sent: {reply.send_error or 'Please try again later.'}"
+
+
 def reply_failure_reason(exc: Exception) -> str:
     """A short, actionable reason for the user.
 
@@ -200,6 +206,26 @@ def send_reply_now(reply: InboxReply, *, actor=None, origin=PROGRAMMATIC) -> Inb
     Providers without a reply API retain the historical local-record behavior,
     except Meta DMs: those must be confirmed by the platform before becoming sent.
     """
+    if reply.inbox_message.social_account.platform == "threads":
+        try:
+            return _send_threads(reply, actor, origin)
+        except ReplyStateError:
+            raise
+        except Exception:
+            # Rollback does not rewind the in-memory status/sent_at. If commit
+            # failed or its acknowledgement was lost, never suggest a retry.
+            from providers.threads_inbox import UNKNOWN
+
+            try:
+                reply.refresh_from_db(fields=["status", "sent_at", "platform_reply_id", "send_error"])
+            except Exception:
+                reply.status = InboxReply.Status.UNKNOWN
+                reply.send_error = UNKNOWN
+                reply.platform_reply_id = ""
+                reply.sent_at = None
+            if reply.status == InboxReply.Status.SENT and reply.platform_reply_id and reply.sent_at:
+                return reply
+            raise
     failure = None
     with transaction.atomic():
         # Keep the lock through delivery and persistence. Every competing send,
@@ -267,6 +293,94 @@ def send_reply(*, message: InboxMessage, body: str, author=None, origin=PROGRAMM
     try:
         return send_reply_now(reply, actor=author, origin=origin)
     except Exception:
-        if not (message.message_type == "dm" and message.social_account.platform in META_DM_PLATFORMS):
+        if message.social_account.platform == "threads":
+            # This one-step request owns only its own unused draft. Never remove
+            # an unresolved reservation, failed attempt or a user-saved draft.
+            InboxReply.objects.filter(pk=reply.pk, status=InboxReply.Status.DRAFT).delete()
+        if message.social_account.platform != "threads" and not (
+            message.message_type == "dm" and message.social_account.platform in META_DM_PLATFORMS
+        ):
             InboxReply.objects.filter(pk=reply.pk, status=InboxReply.Status.FAILED).delete()
         raise
+
+
+def _send_threads(reply, actor, origin):
+    """Reserve durably before publishing. A lost process must not leave a retryable draft."""
+    from apps.social_accounts.models import SocialAccount
+    from providers.threads_inbox import UNKNOWN, ThreadsUnknownError, object_id
+
+    with transaction.atomic(durable=True):
+        _lock_reply(reply)
+        if reply.status not in _SENDABLE_STATUSES:
+            raise ReplyStateError("This reply cannot be sent again.")
+        # Use the same account -> message order as delivery and inbox import.
+        # The preliminary FK read is not a lock; verify it again under both locks.
+        account_id = InboxMessage.objects.values_list("social_account_id", flat=True).get(pk=reply.inbox_message_id)
+        account = SocialAccount.objects.select_for_update().get(pk=account_id)
+        message = InboxMessage.objects.select_for_update().get(pk=reply.inbox_message_id)
+        if message.social_account_id != account.pk:
+            raise ReplyStateError("The connected account changed.")
+        message.social_account = account
+        if account.platform != "threads":
+            raise ReplyStateError("The connected account changed.")
+        policy = reply_eligibility(message, origin=origin, actor=actor)
+        if not policy["can_send"]:
+            raise ReplyStateError(policy["reason"])
+        if message.replies.filter(status="sent", body=reply.body).exists():
+            raise ReplyStateError("This reply has already been sent.")
+        if actor is not None and reply.author_id is None:
+            reply.author = actor
+        reply.status = InboxReply.Status.UNKNOWN
+        reply.send_error = UNKNOWN
+        reply.save(update_fields=["status", "author", "send_error", "updated_at"])
+    error = None
+    with transaction.atomic():
+        _lock_reply(reply)
+        if reply.status != InboxReply.Status.UNKNOWN:
+            raise ReplyStateError("The reply changed during delivery.")
+        current = SocialAccount.objects.select_for_update().get(pk=account.pk)
+        locked = InboxMessage.objects.select_for_update().get(pk=message.pk)
+        if (
+            current.connection_status != "connected"
+            or current.platform != "threads"
+            or current.workspace_id != message.workspace_id
+            or current.oauth_access_token != account.oauth_access_token
+            or current.account_platform_id != account.account_platform_id
+            or current.missing_scopes != account.missing_scopes
+            or (current.token_expires_at is not None and current.token_expires_at <= timezone.now())
+            or locked.social_account_id != account.pk
+            or locked.workspace_id != message.workspace_id
+            or locked.platform_message_id != message.platform_message_id
+            or locked.extra != message.extra
+            or locked.message_type != "comment"
+        ):
+            error = MessagingError("The Threads connection changed. Check the original reply.")
+        else:
+            try:
+                receipt = _dispatch_to_platform(message, reply.body, origin=origin, actor=actor)
+                if not receipt:
+                    raise ThreadsUnknownError(UNKNOWN)
+                try:
+                    object_id(receipt)
+                except MessagingError:
+                    raise ThreadsUnknownError(UNKNOWN) from None
+            except ThreadsUnknownError:
+                raise
+            except Exception as exc:
+                error = MessagingError(reply_failure_reason(exc))
+        if error is not None:
+            reply.status = InboxReply.Status.FAILED
+            reply.send_error = str(error)
+        else:
+            reply.status = InboxReply.Status.SENT
+            reply.sent_at = timezone.now()
+            reply.platform_reply_id = receipt
+            reply.send_error = ""
+        reply.save(update_fields=["status", "sent_at", "platform_reply_id", "send_error", "updated_at"])
+    if error is not None:
+        raise error
+    try:
+        _apply_post_send_side_effects(message)
+    except Exception:
+        logger.warning("Threads reply confirmed but message state update failed")
+    return reply
