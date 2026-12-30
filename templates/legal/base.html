@@ -3,7 +3,28 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Legal{% endblock %} · {{ brand_name }}</title>
+    <title>{% block title %}{{ page_label }}{% endblock %} · {{ brand_name }}</title>
+    <meta name="description" content="{{ meta_description }}">
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+    <link rel="canonical" href="{{ canonical_url }}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="{{ brand_name }}">
+    <meta property="og:title" content="{{ page_title }}">
+    <meta property="og:description" content="{{ meta_description }}">
+    <meta property="og:url" content="{{ canonical_url }}">
+    {% if og_image_url %}
+    <meta property="og:image" content="{{ og_image_url }}">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="{{ page_title }}">
+    {% endif %}
+    <meta name="twitter:card" content="{{ twitter_card|default:'summary' }}">
+    <meta name="twitter:title" content="{{ page_title }}">
+    <meta name="twitter:description" content="{{ meta_description }}">
+    {% if og_image_url %}
+    <meta name="twitter:image" content="{{ og_image_url }}">
+    {% endif %}
+    <script type="application/ld+json">{{ legal_json_ld }}</script>
     <link rel="icon" href="{% static 'favicon/favicon.ico' %}" sizes="any">
     <link rel="icon" type="image/svg+xml" href="{% static 'favicon/favicon.svg' %}">
     <link rel="apple-touch-icon" sizes="180x180" href="{% static 'favicon/apple-touch-icon.png' %}">
@@ -13,12 +34,16 @@
 <body style="font-family: var(--font-body); color: var(--text-primary); background: #fff;">
 
 <header style="border-bottom: 1px solid var(--border);">
-    <div style="max-width: 60rem; margin: 0 auto; padding: 1rem 1.5rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem;">
+    <div style="max-width: 60rem; margin: 0 auto; padding: 1rem 1.5rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.25rem;">
         <a href="/" style="display: flex; align-items: center; gap: .625rem; text-decoration: none; color: inherit;">
             <img src="{% static 'img/wanchurk-studio-logo.png' %}" alt="{{ brand_name }}" style="height: 1.75rem; width: 1.75rem; object-fit: contain;">
             <span style="font-weight: 600; letter-spacing: -.01em;">{{ brand_name }}</span>
         </a>
-        <a href="/" style="font-size: .8125rem; color: var(--text-secondary); text-decoration: none;">&larr; Back to app</a>
+        <nav aria-label="Public site" style="display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; font-size: .8125rem;">
+            {% for href, label in public_site_links %}
+            <a href="{{ href }}" style="color: var(--text-secondary); text-decoration: none;">{{ label }}</a>
+            {% endfor %}
+        </nav>
     </div>
 </header>
 
@@ -57,7 +82,12 @@
 </main>
 
 <footer style="border-top: 1px solid var(--border); background: #fafafa;">
-    <div style="max-width: 42rem; margin: 0 auto; padding: 1.5rem; font-size: .8125rem; color: var(--text-secondary); display: flex; flex-wrap: wrap; gap: .5rem 1.25rem;">
+    <div style="max-width: 42rem; margin: 0 auto; padding: 1.5rem 1.5rem .5rem; font-size: .8125rem; color: var(--text-secondary); display: flex; flex-wrap: wrap; gap: .5rem 1.25rem;">
+        {% for href, label in public_site_links %}
+        <a href="{{ href }}" style="color: var(--text-secondary); text-decoration: none;">{{ label }}</a>
+        {% endfor %}
+    </div>
+    <div style="max-width: 42rem; margin: 0 auto; padding: .5rem 1.5rem 1.25rem; font-size: .8125rem; color: var(--text-secondary); display: flex; flex-wrap: wrap; gap: .5rem 1.25rem;">
         {% for url_name, label in legal_pages %}
         <a href="{% url url_name %}" style="color: var(--text-secondary); text-decoration: none;">{{ label }}</a>
         {% endfor %}

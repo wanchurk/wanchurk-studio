@@ -174,3 +174,169 @@ def test_company_footer_omits_empty_optional_fields(client, settings):
     body = client.get(reverse("legal:terms")).content.decode()
     assert "Bare Entity Ltd" in body
     assert "Registration no." not in body
+
+
+def _parse_head_seo(html: str) -> tuple[dict[str, str], list[str], list[str], str]:
+    from html.parser import HTMLParser
+
+    meta: dict[str, str] = {}
+    canonicals: list[str] = []
+    json_ld_blocks: list[str] = []
+    visible_chunks: list[str] = []
+
+    class _Parser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.in_ld = False
+            self.ld_buf: list[str] = []
+            self.skip_visible = 0
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            ad = {k.lower(): (v or "") for k, v in attrs}
+            if tag == "meta":
+                key = ad.get("name") or ad.get("property")
+                if key:
+                    meta[key.lower()] = ad.get("content", "")
+            elif tag == "link" and ad.get("rel", "").lower() == "canonical":
+                canonicals.append(ad.get("href", ""))
+            elif tag == "script" and ad.get("type", "").lower() == "application/ld+json":
+                self.in_ld = True
+                self.ld_buf = []
+                self.skip_visible += 1
+            elif tag in ("script", "style"):
+                self.skip_visible += 1
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag == "script" and self.in_ld:
+                json_ld_blocks.append("".join(self.ld_buf))
+                self.in_ld = False
+                self.skip_visible = max(0, self.skip_visible - 1)
+            elif tag in ("script", "style"):
+                self.skip_visible = max(0, self.skip_visible - 1)
+
+        def handle_data(self, data: str) -> None:
+            if self.in_ld:
+                self.ld_buf.append(data)
+            elif self.skip_visible == 0:
+                visible_chunks.append(data)
+
+    _Parser().feed(html)
+    return meta, canonicals, json_ld_blocks, " ".join(visible_chunks)
+
+
+@pytest.mark.parametrize("url_name,title,_marker", PAGES)
+def test_legal_pages_emit_canonical_meta_og_twitter_and_json_ld(client, url_name, title, _marker):
+    import json
+
+    path = reverse(url_name)
+    response = client.get(f"{path}?utm_source=x&ref=nav")
+    assert response.status_code == 200
+    html = response.content.decode()
+    meta, canonicals, ld_blocks, _ = _parse_head_seo(html)
+
+    expected_canonical = f"http://testserver{path}"
+    assert canonicals == [expected_canonical]
+    assert meta["robots"] == "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    assert 120 <= len(meta["description"]) <= 160
+    assert meta["og:type"] == "website"
+    assert meta["og:url"] == expected_canonical
+    assert meta["og:title"].startswith(title)
+    assert meta["og:description"] == meta["description"]
+    assert meta["og:site_name"]
+    assert "og:image" not in meta
+    assert meta["twitter:card"] == "summary"
+    assert "twitter:image" not in meta
+    assert meta["twitter:title"] == meta["og:title"]
+    assert meta["twitter:description"] == meta["description"]
+
+    assert len(ld_blocks) == 1
+    parsed = json.loads(ld_blocks[0])
+    assert parsed["@context"] == "https://schema.org"
+    graph = {node["@type"]: node for node in parsed["@graph"]}
+    assert set(graph) == {"WebPage", "BreadcrumbList"}
+    assert graph["WebPage"]["url"] == expected_canonical
+    assert graph["WebPage"]["description"] == meta["description"]
+    crumbs = graph["BreadcrumbList"]["itemListElement"]
+    assert [c["name"] for c in crumbs] == ["Home", title]
+    assert crumbs[1]["item"] == expected_canonical
+
+
+def test_legal_meta_descriptions_are_distinct_across_pages(client):
+    descriptions = set()
+    for url_name, _, _ in PAGES:
+        html = client.get(reverse(url_name)).content.decode()
+        meta, _, _, _ = _parse_head_seo(html)
+        assert meta["description"]
+        descriptions.add(meta["description"])
+    assert len(descriptions) == len(PAGES)
+
+
+def test_legal_index_canonical_points_to_terms(client):
+    response = client.get("/legal/?utm_campaign=test")
+    assert response.status_code == 200
+    _, canonicals, _, _ = _parse_head_seo(response.content.decode())
+    assert canonicals == ["http://testserver/legal/terms/"]
+
+
+@pytest.mark.parametrize(
+    ("host", "expected_host"),
+    [
+        ("www.wanchurk-studio.com", "wanchurk-studio.com"),
+        ("wanchurk-studio.com", "wanchurk-studio.com"),
+        ("studio.example.com", "studio.example.com"),
+    ],
+)
+def test_legal_canonical_normalizes_www_and_preserves_self_hosted_hosts(client, host, expected_host):
+    response = client.get("/legal/privacy/?utm_source=x", secure=True, HTTP_HOST=host)
+    assert response.status_code == 200
+    meta, canonicals, _, _ = _parse_head_seo(response.content.decode())
+    expected = f"https://{expected_host}/legal/privacy/"
+    assert canonicals == [expected]
+    assert meta["og:url"] == expected
+    if expected_host == "wanchurk-studio.com":
+        assert meta["og:image"] == "https://wanchurk-studio.com/studio-ui/og-cover.png"
+        assert meta["og:image:width"] == "1200"
+        assert meta["og:image:height"] == "630"
+        assert meta["og:image:alt"] == meta["og:title"]
+        assert meta["twitter:card"] == "summary_large_image"
+        assert meta["twitter:image"] == "https://wanchurk-studio.com/studio-ui/og-cover.png"
+    else:
+        assert "og:image" not in meta
+        assert "twitter:image" not in meta
+        assert meta["twitter:card"] == "summary"
+
+
+@pytest.mark.parametrize("url_name,_title,_marker", PAGES)
+def test_legal_pages_link_to_public_marketing_and_help_routes(client, url_name, _title, _marker):
+    html = client.get(reverse(url_name)).content.decode()
+    for href in ("/", "/product/", "/guide/", "/support/", "/policies/"):
+        assert f'href="{href}"' in html
+
+
+@pytest.mark.parametrize("brand_name", ["Acme Social", 'Acme Social "Pro" & <Co>'])
+@pytest.mark.parametrize("url_name,_title,_marker", PAGES)
+def test_legal_pages_respect_whitelabel_brand_without_visible_leakage(
+    client, settings, brand_name, url_name, _title, _marker
+):
+    import json
+
+    settings.BRAND_NAME = brand_name
+    settings.LEGAL_ENTITY_NAME = "Acme Social Inc"
+    settings.LEGAL_CONTACT_EMAIL = "legal@acme.example"
+
+    response = client.get(reverse(url_name), HTTP_HOST="social.acme.example", secure=True)
+    assert response.status_code == 200
+    html = response.content.decode()
+    meta, canonicals, ld_blocks, visible_text = _parse_head_seo(html)
+
+    assert canonicals == [f"https://social.acme.example{reverse(url_name)}"]
+    assert "og:image" not in meta
+    assert "twitter:image" not in meta
+    assert meta["twitter:card"] == "summary"
+    assert "Acme Social" in visible_text
+    assert "wanchurk-studio" not in visible_text.lower()
+    for value in meta.values():
+        assert "wanchurk-studio" not in value.lower()
+    parsed_ld = json.loads(ld_blocks[0])
+    assert "wanchurk-studio" not in json.dumps(parsed_ld).lower()
+    assert parsed_ld["@graph"][0]["isPartOf"]["name"] == brand_name
