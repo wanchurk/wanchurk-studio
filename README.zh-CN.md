@@ -668,7 +668,7 @@ YouTube 分析使用原生频道报告：播放次数、总观看时长、平均
    ```
 5. 复制 **Client ID** 与 **Client Secret**
 6. 必需 scope：
-   - **YouTube：** `https://www.googleapis.com/auth/youtube.upload`、`https://www.googleapis.com/auth/youtube.readonly`、`https://www.googleapis.com/auth/youtube.force-ssl`、`https://www.googleapis.com/auth/yt-analytics.readonly`
+   - **YouTube：** `https://www.googleapis.com/auth/youtube.readonly`、`https://www.googleapis.com/auth/youtube.force-ssl`、`https://www.googleapis.com/auth/yt-analytics.readonly`
    - **Google Business Profile：** `https://www.googleapis.com/auth/business.manage`
 7. 设置环境变量：
    ```

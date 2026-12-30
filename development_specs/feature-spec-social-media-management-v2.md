@@ -1193,7 +1193,7 @@ Connect social media accounts to a workspace so the platform can publish content
 | Instagram | instagram_basic, instagram_content_publish, instagram_manage_comments, instagram_manage_insights |
 | LinkedIn | w_member_social, r_member_social (profiles); w_organization_social, r_organization_social (company pages) |
 | TikTok | user.info.basic, video.publish, video.upload |
-| YouTube | youtube.upload, youtube.readonly, youtube.force-ssl |
+| YouTube | youtube.readonly, youtube.force-ssl, yt-analytics.readonly |
 | Pinterest | boards:read, pins:read, pins:write |
 | Threads | threads_basic, threads_content_publish, threads_manage_insights, threads_manage_replies |
 | Bluesky | N/A (session auth) |

@@ -742,7 +742,7 @@ before enabling enforcement. Intelligence is outside this remediation.
    ```
 5. Copy the **Client ID** and **Client Secret**
 6. Required scopes:
-   - **YouTube:** `https://www.googleapis.com/auth/youtube.upload`, `https://www.googleapis.com/auth/youtube.readonly`, `https://www.googleapis.com/auth/youtube.force-ssl`, `https://www.googleapis.com/auth/yt-analytics.readonly`
+   - **YouTube:** `https://www.googleapis.com/auth/youtube.readonly`, `https://www.googleapis.com/auth/youtube.force-ssl`, `https://www.googleapis.com/auth/yt-analytics.readonly`
    - **Google Business Profile:** `https://www.googleapis.com/auth/business.manage`
 7. Set the environment variables:
    ```
