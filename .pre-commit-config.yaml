@@ -28,9 +28,9 @@ repos:
 
   # Ruff: lint + format (replaces black, isort, flake8, pyupgrade, etc.)
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.8.4
+    rev: v0.15.9
     hooks:
-      - id: ruff
+      - id: ruff-check
         args: ["--fix"]
       - id: ruff-format
 
@@ -41,6 +41,7 @@ repos:
       - id: mypy
         files: ^(apps|config|providers)/
         args: ["--ignore-missing-imports"]
+        stages: [pre-push]
         additional_dependencies:
           - django-stubs
           - types-requests
@@ -61,3 +62,11 @@ repos:
         pass_filenames: false
         files: \.(py|html)$
         stages: [pre-push]
+      - id: file-length-soft-check
+        name: file-length-soft-check
+        entry: python3 scripts/check_file_length.py
+        language: system
+        pass_filenames: false
+        files: \.(py|html)$
+        stages: [pre-commit]
+        verbose: true

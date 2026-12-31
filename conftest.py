@@ -1,5 +1,5 @@
 import pytest
-from django.utils import timezone
+from django.utils import timezone, translation
 
 from apps.accounts.models import User
 from apps.media_library.storage import reset_cached_client
@@ -38,3 +38,17 @@ def _fresh_storage_client():
     reset_cached_client()
     yield
     reset_cached_client()
+
+
+@pytest.fixture(autouse=True)
+def _reset_translation_state():
+    """Keep LocaleMiddleware's thread-local language from leaking across tests.
+
+    Django's LocaleMiddleware activates a request's language on the thread
+    without deactivating it on exit. Under pytest-xdist scheduling, a
+    RequestFactory test that bypasses middleware can otherwise inherit
+    ``zh-hans`` from an earlier client test on the same worker.
+    """
+    translation.deactivate()
+    yield
+    translation.deactivate()

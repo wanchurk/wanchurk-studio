@@ -46,7 +46,8 @@ STORAGE_BACKEND = "local"
 STORAGES["default"] = {  # noqa: F405
     "BACKEND": "django.core.files.storage.FileSystemStorage",
 }
-MEDIA_ROOT = BASE_DIR / "test_media"  # noqa: F405
+_xdist_worker = os.environ.get("PYTEST_XDIST_WORKER")
+MEDIA_ROOT = (BASE_DIR / "test_media" / _xdist_worker) if _xdist_worker else (BASE_DIR / "test_media")  # noqa: F405
 MEDIA_URL = "/media/"
 SERVE_MEDIA = True
 

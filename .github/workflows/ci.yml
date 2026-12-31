@@ -124,8 +124,13 @@ jobs:
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1; then sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg; fi
 
-      - name: pytest
-        run: pytest --cov=apps --cov-report=term-missing
+      - name: pytest (pull request)
+        if: github.event_name == 'pull_request'
+        run: pytest -n auto --dist loadscope
+
+      - name: pytest (push)
+        if: github.event_name != 'pull_request'
+        run: pytest -n auto --dist loadscope --cov=apps --cov-report=term-missing
 
   build:
     name: Docker build
