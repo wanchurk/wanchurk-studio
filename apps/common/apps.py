@@ -9,6 +9,9 @@ class CommonConfig(AppConfig):
     def ready(self):
         from django.db.models.signals import post_migrate
 
+        from apps.common.extensions import load_optional_extension
+
+        load_optional_extension("apps.integrations.prospect_desk")
         post_migrate.connect(self._register_tasks, sender=self)
 
     @staticmethod

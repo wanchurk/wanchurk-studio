@@ -10,7 +10,9 @@ class AccountsConfig(AppConfig):
         from django.db.models.signals import post_migrate
 
         import apps.accounts.signals  # noqa: F401
+        from apps.common.extensions import load_optional_extension
 
+        load_optional_extension("apps.accounts.google_login")
         post_migrate.connect(self._register_tasks, sender=self)
 
     @staticmethod

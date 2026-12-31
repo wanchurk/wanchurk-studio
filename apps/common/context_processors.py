@@ -46,7 +46,7 @@ def sidebar_context(request):
     ):
         return {}
 
-    from apps.integrations.prospect_desk import desk_login
+    from apps.common.extensions import get_context
     from apps.members.decorators import membership_permissions
     from apps.members.models import WorkspaceMembership
     from apps.shopify_blog.desk import show_in_navigation
@@ -177,7 +177,8 @@ def sidebar_context(request):
     return {
         "sidebar_workspaces": sidebar_workspaces,
         "sidebar_current_hint": current_hint,
-        "sidebar_can_open_prospect_desk": bool(desk_login(request)),
+        "sidebar_can_open_prospect_desk": False,
+        **get_context("nav", request),
         "sidebar_shopify_blog_desk": show_in_navigation(request, workspace),
         "can_create_workspace": can_create_workspace,
         "sidebar_channel_groups": sidebar_channel_groups,

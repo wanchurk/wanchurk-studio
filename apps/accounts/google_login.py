@@ -16,11 +16,12 @@ from django.core.exceptions import MultipleObjectsReturned
 from django.db import IntegrityError, transaction
 from django.http import Http404
 from django.shortcuts import redirect
-from django.urls import reverse
+from django.urls import path, reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from apps.accounts.models import User
+from apps.common.extensions import register_context, register_social_login_hook
 from apps.ui_zh.language import is_chinese
 
 
@@ -177,3 +178,29 @@ def check_login(request, login):
         )
     if User.objects.filter(email__iexact=email).exists() or EmailAddress.objects.filter(email__iexact=email).exists():
         raise ImmediateHttpResponse(link_notice(request))
+
+
+urlpatterns = [
+    path("google/login/", start, name="google_start"),
+    path("google/login/callback/", callback, name="google_callback"),
+    path("google/login/token/", unsupported_token, name="unsupported_google_token"),
+]
+
+
+def _account_settings_context(request):
+    return {"google_link": profile_status(request)}
+
+
+def _handle_auth_error(request, *, error=None, exception=None, extra_context=None):
+    if error == "cancelled":
+        return notice(request, "Google sign-in cancelled.", "已取消 Google 登录。")
+    return notice(
+        request,
+        "Google sign-in failed. Try again or use your email.",
+        "Google 登录失败，请重试或使用邮箱登录。",
+    )
+
+
+def register_extensions() -> None:
+    register_context("account_settings", _account_settings_context)
+    register_social_login_hook("google", pre_login=check_login, on_auth_error=_handle_auth_error)

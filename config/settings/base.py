@@ -848,3 +848,8 @@ LEGAL_ENTITY_TYPE = env("LEGAL_ENTITY_TYPE", default="")
 #: State filing number. Never a tax identifier — see apps/legal/context_processors.
 LEGAL_REGISTRATION_NUMBER = env("LEGAL_REGISTRATION_NUMBER", default="")
 LEGAL_EFFECTIVE_DATE = env("LEGAL_EFFECTIVE_DATE", default="[EFFECTIVE DATE — TO BE COMPLETED]")
+# Optional sub-processor labels for /legal/privacy/ section 6. Leave blank to
+# render the generic self-hosted fallback wording.
+LEGAL_HOSTING_SUBPROCESSOR_NAME = env("LEGAL_HOSTING_SUBPROCESSOR_NAME", default="")
+LEGAL_HOSTING_SUBPROCESSOR_PURPOSE = env("LEGAL_HOSTING_SUBPROCESSOR_PURPOSE", default="")
+LEGAL_EMAIL_SUBPROCESSOR_NAME = env("LEGAL_EMAIL_SUBPROCESSOR_NAME", default="")

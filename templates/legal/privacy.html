@@ -137,17 +137,19 @@
     </thead>
     <tbody>
         <tr>
-            <td>Hosting and database provider</td>
-            <td>Runs the application and stores its data</td>
+            <td>{{ legal_hosting_subprocessor_name }}</td>
+            <td>{{ legal_hosting_subprocessor_purpose }}</td>
             <td>All data described in section 3</td>
         </tr>
+        {% if legal_error_monitoring_enabled %}
         <tr>
             <td>Error monitoring (e.g. Sentry)</td>
             <td>Captures exceptions so we can fix defects</td>
             <td>Technical diagnostics, request context; configured to avoid content payloads</td>
         </tr>
+        {% endif %}
         <tr>
-            <td>Transactional email (e.g. Resend)</td>
+            <td>{{ legal_email_subprocessor_name }}</td>
             <td>Delivers invitations, resets, and notifications</td>
             <td>Recipient email address and message content</td>
         </tr>

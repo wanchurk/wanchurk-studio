@@ -11,12 +11,13 @@ from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import MultipleObjectsReturned
 from django.db import IntegrityError, transaction
-from django.http import Http404
+from django.http import Http404, HttpResponseNotFound
 from django.shortcuts import redirect, render
 from django.utils.translation import gettext
 
 from apps.accounts.models import OAuthConnection
 from apps.accounts.signup_links import custom_signup_url, mark_invite_lapsed, signup_allowed
+from apps.common.extensions import has_social_pre_login, run_social_auth_error, run_social_pre_login
 from apps.common.mail import transactional
 
 
@@ -159,13 +160,16 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
 
     def list_apps(self, request, provider=None, client_id=None):
         # allauth combines database rows and settings. Only the explicitly
-        # configured, unsaved website app may resolve as the Google provider.
+        # configured, unsaved website app may resolve as the Google provider,
+        # and only when the Google pre-login guard hook is registered.
         apps = super().list_apps(request, provider=provider, client_id=client_id)
+        google_ready = has_social_pre_login("google")
         web = settings.SOCIALACCOUNT_PROVIDERS.get("google", {}).get("APP", {})
         result = []
         for app in apps:
             if "google" not in (app.provider, app.provider_id) or (
-                app.pk is None
+                google_ready
+                and app.pk is None
                 and app.provider == "google"
                 and (app.client_id or "").strip()
                 and (app.secret or "").strip()
@@ -189,18 +193,15 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
             raise
 
     def on_authentication_error(self, request, provider, error=None, exception=None, extra_context=None):
-        if provider.id == "google":
-            from apps.accounts.google_login import notice
-
-            if error == "cancelled":
-                raise ImmediateHttpResponse(notice(request, "Google sign-in cancelled.", "已取消 Google 登录。"))
-            raise ImmediateHttpResponse(
-                notice(
-                    request,
-                    "Google sign-in failed. Try again or use your email.",
-                    "Google 登录失败，请重试或使用邮箱登录。",
-                )
-            )
+        handled = run_social_auth_error(
+            provider.id,
+            request,
+            error=error,
+            exception=exception,
+            extra_context=extra_context,
+        )
+        if handled is not None:
+            raise ImmediateHttpResponse(handled)
         return super().on_authentication_error(request, provider, error, exception, extra_context)
 
     def populate_user(self, request, sociallogin, data):
@@ -223,12 +224,12 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         return user
 
     def pre_social_login(self, request, sociallogin):
-        """Check the Google identity before allowing a login or syncing any link."""
+        """Check provider identity hooks before allowing a login or syncing any link."""
         super().pre_social_login(request, sociallogin)
-        if sociallogin.account.provider == "google":
-            from apps.accounts.google_login import check_login
-
-            check_login(request, sociallogin)
+        provider = sociallogin.account.provider
+        if provider == "google" and not has_social_pre_login("google"):
+            raise ImmediateHttpResponse(HttpResponseNotFound())
+        run_social_pre_login(provider, request, sociallogin)
         if sociallogin.is_existing:
             self._sync_oauth_connection(sociallogin.user, sociallogin)
 

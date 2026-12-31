@@ -5,9 +5,11 @@ import re
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.http import Http404, HttpResponseRedirect
+from django.urls import path
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
+from apps.common.extensions import register_context
 from apps.members.decorators import skip_last_workspace_tracking
 
 _DNS_NAME = re.compile(r"https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
@@ -84,3 +86,16 @@ def open_desk(request, workspace_id):
     response = HttpResponseRedirect(login)
     response["Referrer-Policy"] = "no-referrer"
     return response
+
+
+urlpatterns = [
+    path("prospect-desk/", open_desk, name="prospect_desk"),
+]
+
+
+def _nav_context(request):
+    return {"sidebar_can_open_prospect_desk": bool(desk_login(request))}
+
+
+def register_extensions() -> None:
+    register_context("nav", _nav_context)

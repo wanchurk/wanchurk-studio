@@ -45,14 +45,14 @@ def account_settings(request):
 
         return redirect("accounts:settings")
 
-    from apps.accounts.google_login import profile_status
+    from apps.common.extensions import get_context
 
     return render(
         request,
         "accounts/settings.html",
         {
+            **get_context("account_settings", request),
             "settings_active": settings_active,
-            "google_link": profile_status(request),
             "org_membership": request.org_membership,
         },
     )

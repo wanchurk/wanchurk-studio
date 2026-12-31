@@ -63,6 +63,14 @@ _CANONICAL_HOST_ALIASES: dict[str, str] = {
 _OFFICIAL_HOST = "wanchurk-studio.com"
 _OFFICIAL_OG_IMAGE_URL = "https://wanchurk-studio.com/studio-ui/og-cover.png"
 
+_DEFAULT_HOST_NAME = "Hosting and database provider"
+_DEFAULT_HOST_PURPOSE = "Runs the application and stores its data"
+_DEFAULT_EMAIL_NAME = "Transactional email (e.g. Resend)"
+
+
+def _setting_str(name: str, default: str = "") -> str:
+    return str(getattr(settings, name, "") or "").strip() or default
+
 
 def _unconfigured() -> bool:
     """True while the entity details are still the shipped placeholders."""
@@ -155,6 +163,10 @@ def _context(request: HttpRequest, current_page: str) -> dict[str, object]:
         "legal_jurisdiction": settings.LEGAL_JURISDICTION,
         "legal_address": settings.LEGAL_ADDRESS,
         "legal_effective_date": settings.LEGAL_EFFECTIVE_DATE,
+        "legal_hosting_subprocessor_name": _setting_str("LEGAL_HOSTING_SUBPROCESSOR_NAME", _DEFAULT_HOST_NAME),
+        "legal_hosting_subprocessor_purpose": _setting_str("LEGAL_HOSTING_SUBPROCESSOR_PURPOSE", _DEFAULT_HOST_PURPOSE),
+        "legal_email_subprocessor_name": _setting_str("LEGAL_EMAIL_SUBPROCESSOR_NAME", _DEFAULT_EMAIL_NAME),
+        "legal_error_monitoring_enabled": bool(_setting_str("SENTRY_DSN")),
         "legal_pages": LEGAL_PAGES,
     }
 

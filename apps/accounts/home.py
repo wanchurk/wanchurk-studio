@@ -3,32 +3,19 @@
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from allauth.account.models import EmailAddress
-from django.conf import settings
 from django.db.models import Count, Q
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from apps.calendar.delivery_history import history_filter, history_period
+from apps.common.extensions import get_context
 from apps.composer.models import PlatformPost
-from apps.members.models import has_org_permission
 from apps.social_accounts.models import SocialAccount
 
 
 def _billing_summary(request):
-    # Billing is optional. Read existing rows only: no get_or_create, Stripe calls,
-    # or changes to the credit ledger merely because someone opened the home page.
-    if not (
-        getattr(settings, "BILLING_ENABLED", False)
-        and request.org
-        and has_org_permission(request.org_membership, "manage_billing")
-    ):
-        return None
-    subscription = getattr(request.org, "billing_subscription", None)
-    account = getattr(request.org, "credit_account", None)
-    return {
-        "plan": subscription.plan if subscription and subscription.is_active else None,
-        "available": account.available if account else 0,
-    }
+    # Billing is optional. Registered billing plugins read existing rows only.
+    return get_context("dashboard_billing", request) or None
 
 
 def home_context(request):
