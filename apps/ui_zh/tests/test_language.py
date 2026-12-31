@@ -240,3 +240,81 @@ def test_static_attribute_copy_is_translated_but_alpine_expressions_are_not():
     assert 'x-bind:aria-label="emoji.n"' in result
     assert 'data-title="New"' in result
     assert ' title="新建">新建</button>' in result
+
+
+def test_translations_json_keys_are_strictly_sorted_and_unique():
+    """Sorted keys prevent multi-branch EOF merge conflicts; length+key order stays deterministic."""
+    import json
+
+    from apps.ui_zh.middleware import _KEYS_BY_LENGTH, TRANSLATIONS_PATH
+
+    raw_pairs = json.loads(TRANSLATIONS_PATH.read_text(encoding="utf-8"), object_pairs_hook=list)
+    keys = [k for k, _ in raw_pairs]
+    assert len(keys) == len(set(keys)), "duplicate keys found in translations.json"
+    assert keys == sorted(keys), "translations.json keys must be sorted alphabetically"
+    runtime_keys = list(_KEYS_BY_LENGTH)
+    assert runtime_keys == sorted(runtime_keys, key=lambda k: (-len(k), k))
+
+
+@override_settings(UI_LANGUAGE="zh-hans", BRAND_NAME="Crossborder Shop")
+def test_middleware_fastpath_translates_html_and_preserves_boundaries():
+    """Real UiZhMiddleware HTTP pass: multi-word, punctuation, boundaries, mixed copy, and Content-Length."""
+    from django.http import HttpResponse
+    from django.test import RequestFactory
+
+    from apps.ui_zh.middleware import _COMPILED, _KEYS_BY_LENGTH, _TRANSLATIONS, UiZhMiddleware
+
+    source_html = (
+        "<!doctype html><html><body>"
+        "<p>Please click Save Changes to continue.</p>"
+        "<p>Already have an account? See Articles & posts — All done! Created (UTC)</p>"
+        "<p>Notice: Referral rate saved. Count: First payments awaiting a rate (3)</p>"
+        "<p>Enter RSS URL now, keep RSS URLs and myRSS URL untouched.</p>"
+        "<p>Keep Save Changeset, AutoSave Changes, and save changes untouched.</p>"
+        "<p>状态：Click Save Changes，完成后显示 All done!</p>"
+        '<input placeholder="Enter RSS URL" aria-label="Save Changes" />'
+        "<script>const label = 'Save Changes';</script>"
+        '<textarea placeholder="Save Changes">Keep Save Changes inside textarea</textarea>'
+        "</body></html>"
+    )
+
+    def _view(_request):
+        resp = HttpResponse(source_html, content_type="text/html; charset=utf-8")
+        resp["Content-Length"] = str(len(resp.content))
+        return resp
+
+    req = RequestFactory().get("/dashboard/")
+    req.COOKIES[language.LANGUAGE_COOKIE] = "zh"
+    resp = UiZhMiddleware(_view)(req)
+    out = resp.content.decode("utf-8")
+
+    assert int(resp["Content-Length"]) == len(resp.content)
+    assert "<p>Please click 保存修改 to continue.</p>" in out
+    assert "<p>已有账号？ See 文章与帖子 — 全部完成！ 创建时间（UTC）</p>" in out
+    assert "<p>Notice: 返利比例已保存。 Count: 待定费率的首付笔数 (3)</p>" in out
+    assert "<p>Enter RSS 地址 now, keep RSS URLs and myRSS URL untouched.</p>" in out
+    assert "<p>Keep Save Changeset, AutoSave Changes, and save changes untouched.</p>" in out
+    assert "<p>状态：Click 保存修改，完成后显示 全部完成！</p>" in out
+    assert 'placeholder="Enter RSS 地址"' in out
+    assert 'aria-label="保存修改"' in out
+    assert "<script>const label = 'Save Changes';</script>" in out
+    assert '<textarea placeholder="保存修改">Keep Save Changes inside textarea</textarea>' in out
+
+    # Cross-check real translate_text() against a brute-force regex pass (no substring short-circuit).
+    from apps.ui_zh.middleware import translate_text
+
+    samples = [
+        "Please click Save Changes to continue.",
+        "Already have an account? Articles & posts — All done! Created (UTC)",
+        "Notice: Referral rate saved. First payments awaiting a rate (3)",
+        "Enter RSS URL now, keep RSS URLs and myRSS URL untouched.",
+        "Keep Save Changeset, AutoSave Changes, and save changes untouched.",
+        "状态：Click Save Changes，完成后显示 All done!",
+    ]
+    for sample in samples:
+        brute = sample
+        for key in _KEYS_BY_LENGTH:
+            pattern = _COMPILED[key]
+            if pattern.search(brute):
+                brute = pattern.sub(_TRANSLATIONS[key], brute)
+        assert translate_text(sample) == brute, f"fast-path diverged for {sample!r}"
