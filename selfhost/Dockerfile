@@ -13,8 +13,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends libpq5 curl ffmpeg gettext \
     && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt ./
-RUN python -c "from pathlib import Path; r=Path('requirements.txt').read_text(); assert '# Dev/Test' in r and '# Monitoring' in r; Path('/tmp/runtime.txt').write_text(r.split('# Dev/Test')[0] + r.split('# Monitoring')[1])" \
-    && pip install --no-cache-dir -r /tmp/runtime.txt && pip check
+RUN pip install --no-cache-dir -r requirements.txt && pip check
 COPY manage.py Caddyfile LICENSE ./
 COPY apps/ apps/
 COPY config/ config/

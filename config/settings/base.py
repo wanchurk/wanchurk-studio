@@ -68,7 +68,6 @@ THIRD_PARTY_APPS = [
     "allauth.socialaccount",
     "allauth.socialaccount.providers.google",
     "django_htmx",
-    "tailwind",
     "csp",
     # OAuth 2.1 Authorization Server backing the MCP connector flow.
     "oauth2_provider",
@@ -468,9 +467,6 @@ RESEND_WEBHOOK_SECRET = env("RESEND_WEBHOOK_SECRET", default="")
 INVITE_RESEND_COOLDOWN_SECONDS = env.int("INVITE_RESEND_COOLDOWN_SECONDS", default=300)
 INVITE_MAX_SENDS = env.int("INVITE_MAX_SENDS", default=3)
 INVITE_MAX_PER_ORG_PER_DAY = env.int("INVITE_MAX_PER_ORG_PER_DAY", default=25)
-
-# Tailwind
-TAILWIND_APP_NAME = "theme"
 
 # CSP - Alpine.js standard build requires unsafe-eval for inline expression
 # evaluation. Styles use unsafe-inline because Tailwind utility classes are inline.
