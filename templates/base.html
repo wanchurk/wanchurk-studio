@@ -39,6 +39,8 @@
     <style>
         [x-cloak] { display: none !important; }
         .studio-home-mark { display: grid; place-items: center; flex: none; width: 54px; min-height: 56px; border-radius: var(--radius-md); }
+        #workspace-picker { max-height: min(70vh, 32rem); overflow-y: auto; }
+        #workspace-picker [data-workspace-label] { white-space: normal; overflow-wrap: anywhere; }
         .studio-home-mark:hover { background: var(--surface-2); }
         .studio-home-mark:focus-visible { outline: 2px solid var(--brand-700); outline-offset: -3px; }
         @media (min-width: 64rem) {
@@ -434,10 +436,6 @@
                     <img src="{{ request.workspace.icon.url }}" alt="" class="sidebar-logo-mark object-cover">
                     {% elif request.workspace %}
                     <span class="sidebar-logo-mark">{{ request.workspace.name|make_list|first|upper }}</span>
-                    {% elif sidebar_workspaces.0.icon %}
-                    <img src="{{ sidebar_workspaces.0.icon.url }}" alt="" class="sidebar-logo-mark object-cover">
-                    {% elif sidebar_workspaces %}
-                    <span class="sidebar-logo-mark">{{ sidebar_workspaces.0.name|make_list|first|upper }}</span>
                     {% else %}
                     <img src="{% static 'img/wanchurk-studio-logo.png' %}" alt="" class="sidebar-logo-mark object-cover">
                     {% endif %}
@@ -445,7 +443,10 @@
                 <button type="button" @click="wsOpen = !wsOpen" :aria-expanded="wsOpen" aria-controls="workspace-picker"
                         aria-label="{% if ui_is_zh %}切换工作区{% else %}Switch workspace{% endif %}"
                         class="sidebar-ws-btn min-w-0 flex-1 flex items-center gap-2 pr-3 py-3.5 text-left hover:bg-black/[0.04] transition-colors cursor-pointer rounded-br-lg">
-                    <span class="flex-1 font-bold text-[0.9375rem] tracking-tight text-stone-900 truncate" x-show="!sidebarIsRail" x-cloak>{% firstof request.workspace.name sidebar_workspaces.0.name brand_name %}</span>
+                    <span class="min-w-0 flex-1" x-show="!sidebarIsRail" x-cloak>
+                        <span class="block font-bold text-[0.9375rem] tracking-tight text-stone-900 truncate" translate="no">{% if request.workspace %}{{ request.workspace.name }}{% elif sidebar_workspaces %}{% if ui_is_zh %}选择工作区{% else %}Choose workspace{% endif %}{% else %}{{ brand_name }}{% endif %}</span>
+                        {% if sidebar_current_hint %}<span class="block text-xs text-stone-600 truncate" translate="no" title="{{ sidebar_current_hint }}">{{ sidebar_current_hint }}</span>{% endif %}
+                    </span>
                     <svg class="w-4 h-4 text-stone-400 flex-shrink-0 transition-transform" :class="wsOpen && 'rotate-180'" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                 </button>
                 <button type="button" @click="closeMobileMenu()"
@@ -475,7 +476,10 @@
                             {{ ws.name|make_list|first|upper }}
                         </div>
                         {% endif %}
-                        <span class="truncate">{{ ws.name }}</span>
+                        <span class="min-w-0">
+                            <span class="block truncate" translate="no">{{ ws.name }}</span>
+                            {% if ws.picker_hint %}<span data-workspace-label class="block text-xs text-stone-600" translate="no" title="{{ ws.picker_hint }}">{{ ws.picker_hint }}</span>{% endif %}
+                        </span>
                         {% if request.workspace and ws.id == request.workspace.id %}
                         <svg class="w-4 h-4 text-stone-400 ml-auto flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         {% endif %}
@@ -882,7 +886,7 @@
                         </div>
                         {% endif %}
                         <div class="flex-1 min-w-0 text-left">
-                            <p class="text-sm font-semibold text-stone-800 truncate">{{ request.org.name|default:"My Organization" }}</p>
+                            <p class="text-sm font-semibold text-stone-800 truncate">{% if request.org %}<span translate="no">{{ request.org.name }}</span>{% elif ui_is_zh %}请选择工作区{% else %}Select a workspace{% endif %}</p>
                             <p class="text-[11px] text-stone-400 truncate">{% if user.name %}{{ user.name }}{% else %}{{ user.email }}{% endif %}</p>
                         </div>
                     </button>
@@ -922,7 +926,7 @@
                     <!-- User info -->
                     <div class="px-4 pt-4 pb-3">
                         <p class="text-sm text-stone-500 truncate">{{ user.email }}</p>
-                        <p class="text-sm font-semibold text-stone-900 mt-1">{{ request.org.name|default:"My Organization" }}</p>
+                        <p class="text-sm font-semibold text-stone-900 mt-1">{% if request.org %}<span translate="no">{{ request.org.name }}</span>{% elif ui_is_zh %}请选择工作区{% else %}Select a workspace{% endif %}</p>
                     </div>
 
                     <!-- Interface language -->
@@ -1013,7 +1017,7 @@
                     {% else %}
                     <div class="w-7 h-7 rounded-md flex items-center justify-center text-white text-[11px] font-bold" style="background: var(--primary);">{{ current_ws.name|make_list|first|upper }}</div>
                     {% endif %}
-                    <span class="text-sm font-semibold text-stone-800 truncate max-w-[160px]">{{ current_ws.name }}</span>
+                    <span class="text-sm font-semibold text-stone-800 truncate max-w-[160px]" translate="no">{{ current_ws.name }}</span>
                     {% else %}
                     <div class="w-7 h-7 rounded-md flex items-center justify-center text-white text-[11px] font-bold" style="background: var(--primary);">P</div>
                     <span class="text-sm font-semibold text-stone-800">{{ brand_name }}</span>
@@ -1529,6 +1533,7 @@
                 <h3 class="text-base font-semibold text-stone-900 mb-4">{% trans "Create workspace" %}</h3>
                 <form method="post" action="{% url 'workspaces:create' %}">
                     {% csrf_token %}
+                    <input type="hidden" name="organization_context" value="{{ request.org.pk }}">
                     <input type="text" name="name" x-ref="newWsName" required placeholder="{% trans 'Workspace name' %}"
                            class="form-input-styled w-full mb-4">
                     <div class="flex justify-end gap-2">

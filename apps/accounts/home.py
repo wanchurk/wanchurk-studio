@@ -14,29 +14,6 @@ from apps.members.models import has_org_permission
 from apps.social_accounts.models import SocialAccount
 
 
-def _select_workspace(request):
-    # RBAC already checked the remembered membership. Never trust a UUID supplied
-    # in the query string, and do not change the user's preference on a home GET.
-    membership = request.workspace_membership
-    if membership is None:
-        membership = (
-            request.user.workspace_memberships.filter(workspace__is_archived=False)
-            .select_related("workspace__organization", "custom_role")
-            .order_by("workspace__name", "pk")
-            .first()
-        )
-    if membership is None:
-        return None
-    request.workspace_membership = membership
-    request.workspace = membership.workspace
-    if not request.org_membership or request.org_membership.organization_id != request.workspace.organization_id:
-        request.org_membership = request.user.org_memberships.filter(
-            organization=request.workspace.organization
-        ).first()
-    request.org = request.workspace.organization if request.org_membership else None
-    return membership
-
-
 def _billing_summary(request):
     # Billing is optional. Read existing rows only: no get_or_create, Stripe calls,
     # or changes to the credit ledger merely because someone opened the home page.
@@ -56,7 +33,7 @@ def _billing_summary(request):
 
 def home_context(request):
     user = request.user
-    membership = _select_workspace(request)
+    membership = request.workspace_membership
     ctx = {
         "email_verified": EmailAddress.objects.filter(user=user, email__iexact=user.email, verified=True).exists(),
         "display_tz": "UTC",

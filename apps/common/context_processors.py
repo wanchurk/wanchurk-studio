@@ -1,5 +1,7 @@
 """Context processors for sidebar and global template data."""
 
+from collections import Counter
+
 from django.db.models import Count, Q
 
 # The four columns apps/composer creates for a new workspace. Their names are
@@ -21,6 +23,12 @@ def brand(request):
     from apps.common.branding import resolve_brand_name
 
     return {"brand_name": resolve_brand_name()}
+
+
+def _workspace_display_key(name):
+    # HTML collapses runs of whitespace in the picker, list and home links.
+    # Use the displayed form for matching only; keep the author's label intact.
+    return " ".join(name.split()).casefold()
 
 
 def sidebar_context(request):
@@ -54,10 +62,22 @@ def sidebar_context(request):
             user=request.user,
             workspace__is_archived=False,
         )
-        .select_related("workspace")
-        .order_by("workspace__name")
+        .select_related("workspace__organization")
+        .order_by("workspace__name", "pk")
     )
     sidebar_workspaces = [wm.workspace for wm in workspace_memberships]
+    names = Counter(_workspace_display_key(ws.name) for ws in sidebar_workspaces)
+    prefixes = Counter(str(ws.pk)[:8] for ws in sidebar_workspaces)
+    current_hint = ""
+    for ws in sidebar_workspaces:
+        if names[_workspace_display_key(ws.name)] > 1:
+            # The visible short ID distinguishes even two identically named organizations.
+            short = str(ws.pk)[:8]
+            label = short if prefixes[short] == 1 else str(ws.pk)
+            hint = f"{label} · {ws.organization.name}"
+            ws.picker_hint = hint
+            if ws.pk == getattr(getattr(request, "workspace", None), "pk", None):
+                current_hint = hint
 
     sidebar_channel_groups = []
     sidebar_active_channel_id = None
@@ -156,6 +176,7 @@ def sidebar_context(request):
 
     return {
         "sidebar_workspaces": sidebar_workspaces,
+        "sidebar_current_hint": current_hint,
         "sidebar_can_open_prospect_desk": bool(desk_login(request)),
         "sidebar_shopify_blog_desk": show_in_navigation(request, workspace),
         "can_create_workspace": can_create_workspace,

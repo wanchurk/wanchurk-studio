@@ -19,7 +19,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 from apps.accounts.signup_links import custom_signup_url, signup_allowed
 from apps.common.validators import clean_display_name
 from apps.composer.models import PlatformPost, Post, Tag
-from apps.members.decorators import require_org_role
+from apps.members.decorators import organization_form_conflict, require_org_role
 from apps.members.models import OrgMembership, WorkspaceMembership
 from apps.social_accounts.models import SocialAccount
 from apps.workspaces.models import Workspace
@@ -60,7 +60,10 @@ def settings_view(request):
     is_owner = request.org_membership.org_role == OrgMembership.OrgRole.OWNER
 
     if request.method == "POST":
-        action = request.POST.get("action")
+        conflict = organization_form_conflict(request)
+        if conflict is not None:
+            return conflict
+        action = request.POST.get("action", "")
         if action == "update_name":
             _handle_name_update(request, org)
         elif action == "update_timezone":
@@ -150,20 +153,31 @@ def _handle_tz_update(request, org):
     messages.success(request, gettext("Default timezone updated."))
 
 
+def _lock_owned_organization(request, org):
+    """Serialize with the sweeper and check the live role before any side effect."""
+    current = type(org).objects.select_for_update().filter(pk=org.pk, deleted_at__isnull=True).first()
+    if (
+        current is None
+        or not OrgMembership.objects.select_for_update()
+        .filter(
+            pk=request.org_membership.pk, user=request.user, organization=current, org_role=OrgMembership.OrgRole.OWNER
+        )
+        .exists()
+    ):
+        raise PermissionDenied
+    return current
+
+
 @transaction.atomic
 def _handle_org_deletion(request, org):
     """Schedule organization deletion for 14 days from now (owner only)."""
-    if request.org_membership.org_role != OrgMembership.OrgRole.OWNER:
-        raise PermissionDenied
-
     from apps.organizations.tasks import execute_scheduled_org_deletion
     from apps.social_accounts.youtube_compliance import purge_organization
 
-    org = type(org).objects.select_for_update().get(pk=org.pk)
-
+    org = _lock_owned_organization(request, org)
     grace = timedelta(days=14)
     org.deletion_requested_at = django_tz.now()
-    org.deletion_scheduled_for = django_tz.now() + grace
+    org.deletion_scheduled_for = org.deletion_requested_at + grace
     org.save(update_fields=["deletion_requested_at", "deletion_scheduled_for"])
     purge_organization(org)
 
@@ -173,17 +187,14 @@ def _handle_org_deletion(request, org):
     return redirect("organizations:settings")
 
 
+@transaction.atomic
 def _handle_immediate_org_deletion(request, org):
-    """Permanently delete an organization right now (owner only).
-
-    Since v1 is one-org-per-user, deleting the org leaves the user with no
-    workspace/org context. Log them out and send them to signup so they can
-    start fresh.
-    """
-    if request.org_membership.org_role != OrgMembership.OrgRole.OWNER:
-        raise PermissionDenied
-
+    """Retain the owner's login while they still belong to another team."""
     from background_task.models import Task
+
+    from apps.accounts.models import User
+
+    org = _lock_owned_organization(request, org)
 
     Task.objects.filter(
         task_name="apps.organizations.tasks.execute_scheduled_org_deletion",
@@ -191,22 +202,26 @@ def _handle_immediate_org_deletion(request, org):
     ).delete()
 
     org.hard_delete(requesting_user=request.user)
+    if User.objects.filter(pk=request.user.pk).exists():
+        # Resolve the remaining context afresh. Never redirect to a workspace
+        # from the deleted organization or guess between remaining teams.
+        return redirect("dashboard")
     logout(request)
     # With SIGNUP_MODE invite/closed and no custom URL, the signup page would only
     # say sign-up is closed, so send them to log in instead.
     return redirect(custom_signup_url(request) or ("account_signup" if signup_allowed(request) else "account_login"))
 
 
+@transaction.atomic
 def _handle_cancel_deletion(request, org):
     """Cancel a pending organization deletion (owner only).
 
     Also removes the queued background-task row so the worker isn't holding
     a no-op scheduled for 14 days out.
     """
-    if request.org_membership.org_role != OrgMembership.OrgRole.OWNER:
-        raise PermissionDenied
-
     from background_task.models import Task
+
+    org = _lock_owned_organization(request, org)
 
     Task.objects.filter(
         task_name="apps.organizations.tasks.execute_scheduled_org_deletion",

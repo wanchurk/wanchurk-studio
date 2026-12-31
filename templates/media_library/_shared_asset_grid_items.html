@@ -1,5 +1,13 @@
 {% load i18n %}
 {% comment %}Rendered after shared upload - individual asset cards. Expects: assets{% endcomment %}
+{% if rejected %}
+  <p role="alert" style="overflow-wrap: anywhere;">
+    {% if ui_is_zh %}未上传：{% else %}Not uploaded: {% endif %}
+    {% for item in rejected %}<span translate="no">{{ item.filename }}</span>
+      {% if item.code == "quota" %}{% if ui_is_zh %}（存储空间不足）{% else %}(storage full){% endif %}{% endif %}{% if not forloop.last %}, {% endif %}
+    {% endfor %}
+  </p>
+{% endif %}
 {% for asset in assets %}
   {% include "media_library/_shared_asset_card.html" %}
 {% endfor %}

@@ -2,6 +2,11 @@
 {% comment %}Tag editor with autocomplete. Expects: asset, workspace, is_shared_library, is_admin{% endcomment %}
 
 <div x-data="tagInput({{ asset.tags|json_attr }})" class="space-y-2">
+  {% if is_shared_library %}
+  <p role="alert" x-show="failed" x-cloak class="text-xs" style="color: var(--text-primary);">
+    {% if ui_is_zh %}标签操作未完成。请刷新页面，确认当前组织后重试。{% else %}Tag request failed. Reload the page and check your organization before retrying.{% endif %}
+  </p>
+  {% endif %}
   <!-- Current tags -->
   <div class="flex flex-wrap gap-1.5">
     <template x-for="(tag, i) in tags" :key="i">
@@ -9,7 +14,7 @@
             style="background: var(--primary-soft, #FFF7ED); color: var(--brand-700, #C2410C);">
         <span x-text="tag"></span>
         {% if is_shared_library and is_admin or not is_shared_library and not asset.is_shared %}
-        <button @click="removeTag(i)" type="button" class="hover:opacity-70 transition-opacity">
+        <button @click="removeTag(i)" {% if is_shared_library %}:disabled="saving || failed"{% endif %} type="button" class="hover:opacity-70 transition-opacity">
           <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
         {% endif %}
@@ -19,9 +24,15 @@
 
   {% if is_shared_library and is_admin or not is_shared_library and not asset.is_shared %}
   <!-- Add tag input -->
+  {% if is_shared_library %}
+  <style nonce="{{ request.csp_nonce }}">
+    [data-shared-library] .input-focus::placeholder { color: var(--text-secondary); }
+  </style>
+  {% endif %}
   <div class="relative">
     <input type="text"
            x-model="inputValue"
+           {% if is_shared_library %}:disabled="saving || failed" style="color: var(--text-primary); background-color: var(--surface-0); border-color: var(--border);"{% endif %}
            @keydown.enter.prevent="addTag(inputValue)"
            @keydown.comma.prevent="addTag(inputValue)"
            @keydown.backspace="inputValue === '' && removeTag(tags.length - 1)"
@@ -49,10 +60,17 @@
 function tagInput(initialTags) {
   return {
     tags: initialTags || [],
+    {% if is_shared_library %}
+    confirmedTags: [...(initialTags || [])],
+    failed: false,
+    saving: false,
+    sharedHeaders: { 'X-Organization-Context': '{{ request.org.pk|escapejs }}' },
+    {% endif %}
     inputValue: '',
     suggestions: [],
 
     addTag(value) {
+      {% if is_shared_library %}if (this.saving || this.failed) return;{% endif %}
       const tag = (value || '').trim();
       if (tag && !this.tags.includes(tag)) {
         this.tags.push(tag);
@@ -63,6 +81,7 @@ function tagInput(initialTags) {
     },
 
     removeTag(index) {
+      {% if is_shared_library %}if (this.saving || this.failed) return;{% endif %}
       if (index >= 0 && index < this.tags.length) {
         this.tags.splice(index, 1);
         this.saveTags();
@@ -70,15 +89,26 @@ function tagInput(initialTags) {
     },
 
     saveTags() {
+      {% if is_shared_library %}this.saving = true;{% endif %}
       const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
       fetch('{% if is_shared_library %}{% url "media_library_org:shared_asset_tags" asset_id=asset.id %}{% else %}{% url "media_library:asset_tags" workspace_id=workspace.id asset_id=asset.id %}{% endif %}', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'X-CSRFToken': csrfToken,
+          {% if is_shared_library %}...this.sharedHeaders,{% endif %}
         },
         body: JSON.stringify(this.tags),
-      });
+      }){% if is_shared_library %}.then(async response => {
+        if (!response.ok) throw new Error();
+        const result = await response.json();
+        if (!Array.isArray(result.tags)) throw new Error();
+        this.confirmedTags = [...result.tags];
+        this.tags = [...result.tags];
+      }).catch(() => {
+        this.tags = [...this.confirmedTags];
+        this.failed = true;
+      }).finally(() => { this.saving = false; }){% endif %};
     },
 
     async fetchSuggestions() {
@@ -89,7 +119,15 @@ function tagInput(initialTags) {
       try {
         const resp = await fetch(
           '{% if is_shared_library %}{% url "media_library_org:shared_tag_autocomplete" %}{% else %}{% url "media_library:tag_autocomplete" workspace_id=workspace.id %}{% endif %}?q=' + encodeURIComponent(this.inputValue)
+          {% if is_shared_library %}, { headers: this.sharedHeaders }{% endif %}
         );
+        {% if is_shared_library %}
+        if (!resp.ok) {
+          this.suggestions = [];
+          this.failed = true;
+          return;
+        }
+        {% endif %}
         const data = await resp.json();
         this.suggestions = data.filter(s => !this.tags.includes(s)).slice(0, 8);
       } catch {

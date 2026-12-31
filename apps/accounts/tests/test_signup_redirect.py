@@ -219,7 +219,13 @@ class TestOrgDeletionRedirect:
     def _delete_org_as_owner(self, client):
         owner = User.objects.create_user(email="owner@example.com", password="x", tos_accepted_at=timezone.now())
         client.force_login(owner)
-        return client.post(reverse("organizations:settings"), {"action": "delete_organization_now"})
+        return client.post(
+            reverse("organizations:settings"),
+            {
+                "organization_context": str(client.get(reverse("organizations:settings")).wsgi_request.org.pk),
+                "action": "delete_organization_now",
+            },
+        )
 
     @pytest.mark.parametrize("mode", ["invite", "closed"])
     def test_goes_to_login_when_signup_would_be_closed(self, settings, client, mode):

@@ -155,7 +155,7 @@
                 {{ org_membership.get_org_role_display }}
             </span>
             <span class="text-xs" style="color: var(--text-tertiary);">
-                in {{ org_membership.organization.name }}
+                {% if ui_is_zh %}所属组织：{% else %}in {% endif %}<span translate="no">{{ org_membership.organization.name }}</span>
             </span>
         </div>
     </div>

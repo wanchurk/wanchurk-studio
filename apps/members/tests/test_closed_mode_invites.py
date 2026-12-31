@@ -91,7 +91,10 @@ def test_members_view_shows_the_reason(settings, client, owner):
     settings.SIGNUP_MODE = "closed"
     client.force_login(owner)
 
-    response = client.post(reverse("members:invite"), {"email": "stranger@example.com"})
+    response = client.post(
+        reverse("members:invite"),
+        {"organization_context": str(owner.org_memberships.get().organization_id), "email": "stranger@example.com"},
+    )
 
     assert response.status_code == 422
     assert b"Sign-up is closed" in response.content

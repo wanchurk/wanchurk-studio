@@ -198,7 +198,8 @@ def test_media_picks_are_current_filtered_page_only(client, user, shared):
         )
     client.force_login(user)
     url = reverse("media_library_org:shared_index") if shared else reverse("media_library:index", args=[ws.pk])
-    response = client.get(url, {"type": "image", "sort": "name"}, HTTP_HX_REQUEST="true")
+    fragment_headers = {"HTTP_X_ORGANIZATION_CONTEXT": str(ws.organization_id)} if shared else {}
+    response = client.get(url, {"type": "image", "sort": "name"}, HTTP_HX_REQUEST="true", **fragment_headers)
     assert response.status_code == 200
     page = Elements(response.content.decode())
     page.picker("shared-media" if shared else "workspace-media")
@@ -209,11 +210,11 @@ def test_media_picks_are_current_filtered_page_only(client, user, shared):
     assert all(tag == "input" and attrs["type"] == "checkbox" and attrs["aria-label"] for tag, attrs in items)
     next_page = next(attrs["hx-get"] for _, attrs in page.matching("hx-get") if "page=2" in attrs["hx-get"])
     assert parse_qs(urlsplit(next_page).query) == {"type": ["image"], "sort": ["name"], "page": ["2"]}
-    last = client.get(next_page, HTTP_HX_REQUEST="true")
+    last = client.get(next_page, HTTP_HX_REQUEST="true", **fragment_headers)
     assert last.status_code == 200
     final_ids = {attrs["value"] for _, attrs in Elements(last.content.decode()).matching("data-picker-item")}
     assert len(final_ids) == 1 and ids.isdisjoint(final_ids)
-    empty = client.get(url, {"q": "nothing-matches"}, HTTP_HX_REQUEST="true")
+    empty = client.get(url, {"q": "nothing-matches"}, HTTP_HX_REQUEST="true", **fragment_headers)
     assert not Elements(empty.content.decode()).matching("data-picker")
 
 

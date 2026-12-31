@@ -93,6 +93,8 @@ def api_docs(request):
     the page contains no secret. The commands are built from the request's own
     host so they can be copied straight into a shell against this deployment.
     """
+    from dataclasses import replace
+
     from apps.api.docs_catalog import GROUPS, MCP_TOOLS, PERMISSIONS, RATE_LIMITS
 
     base = request.build_absolute_uri("/api/v1")
@@ -101,7 +103,13 @@ def api_docs(request):
         "api_keys/docs.html",
         {
             "settings_active": "api_docs",
-            "groups": GROUPS,
+            "groups": [
+                replace(
+                    group,
+                    endpoints=tuple(replace(ep, example=ep.example.replace("{base}", base)) for ep in group.endpoints),
+                )
+                for group in GROUPS
+            ],
             "rate_limits": RATE_LIMITS,
             "permissions": PERMISSIONS,
             "mcp_tools": MCP_TOOLS,

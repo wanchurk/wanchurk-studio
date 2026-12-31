@@ -8,6 +8,7 @@
     <!-- Organization Name section -->
     <form method="POST" class="mb-10">
         {% csrf_token %}
+        <input type="hidden" name="organization_context" value="{{ organization.pk }}">
         <input type="hidden" name="action" value="update_name">
         <div class="flex items-end gap-4">
             <div class="flex-1">
@@ -27,6 +28,7 @@
     <!-- Default Timezone section -->
     <form method="POST" class="mb-10">
         {% csrf_token %}
+        <input type="hidden" name="organization_context" value="{{ organization.pk }}">
         <input type="hidden" name="action" value="update_timezone">
         <div class="flex items-end gap-4">
             <div class="flex-1">
@@ -76,6 +78,7 @@
             <div class="flex flex-col gap-3 shrink-0">
                 <form method="POST">
                     {% csrf_token %}
+        <input type="hidden" name="organization_context" value="{{ organization.pk }}">
                     <input type="hidden" name="action" value="cancel_deletion">
                     <button type="submit"
                             class="btn-neutral px-5 py-2 text-sm font-medium rounded-full cursor-pointer whitespace-nowrap"
@@ -116,6 +119,9 @@
                         <p class="text-sm mb-3" style="color: var(--text-secondary);">
                             {% if ui_is_zh %}此操作会立即永久删除 <strong>{{ organization.name }}</strong>，跳过 14 天宽限期。此操作无法撤销。{% else %}This will permanently delete <strong>{{ organization.name }}</strong> right now, bypassing the 14-day grace period. This action cannot be undone.{% endif %}
                         </p>
+                        <p class="text-sm mb-3" style="color: var(--text-primary);">
+                            {% if ui_is_zh %}你在其他组织的账号和成员资格会保留。如果这是你的最后一个组织，且没有其他工作区的成员资格，你的登录账号也会被删除。{% else %}You keep your login and memberships in other organizations. If this is your last organization and you have no other workspace memberships, your login will also be deleted.{% endif %}
+                        </p>
                         <p class="text-sm" style="color: var(--text-secondary);">
                             {% trans "All of the following will be permanently removed:" %}
                         </p>
@@ -137,6 +143,7 @@
                         </button>
                         <form method="POST">
                             {% csrf_token %}
+        <input type="hidden" name="organization_context" value="{{ organization.pk }}">
                             <input type="hidden" name="action" value="delete_organization_now">
                             <button type="submit"
                                     class="btn-opacity px-5 py-2 text-sm font-semibold rounded-full cursor-pointer whitespace-nowrap"
@@ -213,6 +220,7 @@
                         </button>
                         <form method="POST">
                             {% csrf_token %}
+        <input type="hidden" name="organization_context" value="{{ organization.pk }}">
                             <input type="hidden" name="action" value="delete_organization">
                             <button type="submit"
                                     class="btn-opacity px-5 py-2 text-sm font-semibold rounded-full cursor-pointer whitespace-nowrap"

@@ -10,7 +10,7 @@ from django_ratelimit.decorators import ratelimit
 from apps.workspaces.models import Workspace
 
 from . import services
-from .decorators import require_org_role
+from .decorators import organization_form_conflict, require_org_role
 from .models import Invitation, OrgMembership, WorkspaceMembership
 
 
@@ -116,6 +116,9 @@ def member_list(request):
 @ratelimit(key="user", rate="10/m", method="POST", block=True)
 def invite_member(request):
     """Create and send a team member invitation."""
+    conflict = organization_form_conflict(request)
+    if conflict is not None:
+        return conflict
     org = request.org
     email = request.POST.get("email", "").strip()
     org_role = request.POST.get("org_role", OrgMembership.OrgRole.MEMBER)

@@ -3,6 +3,9 @@
 {% block title %}{% trans "API Documentation" %} - {{ brand_name }}{% endblock %}
 {% block content %}
 <div x-data="apiDocs()" class="max-w-4xl">
+    <p role="status" x-cloak x-show="failed !== null" class="sticky top-2 z-10 bg-white p-3 rounded-md text-sm" style="color: var(--text-primary);">
+        {% if ui_is_zh %}复制失败，请选中内容后手动复制。{% else %}Copy failed. Select the text and copy it manually.{% endif %}
+    </p>
 
     <div class="flex items-start justify-between gap-6 mb-6">
         <div>
@@ -65,11 +68,11 @@ curl -sS -H "Authorization: Bearer $API_KEY" \
                 </p>
                 {% if endpoint.example %}
                 <div class="relative">
-                    <pre class="text-[11px] leading-relaxed overflow-x-auto rounded-lg p-3" style="background: var(--surface-2); color: var(--text-primary);">{{ endpoint.example|cut:"{base}" }}</pre>
+                    <pre class="text-[11px] leading-relaxed overflow-x-auto rounded-lg p-3" style="background: var(--surface-2); color: var(--text-primary);">{{ endpoint.example }}</pre>
                     <button type="button" class="absolute top-2 right-2 text-[10px] px-2 py-0.5 rounded"
                             style="background: var(--surface-0); color: var(--text-secondary); border: 1px solid var(--border);"
-                            x-text="copied === {{ forloop.parentloop.counter0 }}-{{ forloop.counter0 }} ? ({{ ui_is_zh|yesno:"'已复制','Copied'"|safe }}) : ({{ ui_is_zh|yesno:"'复制','Copy'"|safe }})"
-                            @click="copy($el.previousElementSibling.textContent.replace('{base}', '{{ api_base }}'), $event.currentTarget, {{ forloop.parentloop.counter0 }}-{{ forloop.counter0 }})"></button>
+                            x-text="copied === 'endpoint-{{ forloop.parentloop.counter0 }}-{{ forloop.counter0 }}' ? ({{ ui_is_zh|yesno:"'已复制','Copied'"|safe }}) : ({{ ui_is_zh|yesno:"'复制','Copy'"|safe }})"
+                            @click="copy($el.previousElementSibling.textContent, $event.currentTarget, 'endpoint-{{ forloop.parentloop.counter0 }}-{{ forloop.counter0 }}')"></button>
                 </div>
                 {% endif %}
             </div>
@@ -146,31 +149,34 @@ curl -sS -H "Authorization: Bearer $API_KEY" \
 
 </div>
 
-<script>
+<script nonce="{{ request.csp_nonce }}">
 function apiDocs() {
     return {
         copied: null,
+        failed: null,
         copy(text, button, id) {
             const key = id === undefined ? text : id;
+            this.failed = null;
+            this.copied = null;
+            const fail = () => { this.failed = key; };
             const done = () => {
                 this.copied = key;
                 setTimeout(() => { if (this.copied === key) this.copied = null; }, 1600);
             };
             if (navigator.clipboard && window.isSecureContext) {
-                navigator.clipboard.writeText(text).then(done, done);
+                navigator.clipboard.writeText(text).then(done, fail);
                 return;
             }
-            // http:// deployments have no clipboard API; the textarea trick still
-            // works and fails silently rather than throwing in the click handler.
+            // On HTTP, only report success when the fallback confirms the copy.
             const area = document.createElement('textarea');
             area.value = text;
             area.style.position = 'fixed';
             area.style.opacity = '0';
             document.body.appendChild(area);
             area.select();
-            try { document.execCommand('copy'); } catch (error) { /* nothing to do */ }
-            document.body.removeChild(area);
-            done();
+            try { document.execCommand('copy') ? done() : fail(); }
+            catch (error) { fail(); }
+            finally { area.remove(); }
         },
     };
 }

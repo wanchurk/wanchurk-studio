@@ -109,7 +109,13 @@ class TestOrgDeletionRedirect:
         return user
 
     def _delete_org_now(self, client):
-        return client.post(reverse("organizations:settings"), {"action": "delete_organization_now"})
+        return client.post(
+            reverse("organizations:settings"),
+            {
+                "organization_context": str(client.get(reverse("organizations:settings")).wsgi_request.org.pk),
+                "action": "delete_organization_now",
+            },
+        )
 
     def test_redirects_to_builtin_signup_by_default(self, client, owner):
         assert OrgMembership.objects.filter(user=owner, org_role=OrgMembership.OrgRole.OWNER).exists()

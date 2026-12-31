@@ -4,12 +4,40 @@ import functools
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.http import HttpResponse
 
 
 def skip_last_workspace_tracking(view_func):
     """Resolve URL-scoped RBAC context without recording the user's last workspace."""
     view_func.skip_last_workspace_tracking = True
     return view_func
+
+
+def organization_form_conflict(request, *, shared_fragment=False):
+    """Compare page identity after RBAC. Neither the form nor a header selects a tenant."""
+    if request.method != "POST" and not shared_fragment:
+        return None
+    org = getattr(request, "org", None)
+    if org is None or not request.org_membership or request.org_membership.organization_id != org.pk:
+        raise PermissionDenied("No current organization.")
+    contexts = request.POST.getlist("organization_context")
+    if shared_fragment and "X-Organization-Context" in request.headers:
+        # HTMX grids and tag JSON have no enclosing form. Do not allow
+        # duplicate, mixed or empty markers, even if one value is current.
+        contexts.append(request.headers["X-Organization-Context"])
+    if contexts == [str(org.pk)]:
+        return None
+    # The author may have lost the original membership since opening this
+    # page. Even one remaining organization does not identify an old form.
+    from apps.ui_zh.language import is_chinese
+
+    return HttpResponse(
+        "请刷新页面，确认当前组织后再提交。"
+        if is_chinese(request)
+        else "Reload this page and confirm your current organization before submitting.",
+        status=409,
+        content_type="text/plain; charset=utf-8",
+    )
 
 
 def require_org_role(min_role):

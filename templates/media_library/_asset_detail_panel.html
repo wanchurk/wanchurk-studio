@@ -1,7 +1,8 @@
 {% load i18n %}
 {% comment %}Slide-over detail panel content. Expects: asset, workspace, versions{% endcomment %}
 
-<div class="flex flex-col h-full" x-data="{ showDeleteConfirm: false }">
+<div class="flex flex-col h-full" x-data="{ showDeleteConfirm: false }"
+     {% if is_shared_library %}id="detail-panel" data-shared-library hx-headers='{"X-Organization-Context": "{{ request.org.pk }}"}'{% endif %}>
   <!-- Header -->
   <div class="flex items-center justify-between px-5 py-4 border-b" style="border-color: var(--border, #E7E5E4);">
     <h2 class="text-sm font-bold truncate pr-4" style="color: var(--text-primary, #1C1917);">{{ asset.original_filename }}</h2>
@@ -114,7 +115,7 @@
   </div>
 
   <!-- Scrollable metadata area -->
-  <div class="flex-1 overflow-y-auto border-t" style="border-color: var(--border, #E7E5E4);">
+  <div class="flex-1 overflow-y-auto border-t" style="border-color: var(--border, #E7E5E4);{% if is_shared_library %} display: flex; flex-direction: column;{% endif %}">
 
     <!-- Metadata -->
     <div class="px-5 py-4">
@@ -153,8 +154,8 @@
       </dl>
     </div>
 
-    <!-- Tags -->
-    <div class="px-5 py-4 border-t" style="border-color: var(--surface-2, #F5F5F4);">
+    <!-- Keep shared-library input and feedback above the floating onboarding panel. -->
+    <div class="px-5 py-4 border-t" style="border-color: var(--surface-2, #F5F5F4);{% if is_shared_library %} order: -1; flex-shrink: 0;{% endif %}">
       <h3 class="text-xs font-bold uppercase tracking-wider mb-3" style="color: var(--text-tertiary, #78716C);">{% trans "Tags" %}</h3>
       <div id="tag-editor-{{ asset.id }}">
         {% include "media_library/_tag_input.html" %}

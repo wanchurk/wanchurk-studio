@@ -79,11 +79,24 @@
                 {% if sidebar_can_use_inbox %}<div class="home-panel-footer"><a class="home-link" href="{% url 'inbox:feed' workspace_id=ws.id %}">{% if ui_is_zh %}社交收件箱{% else %}Social inbox{% endif %} →</a><span class="home-note">{% if ui_is_zh %}未读{% else %}Unread{% endif %} · {{ sidebar_unread_inbox_count }}</span></div>{% endif %}
             </section>
             {% endwith %}
+            {% elif sidebar_workspaces %}
+            <section class="home-panel home-empty" data-home-select-workspace>
+                <h2>{% if ui_is_zh %}请选择工作区{% else %}Choose a workspace{% endif %}</h2>
+                <ul>
+                    {% for choice in sidebar_workspaces %}
+                    <li><a class="home-link" style="overflow-wrap: anywhere" href="{% url 'calendar:calendar' workspace_id=choice.pk %}">
+                        <span translate="no">{{ choice.name }}</span>
+                        <span translate="no">{% firstof choice.picker_hint choice.organization.name %}</span>
+                    </a></li>
+                    {% endfor %}
+                </ul>
+            </section>
             {% else %}
             <section class="home-panel home-empty" data-home-empty>
                 <h2>{% trans 'No workspaces yet' %}</h2>
                 {% if can_create_workspace %}
                 <form method="post" action="{% url 'workspaces:create' %}">{% csrf_token %}
+                    <input type="hidden" name="organization_context" value="{{ request.org.pk }}">
                     <label for="home-workspace-name">{% trans 'Workspace name' %}</label>
                     <input id="home-workspace-name" class="form-input-styled" type="text" name="name" maxlength="100" required>
                     <button type="submit" class="btn-brand">{% trans 'Create Workspace' %}</button>

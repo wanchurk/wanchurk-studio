@@ -46,9 +46,6 @@ def account_settings(request):
         return redirect("accounts:settings")
 
     from apps.accounts.google_login import profile_status
-    from apps.members.models import OrgMembership
-
-    org_membership = OrgMembership.objects.filter(user=user).select_related("organization").first()
 
     return render(
         request,
@@ -56,7 +53,7 @@ def account_settings(request):
         {
             "settings_active": settings_active,
             "google_link": profile_status(request),
-            "org_membership": org_membership,
+            "org_membership": request.org_membership,
         },
     )
 

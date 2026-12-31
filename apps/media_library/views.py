@@ -11,9 +11,10 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from apps.common.validators import normalize_tags
-from apps.members.decorators import require_org_role, require_permission
+from apps.members.decorators import organization_form_conflict, require_org_role, require_permission
 
 from .models import MediaAsset, MediaFolder
+from .quotas import StorageQuotaExceededError
 from .services import (
     ProtectedAssetError,
     VersionNotReadyError,
@@ -793,6 +794,9 @@ def processing_status(request, workspace_id, asset_id):
 @login_required
 @require_org_role("member")
 def shared_library_index(request):
+    conflict = organization_form_conflict(request, shared_fragment=bool(request.htmx))
+    if conflict is not None:
+        return conflict
     org = request.org
     if not org:
         raise Http404
@@ -856,6 +860,9 @@ def shared_library_index(request):
 @require_org_role("admin")
 @require_POST
 def shared_upload(request):
+    conflict = organization_form_conflict(request)
+    if conflict is not None:
+        return conflict
     org = request.org
     if not org:
         raise Http404
@@ -873,38 +880,50 @@ def shared_upload(request):
         try:
             asset = create_asset(
                 organization=org,
-                workspace=None,  # Shared = no workspace
+                workspace=None,
                 uploaded_file=uploaded_file,
                 uploaded_by=request.user,
             )
-            process_media_asset(str(asset.id))
-            results.append({"id": str(asset.id), "status": "ok"})
-        except ValidationError as e:
+        except (ValidationError, StorageQuotaExceededError) as exc:
+            quota = isinstance(exc, StorageQuotaExceededError)
             results.append(
                 {
                     "filename": uploaded_file.name,
                     "status": "error",
-                    "errors": e.messages if hasattr(e, "messages") else [str(e)],
+                    "code": "quota" if quota else "invalid",
+                    "errors": ["Storage quota exceeded."] if quota else exc.messages,
                 }
             )
+            continue
+        process_media_asset(str(asset.id))
+        results.append({"id": str(asset.id), "status": "ok"})
 
+    accepted = [row["id"] for row in results if row["status"] == "ok"]
+    rejected = [row for row in results if row["status"] == "error"]
     if request.htmx:
-        assets = MediaAsset.objects.filter(id__in=[r["id"] for r in results if r["status"] == "ok"])
         return render(
             request,
             "media_library/_shared_asset_grid_items.html",
             {
-                "assets": assets,
+                "assets": MediaAsset.objects.filter(organization=org, workspace=None, id__in=accepted),
                 "is_admin": True,
+                "rejected": rejected,
             },
         )
 
-    return JsonResponse({"results": results})
+    # A mixed batch is a successful request, not a successful upload of every file.
+    status = 200
+    if not accepted:
+        status = 413 if any(row["code"] == "quota" for row in rejected) else 422
+    return JsonResponse({"results": results}, status=status)
 
 
 @login_required
 @require_org_role("member")
 def shared_asset_detail(request, asset_id):
+    conflict = organization_form_conflict(request, shared_fragment=bool(request.htmx))
+    if conflict is not None:
+        return conflict
     org = request.org
     if not org:
         raise Http404
@@ -941,6 +960,9 @@ def shared_asset_detail(request, asset_id):
 @require_org_role("admin")
 @require_http_methods(["GET", "POST"])
 def shared_asset_edit(request, asset_id):
+    conflict = organization_form_conflict(request)
+    if conflict is not None:
+        return conflict
     org = request.org
     if not org:
         raise Http404
@@ -1041,6 +1063,9 @@ def shared_asset_edit(request, asset_id):
 @require_org_role("admin")
 @require_POST
 def shared_asset_delete(request, asset_id):
+    conflict = organization_form_conflict(request, shared_fragment=True)
+    if conflict is not None:
+        return conflict
     org = request.org
     if not org:
         raise Http404
@@ -1077,6 +1102,9 @@ def shared_asset_delete(request, asset_id):
 @require_org_role("admin")
 @require_POST
 def shared_asset_update_tags(request, asset_id):
+    conflict = organization_form_conflict(request, shared_fragment=True)
+    if conflict is not None:
+        return conflict
     org = request.org
     if not org:
         raise Http404
@@ -1126,6 +1154,9 @@ def shared_asset_download(request, asset_id):
 @require_org_role("member")
 @require_GET
 def shared_version_list(request, asset_id):
+    conflict = organization_form_conflict(request, shared_fragment=True)
+    if conflict is not None:
+        return conflict
     org = request.org
     if not org:
         raise Http404
@@ -1151,6 +1182,9 @@ def shared_version_list(request, asset_id):
 @require_org_role("member")
 @require_GET
 def shared_tag_autocomplete(request):
+    conflict = organization_form_conflict(request, shared_fragment=True)
+    if conflict is not None:
+        return conflict
     org = request.org
     if not org:
         raise Http404

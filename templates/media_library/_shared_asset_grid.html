@@ -1,14 +1,15 @@
 {% load i18n %}
 {% comment %}Asset grid for shared org library. No workspace-scoped URLs. Expects: page, query{% endcomment %}
 
-{% if page.object_list %}
-<div x-data="{ selectedAssets: [] }">
-{% include "components/_picker_controls.html" with group="shared-media" selected="selectedAssets" only %}
-<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3"
+<div
      hx-get="{% url 'media_library_org:shared_index' %}{% querystring page=1 %}"
      hx-trigger="uploadsComplete from:body"
      hx-target="#shared-grid"
      hx-swap="innerHTML">
+{% if page.object_list %}
+<div x-data="{ selectedAssets: [] }">
+{% include "components/_picker_controls.html" with group="shared-media" selected="selectedAssets" only %}
+<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
   {% for asset in page.object_list %}
     {% include "media_library/_shared_asset_card.html" %}
   {% endfor %}
@@ -60,3 +61,4 @@
   {% endif %}
 </div>
 {% endif %}
+</div>

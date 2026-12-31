@@ -63,6 +63,7 @@ class InviteRoleHierarchyTests(TestCase):
         response = self.client.post(
             self.url,
             data={
+                "organization_context": str(self.org.pk),
                 "email": "victim@example.com",
                 "org_role": "member",
                 f"ws_{self.workspace_a.id}": "1",
@@ -77,6 +78,7 @@ class InviteRoleHierarchyTests(TestCase):
         response = self.client.post(
             self.url,
             data={
+                "organization_context": str(self.org.pk),
                 "email": "victim@example.com",
                 "org_role": "member",
                 f"ws_{self.workspace_b.id}": "1",
@@ -92,6 +94,7 @@ class InviteRoleHierarchyTests(TestCase):
         response = self.client.post(
             self.url,
             data={
+                "organization_context": str(self.org.pk),
                 "email": "lateral@example.com",
                 "org_role": "admin",
             },
@@ -104,6 +107,7 @@ class InviteRoleHierarchyTests(TestCase):
         response = self.client.post(
             self.url,
             data={
+                "organization_context": str(self.org.pk),
                 "email": "legit@example.com",
                 "org_role": "admin",
                 f"ws_{self.workspace_a.id}": "1",
@@ -121,6 +125,7 @@ class InviteRoleHierarchyTests(TestCase):
         response = self.client.post(
             self.url,
             data={
+                "organization_context": str(self.org.pk),
                 "email": "editor@example.com",
                 "org_role": "member",
                 f"ws_{self.workspace_b.id}": "1",

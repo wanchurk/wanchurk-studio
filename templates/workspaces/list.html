@@ -13,9 +13,9 @@
         ">{% trans "Workspaces" %}</h2>
     </div>
 
-    {% if workspaces %}
+    {% if sidebar_workspaces %}
     <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-bottom: 24px;">
-        {% for workspace in workspaces %}
+        {% for workspace in sidebar_workspaces %}
         <a href="{% url 'calendar:calendar' workspace_id=workspace.id %}"
            class="card-hover-lift"
            style="
@@ -27,7 +27,10 @@
             text-decoration: none;
             transition: all var(--dur-base) var(--ease-out);
         ">
-            <div style="font-size: 0.9375rem; font-weight: 600; color: var(--text-primary); margin-bottom: 4px;">{{ workspace.name }}</div>
+            <span translate="no" style="display: block; font-size: 0.9375rem; font-weight: 600; color: var(--text-primary); margin-bottom: 4px; overflow-wrap: anywhere;">{{ workspace.name }}</span>
+            {% if workspace.picker_hint %}
+            <span translate="no" data-workspace-label style="display: block; font-size: 0.8125rem; color: var(--text-secondary); line-height: 1.6; overflow-wrap: anywhere;">{{ workspace.picker_hint }}</span>
+            {% endif %}
             {% if workspace.description %}
             <div style="font-size: 0.8125rem; color: var(--text-secondary); line-height: 1.6;">{{ workspace.description|truncatechars:80 }}</div>
             {% endif %}
@@ -58,6 +61,7 @@
         <h3 style="font-size: 0.875rem; font-weight: 600; color: var(--text-primary); margin-bottom: 12px;">{% trans "New workspace" %}</h3>
         <form method="post" action="{% url 'workspaces:create' %}" class="flex flex-col sm:flex-row gap-2.5 sm:items-end">
             {% csrf_token %}
+            <input type="hidden" name="organization_context" value="{{ request.org.pk }}">
             <div style="flex: 1;">
                 <input
                     type="text"

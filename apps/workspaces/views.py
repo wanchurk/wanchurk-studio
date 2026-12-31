@@ -8,7 +8,7 @@ from django.utils.translation import gettext
 from django.views.decorators.http import require_http_methods, require_POST
 
 from apps.media_library.validators import image_upload_name
-from apps.members.decorators import require_org_role
+from apps.members.decorators import organization_form_conflict, require_org_role
 from apps.members.models import OrgMembership, WorkspaceMembership
 
 from .models import Workspace
@@ -16,9 +16,8 @@ from .models import Workspace
 
 @login_required
 def workspace_list(request):
-    memberships = WorkspaceMembership.objects.filter(user=request.user).select_related("workspace")
-    workspaces = [m.workspace for m in memberships if not m.workspace.is_archived]
-    return render(request, "workspaces/list.html", {"workspaces": workspaces})
+    # Use the same authorized, labelled workspace objects as the sidebar.
+    return render(request, "workspaces/list.html")
 
 
 @login_required
@@ -26,6 +25,9 @@ def workspace_list(request):
 @require_org_role(OrgMembership.OrgRole.ADMIN)
 def workspace_create(request):
     """Create a new workspace in the user's organization."""
+    conflict = organization_form_conflict(request)
+    if conflict is not None:
+        return conflict
     name = request.POST.get("name", "").strip()
     if not name:
         return redirect("dashboard")
