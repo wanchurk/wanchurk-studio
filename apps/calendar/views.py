@@ -1,23 +1,30 @@
 """Views for the Content Calendar (F-2.3) and Publish page."""
 
 import calendar as cal_mod
+import contextlib
 import json
 import uuid
+import zoneinfo
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Count, Exists, F, OuterRef, Prefetch, Q, QuerySet
+from django.db.models.functions import Coalesce, TruncDate
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.http import urlencode
 from django.views.decorators.http import require_POST
 from django.views.decorators.vary import vary_on_headers
 
 from apps.calendar.delivery_history import failure_groups, history_filter, history_period, requires_platform_check
 from apps.common.validators import is_valid_hex_color
-from apps.composer.models import ContentCategory, PlatformPost, Post
+from apps.composer.models import ContentCategory, PlatformPost, Post, Tag
 from apps.members.decorators import can_edit_post, membership_permissions, require_permission, require_post_edit
 from apps.members.models import WorkspaceMembership
 from apps.social_accounts.models import SocialAccount
@@ -64,6 +71,45 @@ def _slots_updated_response(account_id):
         status=204,
         headers={"HX-Trigger": json.dumps({"slotsUpdated": {"accountId": str(account_id)}})},
     )
+
+
+def _slot_updated_or_json(request, account_id, payload):
+    return _slots_updated_response(account_id) if request.htmx else JsonResponse(payload)
+
+
+def _htmx_or_json(request, trigger, payload):
+    return HttpResponse(status=204, headers={"HX-Trigger": trigger}) if request.htmx else JsonResponse(payload)
+
+
+def _htmx_or_redirect(request, trigger, view_name, **kwargs):
+    if request.htmx:
+        return HttpResponse(status=204, headers={"HX-Trigger": trigger})
+    return redirect(view_name, **kwargs)
+
+
+def _connected_accounts(workspace):
+    return SocialAccount.objects.for_workspace(workspace.id).filter(
+        connection_status=SocialAccount.ConnectionStatus.CONNECTED,
+    )
+
+
+def _clear_failed_attempt(pp):
+    """Reset failure state so a retried row never carries an old publish handle."""
+    pp.publish_error = ""
+    pp.retry_count = 0
+    pp.next_retry_at = None
+    pp.platform_post_id = ""
+
+
+def _parse_slot_time(time_str):
+    try:
+        return time.fromisoformat(time_str)
+    except (ValueError, TypeError):
+        return None
+
+
+def _has_queue_edit_perms(perms):
+    return perms.get("create_posts", False) and perms.get("edit_others_posts", False)
 
 
 def _missing_slot_response(request, payload):
@@ -156,8 +202,6 @@ def _get_filtered_posts(workspace, request):
     # Tag filter (OR - match posts containing any selected tag)
     tags = request.GET.getlist("tag")
     if tags:
-        from django.db.models import Q
-
         tag_q = Q()
         for tag in tags:
             tag_q |= Q(tags__contains=[tag])
@@ -180,8 +224,6 @@ def _get_filtered_platform_posts(workspace, request):
     Each row carries an ``effective_at`` annotation that falls back to
     ``post.scheduled_at`` when the PlatformPost has no per-platform override.
     """
-    from django.db.models.functions import Coalesce
-
     qs = (
         PlatformPost.objects.filter(post__workspace_id=workspace.id)
         .select_related("post", "post__author", "post__category", "social_account")
@@ -202,10 +244,6 @@ def _get_calendar_slot_occurrences(workspace, request, display_tz, visible_dates
     occurrences into the active display timezone before placing them in the
     day/week timeline, so timezone changes move slots and posts together.
     """
-    import zoneinfo
-
-    from django.utils import timezone
-
     workspace_tz = zoneinfo.ZoneInfo(workspace.effective_timezone or "UTC")
     now = timezone.now()
     visible_dates = set(visible_dates)
@@ -319,9 +357,7 @@ def _sent_statuses(request):
 
 
 def _history_rows(request, workspace):
-    from zoneinfo import ZoneInfo
-
-    zone = ZoneInfo(_coerce_timezone(request.GET.get("tz"), workspace.effective_timezone))
+    zone = zoneinfo.ZoneInfo(_coerce_timezone(request.GET.get("tz"), workspace.effective_timezone))
     rows = PlatformPost.objects.filter(
         history_filter(history_period(request), zone),
         post__workspace_id=workspace.id,
@@ -342,7 +378,6 @@ def _publish_tab_counts(workspace, request):
     reading "12" over a channel-filtered list of 3 is exactly the drift the
     out-of-band refresh exists to prevent.
     """
-    from django.db.models import Exists, OuterRef
 
     def _pp(**kwargs):
         return _apply_pp_publish_filters(
@@ -378,8 +413,6 @@ def _get_publish_context(workspace, request):
     )
 
     # All workspace tags from the Tag model
-    from apps.composer.models import Tag
-
     all_tags = set(Tag.objects.for_workspace(workspace.id).values_list("name", flat=True))
 
     # Display timezone. Coerced here rather than at each consumer: this value is
@@ -453,19 +486,13 @@ def _apply_pp_publish_filters(qs, request, workspace):
     # Tag filter (OR)
     tags = request.GET.getlist("tag")
     if tags:
-        from django.db.models import Q
-
         tag_q = Q()
         for tag in tags:
             tag_q |= Q(post__tags__contains=[tag])
         qs = qs.filter(tag_q)
 
     if request.GET.get("start_date") or request.GET.get("end_date"):
-        from zoneinfo import ZoneInfo
-
-        from django.db.models.functions import Coalesce, TruncDate
-
-        tz = ZoneInfo(_coerce_timezone(request.GET.get("tz"), workspace.effective_timezone))
+        tz = zoneinfo.ZoneInfo(_coerce_timezone(request.GET.get("tz"), workspace.effective_timezone))
         qs = qs.alias(publish_day=TruncDate(Coalesce("scheduled_at", "post__scheduled_at"), tzinfo=tz))
         for key, lookup in (("start_date", "publish_day__gte"), ("end_date", "publish_day__lte")):
             if value := request.GET.get(key):
@@ -491,8 +518,6 @@ def _coerce_timezone(*candidates: str | None) -> str:
     Guards the ``{% timezone %}`` tag against an unknown/empty user-supplied
     ``?tz=`` value (which would otherwise raise inside template rendering).
     """
-    import zoneinfo
-
     for name in candidates:
         if not name:
             continue
@@ -523,9 +548,6 @@ _PUBLISH_FILTERS = (
 
 
 def _tab_page(request, workspace, tab, queryset):
-    from django.core.paginator import Paginator
-    from django.urls import reverse
-
     page = Paginator(queryset, 200).get_page(request.GET.get("page"))
 
     def page_url(number):
@@ -552,73 +574,51 @@ def _get_tab_context(request, workspace, tab: str) -> dict:
     Used both by `calendar_view` (initial server render) and the four
     `publish_tab_*` HTMX endpoints so the rendering paths stay in sync.
     """
-    from django.db.models.functions import Coalesce
-
     if tab not in _TAB_TEMPLATES:
         tab = "queue"
 
-    # ``tz`` is a user-controlled query param fed straight into the templates'
-    # ``{% timezone %}`` tag, which calls ``zoneinfo.ZoneInfo`` and raises
-    # (ZoneInfoNotFoundError / ValueError) on an unknown or empty value — that
-    # would 500 the whole tab. Coerce to the first valid candidate.
     display_tz = _coerce_timezone(request.GET.get("tz"), workspace.effective_timezone)
-    has_connected_accounts = SocialAccount.objects.filter(
-        workspace=workspace,
-        connection_status=SocialAccount.ConnectionStatus.CONNECTED,
-    ).exists()
     base_ctx = {
         "workspace": workspace,
         "display_timezone": display_tz,
-        "has_connected_accounts": has_connected_accounts,
+        "has_connected_accounts": _connected_accounts(workspace).exists(),
     }
 
-    platform_posts: QuerySet[PlatformPost]
+    def _pp_tab_ctx(qs: QuerySet[PlatformPost], *, extra: dict | None = None) -> dict:
+        enriched = qs.select_related("post__author", "social_account").prefetch_related(
+            "post__media_attachments__media_asset"
+        )
+        page_ctx = _tab_page(request, workspace, tab, enriched)
+        return {**base_ctx, **(extra or {}), **page_ctx, "platform_posts": page_ctx["publish_page"].object_list}
+
+    qs: QuerySet[PlatformPost]
     if tab == "queue":
-        platform_posts = (
+        qs = (
             PlatformPost.objects.filter(post__workspace_id=workspace.id, status="scheduled")
-            .select_related("post__author", "social_account")
-            .prefetch_related("post__media_attachments__media_asset")
             .annotate(effective_at=Coalesce("scheduled_at", "post__scheduled_at"))
             .order_by("effective_at", "-post__created_at", "pk")
         )
-        platform_posts = _apply_pp_publish_filters(platform_posts, request, workspace)
-        page_ctx = _tab_page(request, workspace, tab, platform_posts)
-        return {**base_ctx, **page_ctx, "platform_posts": page_ctx["publish_page"].object_list}
+        return _pp_tab_ctx(_apply_pp_publish_filters(qs, request, workspace))
 
     if tab == "drafts":
-        platform_posts = (
-            PlatformPost.objects.filter(post__workspace_id=workspace.id, status="draft")
-            .select_related("post__author", "social_account")
-            .prefetch_related("post__media_attachments__media_asset")
-            .order_by("-post__updated_at", "pk")
+        qs = PlatformPost.objects.filter(post__workspace_id=workspace.id, status="draft").order_by(
+            "-post__updated_at", "pk"
         )
-        platform_posts = _apply_pp_publish_filters(platform_posts, request, workspace)
-        page_ctx = _tab_page(request, workspace, tab, platform_posts)
-        return {**base_ctx, **page_ctx, "platform_posts": page_ctx["publish_page"].object_list}
+        return _pp_tab_ctx(_apply_pp_publish_filters(qs, request, workspace))
 
     if tab == "sent":
         statuses = _sent_statuses(request)
+        extra: dict = {"history_period": history_period(request)}
         if len(statuses) == 1:
-            base_ctx["sent_outcome"] = statuses[0]
-        platform_posts = (
-            _history_rows(request, workspace)
-            .select_related("post__author", "social_account")
-            .prefetch_related("post__media_attachments__media_asset")
-            .order_by("-post__scheduled_at", "-post__created_at", "post_id", "pk")
-        )
-        page_ctx = _tab_page(request, workspace, tab, platform_posts)
-        base_ctx["history_period"] = history_period(request)
-        base_ctx["failure_groups"] = failure_groups(page_ctx["publish_page"].object_list, workspace)
-        return {**base_ctx, **page_ctx, "platform_posts": page_ctx["publish_page"].object_list}
+            extra["sent_outcome"] = statuses[0]
+        qs = _history_rows(request, workspace).order_by("-post__scheduled_at", "-post__created_at", "post_id", "pk")
+        ctx = _pp_tab_ctx(qs, extra=extra)
+        ctx["failure_groups"] = failure_groups(ctx["platform_posts"], workspace)
+        return ctx
 
     # approvals — one row per Post (bundled), matching the approval-action model
     # and the approved design. on_hold is included so client-held posts surface
     # to the team under "All".
-    from collections import defaultdict
-
-    from django.db.models import Count, Exists, OuterRef, Prefetch, Q
-    from django.utils.http import urlencode
-
     from apps.approvals.models import PostComment
     from apps.approvals.review import prepare_review_control
 
@@ -714,10 +714,8 @@ def _get_tab_context(request, workspace, tab: str) -> dict:
 def calendar_view(request, workspace_id, *, mode=None, tab=None):
     """Main publish page - renders calendar or list mode."""
     workspace = _get_workspace(request, workspace_id)
-    has_connected_accounts = SocialAccount.objects.filter(
-        workspace=workspace,
-        connection_status=SocialAccount.ConnectionStatus.CONNECTED,
-    ).exists()
+    social_accounts = _connected_accounts(workspace).order_by("platform")
+    has_connected_accounts = social_accounts.exists()
     default_mode = "calendar" if has_connected_accounts else "list"
     mode = mode or request.GET.get("mode", default_mode)
     active_tab = tab or request.GET.get("tab", "queue")
@@ -725,15 +723,6 @@ def calendar_view(request, workspace_id, *, mode=None, tab=None):
         active_tab = "queue"
     view_type = request.GET.get("view", "month")
     target_date = _parse_date(request.GET.get("date"))
-
-    # Connected accounts for calendar filter UI
-    social_accounts = (
-        SocialAccount.objects.for_workspace(workspace.id)
-        .filter(
-            connection_status=SocialAccount.ConnectionStatus.CONNECTED,
-        )
-        .order_by("platform")
-    )
 
     # Authors for filter
     from django.contrib.auth import get_user_model
@@ -771,12 +760,8 @@ def calendar_view(request, workspace_id, *, mode=None, tab=None):
     # is read in the active display timezone rather than the server's — with a
     # server on UTC and the calendar in Asia/Tokyo the two disagree for nine
     # hours a day.
-    import zoneinfo
-
-    from django.utils import timezone as _tz
-
     display_tz = zoneinfo.ZoneInfo(publish_ctx["display_timezone"])
-    today = _tz.now().astimezone(display_tz).date()
+    today = timezone.now().astimezone(display_tz).date()
     if view_type == "week":
         week_start = target_date - timedelta(days=target_date.weekday())
         is_today_in_view = week_start <= today <= week_start + timedelta(days=6)
@@ -839,39 +824,30 @@ def calendar_view(request, workspace_id, *, mode=None, tab=None):
     return render(request, "calendar/calendar.html", context)
 
 
-def _populate_calendar_context(request, workspace, view_type, target_date, context):
-    """Populate context with calendar data without rendering.
+_CALENDAR_PARTIAL_TEMPLATES = {
+    "month": "calendar/partials/month_grid.html",
+    "week": "calendar/partials/week_grid.html",
+    "day": "calendar/partials/day_grid.html",
+}
 
-    Used when we need the calendar data (period_label, prev/next dates, etc.)
-    but want to render a different template (e.g., the calendar shell on mode switch).
-    """
-    if view_type == "month":
-        _month_view_data(request, workspace, target_date, context)
-    elif view_type == "week":
-        _week_view_data(request, workspace, target_date, context)
-    elif view_type == "day":
-        _day_view_data(request, workspace, target_date, context)
-    else:
-        _month_view_data(request, workspace, target_date, context)
+
+def _populate_calendar_context(request, workspace, view_type, target_date, context):
+    """Populate context with calendar data without rendering."""
+    builders = {"month": _month_view_data, "week": _week_view_data, "day": _day_view_data}
+    builders.get(view_type, _month_view_data)(request, workspace, target_date, context)
 
 
 def _render_calendar_partial(request, workspace, view_type, target_date, context):
     """Render the appropriate calendar partial based on view type."""
-    if view_type == "month":
-        return _month_view(request, workspace, target_date, context)
-    elif view_type == "week":
-        return _week_view(request, workspace, target_date, context)
-    elif view_type == "day":
-        return _day_view(request, workspace, target_date, context)
-    elif view_type == "list":
+    if view_type == "list":
         return _list_view(request, workspace, target_date, context)
-    return _month_view(request, workspace, target_date, context)
+    _populate_calendar_context(request, workspace, view_type, target_date, context)
+    partial = _CALENDAR_PARTIAL_TEMPLATES.get(view_type, _CALENDAR_PARTIAL_TEMPLATES["month"])
+    return render(request, partial if request.htmx else "calendar/calendar.html", context)
 
 
 def _month_view_data(request, workspace, target_date, context):
     """Populate context with month view data (no rendering)."""
-    import zoneinfo
-
     display_tz = zoneinfo.ZoneInfo(context.get("display_timezone", "UTC"))
 
     year, month = target_date.year, target_date.month
@@ -920,10 +896,7 @@ def _month_view_data(request, workspace, target_date, context):
         .order_by("start_date")
     )
 
-    # Build weeks data
-    from django.utils import timezone as _tz
-
-    today = _tz.now().astimezone(display_tz).date()
+    today = timezone.now().astimezone(display_tz).date()
     calendar_weeks = []
     for week in weeks:
         week_data = []
@@ -963,17 +936,8 @@ def _month_view_data(request, workspace, target_date, context):
     )
 
 
-def _month_view(request, workspace, target_date, context):
-    """Render month view calendar grid."""
-    _month_view_data(request, workspace, target_date, context)
-    template = "calendar/partials/month_grid.html" if request.htmx else "calendar/calendar.html"
-    return render(request, template, context)
-
-
 def _week_view_data(request, workspace, target_date, context):
     """Populate context with week view data (no rendering)."""
-    import zoneinfo
-
     display_tz = zoneinfo.ZoneInfo(context.get("display_timezone", "UTC"))
 
     # Find Monday of the target week
@@ -1025,9 +989,7 @@ def _week_view_data(request, workspace, target_date, context):
             )
         week_slots.append((hour, day_cells))
 
-    from django.utils import timezone as _tz
-
-    now = _tz.now().astimezone(display_tz)
+    now = timezone.now().astimezone(display_tz)
     context.update(
         {
             "week_days": week_days,
@@ -1042,17 +1004,8 @@ def _week_view_data(request, workspace, target_date, context):
     )
 
 
-def _week_view(request, workspace, target_date, context):
-    """Render week view with hourly rows."""
-    _week_view_data(request, workspace, target_date, context)
-    template = "calendar/partials/week_grid.html" if request.htmx else "calendar/calendar.html"
-    return render(request, template, context)
-
-
 def _day_view_data(request, workspace, target_date, context):
     """Populate context with day view data (no rendering)."""
-    import zoneinfo
-
     display_tz = zoneinfo.ZoneInfo(context.get("display_timezone", "UTC"))
 
     # Widen query by ±1 day to handle timezone boundary shifts
@@ -1093,9 +1046,7 @@ def _day_view_data(request, workspace, target_date, context):
             }
         )
 
-    from django.utils import timezone as _tz
-
-    now = _tz.now().astimezone(display_tz)
+    now = timezone.now().astimezone(display_tz)
     context.update(
         {
             "day_slots": day_slots,
@@ -1111,29 +1062,16 @@ def _day_view_data(request, workspace, target_date, context):
     )
 
 
-def _day_view(request, workspace, target_date, context):
-    """Render day view with detailed hour timeline."""
-    _day_view_data(request, workspace, target_date, context)
-    template = "calendar/partials/day_grid.html" if request.htmx else "calendar/calendar.html"
-    return render(request, template, context)
-
-
 def _list_view(request, workspace, target_date, context):
     """Render list/table view of posts."""
     posts = _get_filtered_posts(workspace, request).order_by("-scheduled_at", "-created_at")[:200]
-
-    has_connected_accounts = SocialAccount.objects.filter(
-        workspace=workspace,
-        connection_status=SocialAccount.ConnectionStatus.CONNECTED,
-    ).exists()
-
     context.update(
         {
             "posts": posts,
             "period_label": "All Posts",
             "prev_date": target_date.isoformat(),
             "next_date": target_date.isoformat(),
-            "has_connected_accounts": has_connected_accounts,
+            "has_connected_accounts": _connected_accounts(workspace).exists(),
         }
     )
 
@@ -1257,30 +1195,14 @@ def reschedule_post(request, workspace_id):
             return JsonResponse({"error": str(exc)}, status=400)
 
     try:
-        import zoneinfo
-
-        ws_tz = workspace.effective_timezone or "UTC"
-        tz = zoneinfo.ZoneInfo(ws_tz)
+        tz = zoneinfo.ZoneInfo(workspace.effective_timezone or "UTC")
         new_dt = datetime.fromisoformat(new_datetime_str)
         if new_dt.tzinfo is None:
             new_dt = new_dt.replace(tzinfo=tz)
         pp.scheduled_at = new_dt
-        # Dropping a draft or a failed chip onto the calendar is an implicit
-        # (re)schedule / retry: move it into "scheduled" so the publisher picks
-        # it up. Other statuses (approved, scheduled, pending_*) just change
-        # time and keep their editorial status.
-        # Every field transition_to may write, always — the old hand-written
-        # list omitted platform_post_id, so a retry kept the previous attempt's
-        # handle and the confirmation sweep settled it against that outcome.
         fields = [*PlatformPost.TRANSITION_FIELDS, "scheduled_at", "updated_at"]
         if pp.status == "failed":
-            # Retrying a row that is NOT transitioning (already scheduled) still
-            # has to shed the last attempt's state, so this cannot simply defer
-            # to transition_to.
-            pp.publish_error = ""
-            pp.retry_count = 0
-            pp.next_retry_at = None
-            pp.platform_post_id = ""
+            _clear_failed_attempt(pp)
         if pp.status in _IMPLICIT_SCHEDULE_STATUSES and pp.can_transition_to("scheduled"):
             pp.transition_to("scheduled")
         pp.save(update_fields=fields)
@@ -1316,18 +1238,10 @@ def _promotes_to_scheduled(pp) -> bool:
 
 
 def _bulk_save_platform_posts(rows):
-    """Persist the fields the bulk actions mutate, in one statement.
-
-    ``PlatformPost`` has no save signals, so ``bulk_update`` is equivalent to a
-    per-row ``save(update_fields=...)`` here and turns an N-query loop into one.
-    ``updated_at`` is ``auto_now``, which ``bulk_update`` does not apply, so it
-    is stamped explicitly — same reason the per-row saves list it.
-    """
-    from django.utils import timezone as _tz
-
+    """Persist the fields the bulk actions mutate, in one statement."""
     if not rows:
         return
-    stamp = _tz.now()
+    stamp = timezone.now()
     for row in rows:
         row.updated_at = stamp
     PlatformPost.objects.bulk_update(
@@ -1396,10 +1310,6 @@ def bulk_platform_action(request, workspace_id):
     action would leave parents whose ``scheduled_at`` aggregate points at
     children that no longer exist.
     """
-    from django.db.models import F
-    from django.db.models.functions import Coalesce
-    from django.utils import timezone as _tz
-
     from apps.composer.services import (
         _require_approval_gate_passes,
         media_types_by_post,
@@ -1534,31 +1444,19 @@ def bulk_platform_action(request, workspace_id):
             # rather than all stamped with the same instant: posting slots exist
             # to space a channel's output, and firing eight posts at one account
             # in the same publisher tick invites rate limiting.
-            now = _tz.now()
+            now = timezone.now()
             per_channel: dict = {}
             changed = []
             for pp in pps:
-                # scheduled → scheduled is not a valid transition (the whole Queue
-                # tab is `scheduled`), so those rows only move in time — the
-                # publisher takes any scheduled row whose effective time passed.
                 if pp.status != "scheduled" and not _promotes_to_scheduled(pp):
                     continue
                 slot = now + timedelta(minutes=per_channel.get(pp.social_account_id, 0))
                 per_channel[pp.social_account_id] = per_channel.get(pp.social_account_id, 0) + 1
-                # Publish now may bring a queued row forward, never postpone it.
-                # A replay therefore also keeps every already-staggered slot.
                 if pp.status == "scheduled" and pp.effective_at and pp.effective_at <= slot:
                     continue
                 pp.scheduled_at = slot
                 if pp.status == "failed":
-                    # Retrying: the previous attempt's failure state must not
-                    # ride along into the fresh one — including its publish
-                    # handle, which the confirmation sweep would otherwise read
-                    # as this attempt's outcome.
-                    pp.publish_error = ""
-                    pp.retry_count = 0
-                    pp.next_retry_at = None
-                    pp.platform_post_id = ""
+                    _clear_failed_attempt(pp)
                 if pp.status != "scheduled":
                     pp.transition_to("scheduled")
                 changed.append(pp)
@@ -1592,30 +1490,25 @@ def bulk_platform_action(request, workspace_id):
 def posting_slots(request, workspace_id):
     """Manage posting slots for a workspace's social accounts."""
     workspace = _get_workspace(request, workspace_id)
-    accounts = SocialAccount.objects.for_workspace(workspace.id).filter(
-        connection_status=SocialAccount.ConnectionStatus.CONNECTED,
-    )
-
+    accounts = _connected_accounts(workspace)
     slots = (
-        PostingSlot.objects.filter(
-            social_account__in=accounts,
-        )
+        PostingSlot.objects.filter(social_account__in=accounts)
         .select_related("social_account")
         .order_by("social_account", "day_of_week", "time")
     )
-
-    # Group by account
     slots_by_account = defaultdict(list)
     for slot in slots:
         slots_by_account[slot.social_account_id].append(slot)
-
-    context = {
-        "workspace": workspace,
-        "accounts": accounts,
-        "slots_by_account": dict(slots_by_account),
-        "day_choices": PostingSlot.DayOfWeek.choices,
-    }
-    return render(request, "calendar/posting_slots.html", context)
+    return render(
+        request,
+        "calendar/posting_slots.html",
+        {
+            "workspace": workspace,
+            "accounts": accounts,
+            "slots_by_account": dict(slots_by_account),
+            "day_choices": PostingSlot.DayOfWeek.choices,
+        },
+    )
 
 
 @login_required
@@ -1627,19 +1520,12 @@ def save_posting_slot(request, workspace_id):
     account_id = request.POST.get("social_account_id")
     day = request.POST.get("day_of_week")
     time_str = request.POST.get("time")
-
     if not all([account_id, day, time_str]):
         return JsonResponse({"error": "All fields required."}, status=400)
 
-    account = get_object_or_404(
-        SocialAccount,
-        id=account_id,
-        workspace=workspace,
-    )
-
-    try:
-        slot_time = time.fromisoformat(time_str)
-    except (ValueError, TypeError):
+    account = get_object_or_404(SocialAccount, id=account_id, workspace=workspace)
+    slot_time = _parse_slot_time(time_str)
+    if slot_time is None:
         return JsonResponse({"error": "Invalid time format."}, status=400)
 
     slot, created = PostingSlot.objects.get_or_create(
@@ -1648,35 +1534,22 @@ def save_posting_slot(request, workspace_id):
         time=slot_time,
         defaults={"is_active": True},
     )
-
-    if request.htmx:
-        return _slots_updated_response(account.id)
-    return JsonResponse({"id": str(slot.id), "created": created})
+    return _slot_updated_or_json(request, account.id, {"id": str(slot.id), "created": created})
 
 
 @login_required
 @require_POST
 @require_permission("manage_social_accounts")
 def delete_posting_slot(request, workspace_id, slot_id):
-    """Delete a posting slot.
-
-    Idempotent: a slot that is already gone (stale page, concurrent delete, or a
-    double-click) still returns the grid-refresh trigger so the phantom row
-    clears instead of 404ing.
-    """
+    """Delete a posting slot (idempotent on vanished rows)."""
     workspace = _get_workspace(request, workspace_id)
-    slot = PostingSlot.objects.filter(
-        id=slot_id,
-        social_account__workspace=workspace,
-    ).first()
+    slot = PostingSlot.objects.filter(id=slot_id, social_account__workspace=workspace).first()
     if slot is None:
         return _missing_slot_response(request, {"deleted": False})
 
     account_id = str(slot.social_account_id)
     slot.delete()
-    if request.htmx:
-        return _slots_updated_response(account_id)
-    return JsonResponse({"deleted": True})
+    return _slot_updated_or_json(request, account_id, {"deleted": True})
 
 
 @login_required
@@ -1684,10 +1557,9 @@ def delete_posting_slot(request, workspace_id, slot_id):
 def account_posting_slots_partial(request, workspace_id):
     """Return the posting slots grid partial for a single account (HTMX)."""
     workspace = _get_workspace(request, workspace_id)
-    account_id = request.GET.get("social_account_id")
     account = get_object_or_404(
         SocialAccount.objects.prefetch_related("posting_slots"),
-        id=account_id,
+        id=request.GET.get("social_account_id"),
         workspace=workspace,
     )
     return render(
@@ -1701,16 +1573,10 @@ def account_posting_slots_partial(request, workspace_id):
 @require_POST
 @require_permission("manage_social_accounts")
 def toggle_posting_slot_day(request, workspace_id):
-    """Toggle is_active for all posting slots of an account on a given day.
-
-    Account-level op: unlike delete/update (which self-heal a vanished *slot*),
-    this acts on the *account*, so a 404 on a missing account is intentional —
-    if the account itself is gone the whole card is stale, not just the grid.
-    """
+    """Toggle is_active for all posting slots of an account on a given day."""
     workspace = _get_workspace(request, workspace_id)
     account_id = request.POST.get("social_account_id")
     day = request.POST.get("day_of_week")
-
     if not account_id or day is None:
         return JsonResponse({"error": "Missing fields."}, status=400)
 
@@ -1720,52 +1586,33 @@ def toggle_posting_slot_day(request, workspace_id):
     except (ValueError, TypeError):
         return JsonResponse({"error": "Invalid day_of_week."}, status=400)
     slots = PostingSlot.objects.filter(social_account=account, day_of_week=day_int)
-
     if not slots.exists():
         return HttpResponse(status=204)
 
-    # If all active → deactivate; otherwise → activate all
     all_active = not slots.filter(is_active=False).exists()
     slots.update(is_active=not all_active)
-
-    if request.htmx:
-        return _slots_updated_response(account_id)
-    return JsonResponse({"toggled": True})
+    return _slot_updated_or_json(request, account_id, {"toggled": True})
 
 
 @login_required
 @require_POST
 @require_permission("manage_social_accounts")
 def update_posting_slot(request, workspace_id, slot_id):
-    """Update a posting slot's time.
-
-    Idempotent: a slot that is already gone refreshes the grid (clearing the
-    phantom row) instead of 404ing.
-    """
+    """Update a posting slot's time (idempotent on vanished rows)."""
     workspace = _get_workspace(request, workspace_id)
-    slot = PostingSlot.objects.filter(
-        id=slot_id,
-        social_account__workspace=workspace,
-    ).first()
+    slot = PostingSlot.objects.filter(id=slot_id, social_account__workspace=workspace).first()
     if slot is None:
         return _missing_slot_response(request, {"updated": False})
 
     time_str = request.POST.get("time")
     if not time_str:
         return JsonResponse({"error": "Time is required."}, status=400)
-
-    try:
-        new_time = time.fromisoformat(time_str)
-    except (ValueError, TypeError):
+    new_time = _parse_slot_time(time_str)
+    if new_time is None:
         return JsonResponse({"error": "Invalid time format."}, status=400)
 
-    # Check for duplicate
     if (
-        PostingSlot.objects.filter(
-            social_account=slot.social_account,
-            day_of_week=slot.day_of_week,
-            time=new_time,
-        )
+        PostingSlot.objects.filter(social_account=slot.social_account, day_of_week=slot.day_of_week, time=new_time)
         .exclude(id=slot.id)
         .exists()
     ):
@@ -1773,11 +1620,7 @@ def update_posting_slot(request, workspace_id, slot_id):
 
     slot.time = new_time
     slot.save(update_fields=["time", "updated_at"])
-
-    account_id = str(slot.social_account_id)
-    if request.htmx:
-        return _slots_updated_response(account_id)
-    return JsonResponse({"updated": True})
+    return _slot_updated_or_json(request, str(slot.social_account_id), {"updated": True})
 
 
 # ---------------------------------------------------------------------------
@@ -1789,25 +1632,15 @@ def update_posting_slot(request, workspace_id, slot_id):
 def queue_list(request, workspace_id):
     """List all queues for this workspace."""
     workspace = _get_workspace(request, workspace_id)
-    queues = Queue.objects.for_workspace(workspace.id).select_related("social_account", "category")
-    accounts = SocialAccount.objects.for_workspace(workspace.id).filter(
-        connection_status=SocialAccount.ConnectionStatus.CONNECTED,
-    )
-    categories = ContentCategory.objects.for_workspace(workspace.id)
-    perms = membership_permissions(request)
-
     return render(
         request,
         "calendar/queues.html",
         {
             "workspace": workspace,
-            "queues": queues,
-            "accounts": accounts,
-            "categories": categories,
-            # Mirrors the decorators on queue_create / queue_delete. Queues hold
-            # everyone's posts, so managing them is an editor's right
-            # (edit_others_posts), the same as reordering one.
-            "can_manage_queues": perms.get("create_posts", False) and perms.get("edit_others_posts", False),
+            "queues": Queue.objects.for_workspace(workspace.id).select_related("social_account", "category"),
+            "accounts": _connected_accounts(workspace),
+            "categories": ContentCategory.objects.for_workspace(workspace.id),
+            "can_manage_queues": _has_queue_edit_perms(membership_permissions(request)),
         },
     )
 
@@ -1822,47 +1655,26 @@ def queue_create(request, workspace_id):
     name = request.POST.get("name", "").strip()
     account_id = request.POST.get("social_account_id")
     category_id = request.POST.get("category_id") or None
-
     if not name or not account_id:
         return JsonResponse({"error": "Name and account required."}, status=400)
 
     account = get_object_or_404(SocialAccount, id=account_id, workspace=workspace)
-
-    # Scope category to the same workspace — without this, the queue could be
-    # bound to a category from another workspace via a forged POST.
-    category = None
-    if category_id:
-        category = get_object_or_404(ContentCategory, id=category_id, workspace=workspace)
-
-    Queue.objects.create(
-        workspace=workspace,
-        name=name,
-        social_account=account,
-        category=category,
-    )
-
-    if request.htmx:
-        return HttpResponse(status=204, headers={"HX-Trigger": "queueChanged"})
-    return redirect("calendar:queue_list", workspace_id=workspace.id)
+    category = get_object_or_404(ContentCategory, id=category_id, workspace=workspace) if category_id else None
+    Queue.objects.create(workspace=workspace, name=name, social_account=account, category=category)
+    return _htmx_or_redirect(request, "queueChanged", "calendar:queue_list", workspace_id=workspace.id)
 
 
 @login_required
 def queue_detail(request, workspace_id, queue_id):
     """Show queue entries in order with drag-to-reorder."""
-    from django.db.models import F
-
     workspace = _get_workspace(request, workspace_id)
     queue = get_object_or_404(Queue, id=queue_id, workspace=workspace)
-    # Slot datetime is the source of truth for order now (positions can be sparse
-    # after gap-fills); show entries chronologically, unslotted ones last.
     entries = list(
         queue.entries.select_related("post__author")
         .prefetch_related("post__platform_posts__social_account")
         .order_by(F("assigned_slot_datetime").asc(nulls_last=True), "position")
     )
-    perms = membership_permissions(request)
-    if not _can_manage_queue(request, queue):
-        perms = {}
+    perms = membership_permissions(request) if _can_manage_queue(request, queue) else {}
     return render(
         request,
         "calendar/queue_detail.html",
@@ -1870,9 +1682,7 @@ def queue_detail(request, workspace_id, queue_id):
             "workspace": workspace,
             "queue": queue,
             "entries": entries,
-            # Mirror the checks on queue_reorder and queue_entry_remove, so the
-            # controls only render for someone the endpoints will let through.
-            "can_reorder": perms.get("create_posts", False) and perms.get("edit_others_posts", False),
+            "can_reorder": _has_queue_edit_perms(perms),
             "removable_entry_ids": {entry.id for entry in entries if perms and can_edit_post(request, entry.post)},
         },
     )
@@ -1887,20 +1697,22 @@ def _require_channel_queue_rights(request, queue):
         raise PermissionDenied
 
 
+def _get_managed_queue(request, workspace_id, queue_id):
+    workspace = _get_workspace(request, workspace_id)
+    queue = get_object_or_404(Queue, id=queue_id, workspace=workspace)
+    _require_channel_queue_rights(request, queue)
+    return workspace, queue
+
+
 @login_required
 @require_permission("create_posts")
 @require_permission("edit_others_posts")
 @require_POST
 def queue_delete(request, workspace_id, queue_id):
     """Delete a queue."""
-    workspace = _get_workspace(request, workspace_id)
-    queue = get_object_or_404(Queue, id=queue_id, workspace=workspace)
-    _require_channel_queue_rights(request, queue)
+    workspace, queue = _get_managed_queue(request, workspace_id, queue_id)
     queue.delete()
-
-    if request.htmx:
-        return HttpResponse(status=204, headers={"HX-Trigger": "queueChanged"})
-    return redirect("calendar:queue_list", workspace_id=workspace.id)
+    return _htmx_or_redirect(request, "queueChanged", "calendar:queue_list", workspace_id=workspace.id)
 
 
 @login_required
@@ -1909,33 +1721,20 @@ def queue_delete(request, workspace_id, queue_id):
 @require_POST
 def queue_reorder(request, workspace_id, queue_id):
     """Reorder queue entries via HTMX drag-and-drop."""
-    workspace = _get_workspace(request, workspace_id)
-    queue = get_object_or_404(Queue, id=queue_id, workspace=workspace)
-
-    _require_channel_queue_rights(request, queue)
-    entry_ids_str = request.POST.get("entry_ids", "")
-    entry_ids = [s.strip() for s in entry_ids_str.split(",") if s.strip()]
+    _, queue = _get_managed_queue(request, workspace_id, queue_id)
+    entry_ids = [s.strip() for s in request.POST.get("entry_ids", "").split(",") if s.strip()]
 
     from .services import reorder_queue
 
     reorder_queue(queue, entry_ids)
-
-    if request.htmx:
-        return HttpResponse(status=204, headers={"HX-Trigger": "queueReordered"})
-    return JsonResponse({"reordered": True})
+    return _htmx_or_json(request, "queueReordered", {"reordered": True})
 
 
 @login_required
 @require_permission("create_posts")
 @require_POST
 def queue_entry_remove(request, workspace_id, queue_id, entry_id):
-    """Remove a single post from a queue, leaving a gap (comment §3).
-
-    Workspace-scoped and idempotent: a vanished entry (stale page, double-click)
-    still refreshes the list via the ``queueReordered`` trigger instead of 404ing.
-    Removing unschedules the post, so it takes the same edit right as
-    ``reschedule_post``: own post, or ``edit_others_posts``.
-    """
+    """Remove a single post from a queue (workspace-scoped and idempotent)."""
     workspace = _get_workspace(request, workspace_id)
     entry = (
         QueueEntry.objects.filter(id=entry_id, queue_id=queue_id, queue__workspace=workspace)
@@ -1944,22 +1743,18 @@ def queue_entry_remove(request, workspace_id, queue_id, entry_id):
     )
     if entry is not None:
         require_post_edit(request, entry.post)
-
         _require_channel_queue_rights(request, entry.queue)
         from .services import remove_from_queue
 
         remove_from_queue(entry)
-
-    if request.htmx:
-        return HttpResponse(status=204, headers={"HX-Trigger": "queueReordered"})
-    return JsonResponse({"removed": entry is not None})
+    return _htmx_or_json(request, "queueReordered", {"removed": entry is not None})
 
 
 @login_required
 @require_permission("create_posts")
 @require_POST
 def queue_entry_reslot(request, workspace_id, queue_id, entry_id):
-    """Move a queued post to the queue's next open slot (comment §4)."""
+    """Move a queued post to the queue's next open slot."""
     workspace = _get_workspace(request, workspace_id)
     entry = get_object_or_404(
         QueueEntry.objects.select_related("post", "queue__social_account"),
@@ -1968,7 +1763,6 @@ def queue_entry_reslot(request, workspace_id, queue_id, entry_id):
         queue__workspace=workspace,
     )
     require_post_edit(request, entry.post)
-
     _require_channel_queue_rights(request, entry.queue)
     from .services import QueueFullError, reslot_to_next_available
 
@@ -1976,10 +1770,7 @@ def queue_entry_reslot(request, workspace_id, queue_id, entry_id):
         reslot_to_next_available(entry)
     except QueueFullError:
         return JsonResponse({"error": "No open slot within the scheduling horizon."}, status=409)
-
-    if request.htmx:
-        return HttpResponse(status=204, headers={"HX-Trigger": "queueReordered"})
-    return JsonResponse({"reslotted": True})
+    return _htmx_or_json(request, "queueReordered", {"reslotted": True})
 
 
 # ---------------------------------------------------------------------------
@@ -2001,18 +1792,14 @@ def event_create(request, workspace_id):
 
     if not title or not start_date_str or not end_date_str:
         return JsonResponse({"error": "Title, start date, and end date required."}, status=400)
-
     if not is_valid_hex_color(color):
         return JsonResponse({"error": "Color must be a 6-digit hex value like #3B82F6."}, status=400)
 
     try:
         start = date.fromisoformat(start_date_str)
-        end = date.fromisoformat(end_date_str)
+        end = max(date.fromisoformat(end_date_str), start)
     except (ValueError, TypeError):
         return JsonResponse({"error": "Invalid date format."}, status=400)
-
-    if end < start:
-        end = start
 
     CustomCalendarEvent.objects.create(
         workspace=workspace,
@@ -2023,10 +1810,7 @@ def event_create(request, workspace_id):
         color=color,
         created_by=request.user,
     )
-
-    if request.htmx:
-        return HttpResponse(status=204, headers={"HX-Trigger": "calendarRefresh"})
-    return JsonResponse({"created": True})
+    return _htmx_or_json(request, "calendarRefresh", {"created": True})
 
 
 @login_required
@@ -2044,22 +1828,13 @@ def event_edit(request, workspace_id, event_id):
         return JsonResponse({"error": "Color must be a 6-digit hex value like #3B82F6."}, status=400)
     event.color = new_color
 
-    import contextlib
-
-    start_str = request.POST.get("start_date")
-    end_str = request.POST.get("end_date")
-    if start_str:
-        with contextlib.suppress(ValueError, TypeError):
-            event.start_date = date.fromisoformat(start_str)
-    if end_str:
-        with contextlib.suppress(ValueError, TypeError):
-            event.end_date = date.fromisoformat(end_str)
+    for attr, key in (("start_date", "start_date"), ("end_date", "end_date")):
+        if raw := request.POST.get(key):
+            with contextlib.suppress(ValueError, TypeError):
+                setattr(event, attr, date.fromisoformat(raw))
 
     event.save()
-
-    if request.htmx:
-        return HttpResponse(status=204, headers={"HX-Trigger": "calendarRefresh"})
-    return JsonResponse({"updated": True})
+    return _htmx_or_json(request, "calendarRefresh", {"updated": True})
 
 
 @login_required
@@ -2070,7 +1845,4 @@ def event_delete(request, workspace_id, event_id):
     workspace = _get_workspace(request, workspace_id)
     event = get_object_or_404(CustomCalendarEvent, id=event_id, workspace=workspace)
     event.delete()
-
-    if request.htmx:
-        return HttpResponse(status=204, headers={"HX-Trigger": "calendarRefresh"})
-    return JsonResponse({"deleted": True})
+    return _htmx_or_json(request, "calendarRefresh", {"deleted": True})
