@@ -21,15 +21,21 @@ def _read(path: str) -> str:
     return (REPO / path).read_text(encoding="utf-8")
 
 
+def _read_compose_bundle() -> str:
+    parts = [REPO / "templates/composer/compose.html"]
+    parts.extend(sorted((REPO / "templates/composer/partials").glob("_compose_*.html")))
+    return "\n".join(path.read_text(encoding="utf-8") for path in parts)
+
+
 def test_the_composer_account_row_has_a_search_field():
-    html = _read("templates/composer/compose.html")
+    html = _read_compose_bundle()
     assert 'x-model.debounce.80ms="accountQuery"' in html
     assert "Filter accounts" in html
     assert "Search by name or handle" in html
 
 
 def test_the_search_narrows_pills_by_name_handle_and_platform():
-    html = _read("templates/composer/compose.html")
+    html = _read_compose_bundle()
     # Each pill declares the haystack it matches on, so a Page is findable by
     # its name, its handle or the platform label.
     pills = re.findall(r'class="acct-pill".*?x-show="matchesAccountQuery\((.*?)\)"', html, re.S)
@@ -40,7 +46,7 @@ def test_the_search_narrows_pills_by_name_handle_and_platform():
 
 
 def test_the_filter_helper_treats_an_empty_query_as_no_filter():
-    html = _read("templates/composer/compose.html")
+    html = _read_compose_bundle()
     helper = html.split("matchesAccountQuery(haystack) {", 1)[1].split("},", 1)[0]
     assert "return !query" in helper
     assert "toLowerCase" in helper

@@ -406,13 +406,13 @@ def test_stock_photo_selection_uses_the_import_cap_without_importing(client, use
     html = client.get(reverse("composer:compose", args=[user.last_workspace_id])).content.decode()
     page = Elements(html)
     toolbar = page.picker("stock-photos")["x-data"]
-    app_script = re.search(r"(function composerApp\(\).*?^})", html, re.S | re.M)
-    assert app_script
+    app_scripts = re.findall(r"(function (?:_composer\w+Mixin|composerApp)\(\).*?^})", html, re.S | re.M)
+    assert len(app_scripts) == 3
     helper = Path(__file__).resolve().parents[1] / "static/js/scoped-picker.js"
     result = run(
         ["node"],
         input=helper.read_text()
-        + app_script[1]
+        + "\n".join(app_scripts)
         + """
 const assert = require('node:assert/strict');
 const document = {getElementById: () => ({textContent:'[]'}), querySelector: () => null};

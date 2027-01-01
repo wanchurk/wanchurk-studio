@@ -53,6 +53,10 @@ def _hex_styles(path: str) -> list[str]:
     "template",
     [
         "templates/composer/compose.html",
+        *[
+            str(path.relative_to(REPO))
+            for path in sorted((REPO / "templates/composer/partials").glob("_compose_*.html"))
+        ],
         "templates/client_portal/_client_card.html",
         "templates/approvals/partials/version_diff.html",
     ],

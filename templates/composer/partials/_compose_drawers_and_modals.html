@@ -1,0 +1,312 @@
+{% load i18n %}
+    <!-- ════════════════════════════════════════════════════════════
+         MEDIA PICKER MODAL
+         ════════════════════════════════════════════════════════════ -->
+    <div x-show="showMediaPicker" x-cloak
+         class="fixed inset-0 z-[60] flex items-center justify-center"
+         x-transition:enter="transition ease-out duration-200"
+         x-transition:enter-start="opacity-0"
+         x-transition:enter-end="opacity-100"
+         x-transition:leave="transition ease-in duration-150"
+         x-transition:leave-start="opacity-100"
+         x-transition:leave-end="opacity-0">
+        <div class="absolute inset-0 bg-stone-900/40 backdrop-blur-sm" @click="showMediaPicker = false"></div>
+        <div class="relative bg-white rounded-2xl shadow-xl border border-stone-200 w-[calc(100vw-1rem)] sm:w-[640px] mx-2 sm:mx-0 max-h-[85vh] sm:max-h-[70vh] overflow-hidden"
+             x-transition:enter="transition ease-out duration-200"
+             x-transition:enter-start="opacity-0 scale-95"
+             x-transition:enter-end="opacity-100 scale-100">
+            <div class="px-4 sm:px-6 py-4 border-b border-stone-100 flex items-center justify-between">
+                <h2 class="text-base font-semibold text-stone-900">{% trans "Media Library" %}</h2>
+                <button @click="showMediaPicker = false"
+                        class="w-8 h-8 rounded-lg border border-stone-200 text-stone-400 hover:text-stone-600 hover:border-stone-300 flex items-center justify-center transition-all duration-150 cursor-pointer">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div class="p-4 sm:p-6 overflow-y-auto max-h-[calc(85vh-72px)] sm:max-h-[calc(70vh-72px)]"
+                 hx-get="{% if post %}{% url 'composer:media_picker_post' workspace_id=workspace.id post_id=post.id %}{% else %}{% url 'composer:media_picker' workspace_id=workspace.id %}{% endif %}"
+                 hx-trigger="intersect once"
+                 hx-swap="innerHTML">
+                <div class="flex items-center justify-center py-12 text-stone-400">
+                    <svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════════════════════════════════
+         YOUTUBE THUMBNAIL PICKER MODAL
+         ════════════════════════════════════════════════════════════ -->
+    <div x-show="showThumbnailPicker" x-cloak
+         class="fixed inset-0 z-[60] flex items-center justify-center"
+         x-transition:enter="transition ease-out duration-200"
+         x-transition:enter-start="opacity-0"
+         x-transition:enter-end="opacity-100"
+         x-transition:leave="transition ease-in duration-150"
+         x-transition:leave-start="opacity-100"
+         x-transition:leave-end="opacity-0">
+        <div class="absolute inset-0 bg-stone-900/40 backdrop-blur-sm" @click="showThumbnailPicker = false"></div>
+        <div class="relative bg-white rounded-2xl shadow-xl border border-stone-200 w-[calc(100vw-1rem)] sm:w-[640px] mx-2 sm:mx-0 max-h-[85vh] sm:max-h-[70vh] overflow-hidden">
+            <div class="px-4 sm:px-6 py-4 border-b border-stone-100 flex items-center justify-between">
+                <h2 class="text-base font-semibold text-stone-900">{% trans "Select Thumbnail" %}</h2>
+                <button @click="showThumbnailPicker = false"
+                        class="w-8 h-8 rounded-lg border border-stone-200 text-stone-400 hover:text-stone-600 hover:border-stone-300 flex items-center justify-center transition-all duration-150 cursor-pointer">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div class="p-4 sm:p-6 overflow-y-auto max-h-[calc(85vh-72px)] sm:max-h-[calc(70vh-72px)]"
+                 x-init="$watch('showThumbnailPicker', v => { if (v) htmx.ajax('GET', '{% url "composer:thumbnail_picker" workspace_id=workspace.id %}', { target: $el, swap: 'innerHTML' }) })">
+                <div class="flex items-center justify-center py-12 text-stone-400">
+                    <svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════════════════════════════════
+         UNSPLASH SEARCH MODAL (only rendered when an API key is configured)
+         ════════════════════════════════════════════════════════════ -->
+    {% if unsplash_enabled %}
+    <div x-show="showUnsplashModal" x-cloak
+         class="fixed inset-0 z-[60] flex items-center justify-center"
+         @keydown.escape.window="showUnsplashModal && closeUnsplashModal()"
+         x-transition:enter="transition ease-out duration-200"
+         x-transition:enter-start="opacity-0"
+         x-transition:enter-end="opacity-100"
+         x-transition:leave="transition ease-in duration-150"
+         x-transition:leave-start="opacity-100"
+         x-transition:leave-end="opacity-0">
+        <div class="absolute inset-0 bg-stone-900/40 backdrop-blur-sm" @click="closeUnsplashModal()"></div>
+        <div class="relative bg-white rounded-2xl shadow-xl border border-stone-200 w-[calc(100vw-1rem)] sm:w-[760px] mx-2 sm:mx-0 h-[640px] max-h-[85vh] flex flex-col overflow-hidden"
+             x-transition:enter="transition ease-out duration-200"
+             x-transition:enter-start="opacity-0 scale-95"
+             x-transition:enter-end="opacity-100 scale-100">
+            <div class="px-4 sm:px-6 py-4 border-b border-stone-100 flex items-center gap-3">
+                <span class="w-9 h-9 rounded-lg bg-stone-900 text-white flex items-center justify-center flex-shrink-0">
+                    <svg class="w-4.5 h-4.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 6.75V0h9v6.75h-9zm9 3.75H24V24H0V10.5h7.5v6.75h9V10.5z"/></svg>
+                </span>
+                <div class="min-w-0">
+                    <h2 class="text-base font-semibold text-stone-900">{% trans "Search Unsplash" %}</h2>
+                    <p class="text-xs text-stone-400 truncate">{% trans "Free high-resolution photos &amp;middot; add one or many" %}</p>
+                </div>
+                <button @click="closeUnsplashModal()"
+                        class="ml-auto w-8 h-8 rounded-lg border border-stone-200 text-stone-400 hover:text-stone-600 hover:border-stone-300 flex items-center justify-center transition-all duration-150 cursor-pointer flex-shrink-0">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div class="px-4 sm:px-6 pt-4 space-y-3 flex-shrink-0">
+                <div class="flex items-center gap-2 rounded-xl border-2 border-orange-400/70 focus-within:border-orange-500 transition-colors pl-4 pr-1.5 py-1.5">
+                    <svg class="w-4 h-4 text-stone-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                    <input type="text" x-model="unsplashQuery"
+                           @keydown.enter.prevent="unsplashActiveChip = ''; searchUnsplash()"
+                           placeholder="Search free high-resolution photos…"
+                           class="flex-1 text-sm bg-transparent outline-none border-none placeholder-stone-400 text-stone-900">
+                    <button type="button" @click="unsplashActiveChip = ''; searchUnsplash()"
+                            class="px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors cursor-pointer flex-shrink-0">{% trans "Search" %}</button>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                    <template x-for="chip in unsplashChips" :key="chip">
+                        <button type="button" @click="selectUnsplashChip(chip)"
+                                class="px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer"
+                                :class="unsplashActiveChip === chip ? 'bg-stone-900 text-white' : 'border border-stone-200 text-stone-600 hover:border-stone-300 hover:bg-stone-50'"
+                                x-text="chip"></button>
+                    </template>
+                </div>
+            </div>
+            <div class="flex-1 overflow-y-auto px-4 sm:px-6 pb-4 mt-3 min-h-0">
+                <div x-show="unsplashLoading" class="flex items-center justify-center py-12 text-stone-400">
+                    <svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
+                </div>
+                <div x-show="!unsplashLoading && unsplashError" class="py-12 text-center text-sm text-stone-500" x-text="unsplashError"></div>
+                <div x-show="!unsplashLoading && !unsplashError && !unsplashResults.length" class="py-12 text-center text-sm text-stone-400">
+                    {% trans "No results. Try another search." %}
+                </div>
+                {% include "components/_picker_controls.html" with group="stock-photos" choices="unsplashEligibleIds" selected="unsplashSelected" apply="setUnsplashPicks" limit=unsplash_max_import only %}
+                <p class="mb-2 text-xs text-stone-500">{% trans "Photos per import" %}: {{ unsplash_max_import }}</p>
+                <p x-show="hasVideoAttached" class="mb-2 text-xs text-amber-700">{% trans "You cannot mix images and video in one post." %}</p>
+                <div x-show="!unsplashLoading && !unsplashError" class="columns-2 sm:columns-3 gap-3">
+                    <template x-for="photo in unsplashResults" :key="photo.id">
+                        <button type="button" class="block w-full mb-3 break-inside-avoid relative rounded-lg overflow-hidden cursor-pointer group"
+                             :aria-pressed="unsplashSelected.includes(photo.id)" :aria-label="photo.alt || photo.photographer || photo.id"
+                             :disabled="hasVideoAttached || unsplashImporting || (!unsplashSelected.includes(photo.id) && unsplashSelectedCount >= unsplashMax)"
+                             :class="unsplashSelected.includes(photo.id) ? 'ring-2 ring-inset ring-orange-500' : ''"
+                             @click="toggleUnsplashSelect(photo)">
+                            <img :src="photo.thumb" :alt="photo.alt" loading="lazy"
+                                 class="w-full block" :style="photo.color ? `background:${photo.color}` : ''">
+                            <span class="absolute top-2 right-2 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all"
+                                  :class="unsplashSelected.includes(photo.id) ? 'bg-orange-500 border-orange-500' : 'bg-black/25 border-white/90'">
+                                <svg x-show="unsplashSelected.includes(photo.id)" class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
+                            </span>
+                            <span class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent px-2 pt-4 pb-1.5 text-[10px] text-white truncate opacity-0 group-hover:opacity-100 transition-opacity"
+                                  x-text="photo.photographer + ' / Unsplash'"></span>
+                        </button>
+                    </template>
+                </div>
+            </div>
+            <div class="px-4 sm:px-6 py-4 border-t border-stone-100 flex items-center gap-3 flex-shrink-0">
+                <span class="text-sm text-stone-400"
+                      x-text="unsplashSelectedCount ? interpolate(ngettext('%(count)s photo selected', '%(count)s photos selected', unsplashSelectedCount), {count: unsplashSelectedCount}) : gettext('Select photos to add')"></span>
+                <div class="ml-auto flex items-center gap-2">
+                    <button type="button" @click="closeUnsplashModal()"
+                            class="px-4 py-2 rounded-lg text-sm font-semibold text-stone-600 hover:text-stone-900 transition-colors cursor-pointer">{% trans "Cancel" %}</button>
+                    <button type="button"
+                            :disabled="!unsplashSelectedCount || unsplashImporting"
+                            @click="importUnsplashPhotos()"
+                            class="px-5 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            x-text="unsplashImporting ? gettext('Adding…') : (unsplashSelectedCount > 1 ? interpolate(gettext('Add %(count)s images'), {count: unsplashSelectedCount}) : gettext('Add images'))"></button>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- ════════════════════════════════════════════════════════════
+         FRAME PICKER MODAL (YouTube thumbnail / TikTok cover)
+         ════════════════════════════════════════════════════════════ -->
+    <div x-show="showFramePicker" x-cloak
+         class="fixed inset-0 z-[60] flex items-center justify-center"
+         @keydown.escape.window="showFramePicker && closeFramePicker()"
+         x-transition:enter="transition ease-out duration-200"
+         x-transition:enter-start="opacity-0"
+         x-transition:enter-end="opacity-100"
+         x-transition:leave="transition ease-in duration-150"
+         x-transition:leave-start="opacity-100"
+         x-transition:leave-end="opacity-0">
+        <div class="absolute inset-0 bg-stone-900/40 backdrop-blur-sm" @click="closeFramePicker()"></div>
+        <div class="relative bg-white rounded-2xl shadow-xl border border-stone-200 w-[calc(100vw-1rem)] sm:w-[720px] mx-2 sm:mx-0 max-h-[90vh] flex flex-col overflow-hidden"
+             x-transition:enter="transition ease-out duration-200"
+             x-transition:enter-start="opacity-0 scale-95"
+             x-transition:enter-end="opacity-100 scale-100">
+            <div class="px-4 sm:px-6 py-4 border-b border-stone-100 flex items-center justify-between">
+                <div>
+                    <h2 class="text-base font-semibold text-stone-900">{% trans "Choose thumbnail from video" %}</h2>
+                    <p class="text-xs text-stone-400">{% trans "Scrub to the frame you want, then grab it" %}</p>
+                </div>
+                <button @click="closeFramePicker()"
+                        class="w-8 h-8 rounded-lg border border-stone-200 text-stone-400 hover:text-stone-600 hover:border-stone-300 flex items-center justify-center transition-all duration-150 cursor-pointer flex-shrink-0">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div class="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-3">
+                <div class="relative bg-black rounded-xl overflow-hidden aspect-video">
+                    <video x-ref="frameVideo"
+                           :src="frameVideoUrl"
+                           class="w-full h-full object-contain"
+                           muted playsinline preload="metadata"
+                           @loadedmetadata="frameDuration = $el.duration"
+                           @timeupdate="frameCurrentTime = $el.currentTime"></video>
+                    <span class="absolute top-3 right-3 px-2 py-1 rounded bg-black/70 text-white text-xs font-mono tabular-nums"
+                          x-text="formatTimecode(frameCurrentTime) + ' / ' + formatTimecode(frameDuration)"></span>
+                </div>
+                <input type="range" min="0" :max="frameDuration || 0" step="0.04"
+                       :value="frameCurrentTime"
+                       @input="frameCurrentTime = parseFloat($event.target.value); if ($refs.frameVideo) $refs.frameVideo.currentTime = frameCurrentTime"
+                       class="w-full accent-orange-500 cursor-pointer">
+                <div x-show="filmstripLoading" class="flex items-center justify-center py-3 text-stone-400">
+                    <svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
+                </div>
+                <p x-show="!filmstripLoading && filmstripError" class="text-[11px] text-stone-400 text-center" x-text="filmstripError"></p>
+                <div x-show="filmstrip.length" class="flex gap-1.5 overflow-x-auto pb-1">
+                    <template x-for="(frame, idx) in filmstrip" :key="idx">
+                        <button type="button"
+                                class="flex-shrink-0 rounded-md overflow-hidden border-2 transition-colors cursor-pointer"
+                                :class="Math.abs(frameCurrentTime - frame.time) < (frameDuration / 16) ? 'border-orange-500' : 'border-transparent hover:border-orange-300'"
+                                @click="frameCurrentTime = frame.time; if ($refs.frameVideo) $refs.frameVideo.currentTime = frame.time">
+                            <img :src="frame.dataUrl" class="w-[76px] aspect-video object-cover block" :alt="interpolate(gettext('Frame at %(timecode)s'), {timecode: formatTimecode(frame.time)}, true)">
+                        </button>
+                    </template>
+                </div>
+            </div>
+            <div class="px-4 sm:px-6 py-4 border-t border-stone-100 flex items-center gap-3 flex-shrink-0">
+                <p x-show="frameError" class="text-xs text-red-500 flex-1" x-text="frameError"></p>
+                <span x-show="!frameError" class="text-sm text-stone-400">
+                    {% trans "Frame at" %} <span class="font-mono font-semibold text-stone-700 tabular-nums" x-text="formatTimecode(frameCurrentTime)"></span>
+                </span>
+                <div class="ml-auto flex items-center gap-2">
+                    <button type="button" @click="closeFramePicker()"
+                            class="px-4 py-2 rounded-lg text-sm font-semibold text-stone-600 hover:text-stone-900 transition-colors cursor-pointer">{% trans "Cancel" %}</button>
+                    <button type="button"
+                            :disabled="frameCapturing"
+                            @click="captureFrame()"
+                            class="px-5 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5">
+                        <svg x-show="!frameCapturing" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                        <span x-text="frameCapturing ? gettext('Saving…') : gettext('Use this frame')"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Save toast -->
+    <div class="toast-saved" role="status" x-show="showSaveToast" x-cloak
+         x-transition:enter="transition ease-out duration-300"
+         x-transition:enter-start="opacity-0 translate-y-4"
+         x-transition:enter-end="opacity-100 translate-y-0"
+         x-transition:leave="transition ease-in duration-200"
+         x-transition:leave-start="opacity-100 translate-y-0"
+         x-transition:leave-end="opacity-0 translate-y-4">
+        <span class="flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 text-emerald-400" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>
+            {% trans "Post saved" %}
+        </span>
+    </div>
+
+
+
+    {% if is_edit %}
+    <!-- Delete Confirmation Modal -->
+    <div x-data="{ showDeleteModal: false, deleting: false }" style="display: contents;"
+         @open-delete-modal.window="showDeleteModal = true">
+        <div x-show="showDeleteModal" x-cloak class="fixed inset-0 z-[60] flex items-center justify-center"
+             @keydown.escape.window="showDeleteModal = false">
+            <div class="fixed inset-0 bg-black/30 backdrop-blur-sm" @click="showDeleteModal = false"
+                 x-show="showDeleteModal"
+                 x-transition:enter="transition ease-out duration-150"
+                 x-transition:enter-start="opacity-0"
+                 x-transition:enter-end="opacity-100"
+                 x-transition:leave="transition ease-in duration-100"
+                 x-transition:leave-start="opacity-100"
+                 x-transition:leave-end="opacity-0"></div>
+            <div class="relative bg-white rounded-2xl shadow-xl border border-stone-200 p-6 w-full max-w-sm mx-4"
+                 x-show="showDeleteModal"
+                 x-transition:enter="transition ease-out duration-150"
+                 x-transition:enter-start="opacity-0 scale-95"
+                 x-transition:enter-end="opacity-100 scale-100"
+                 x-transition:leave="transition ease-in duration-100"
+                 x-transition:leave-start="opacity-100 scale-100"
+                 x-transition:leave-end="opacity-0 scale-95">
+                <div class="text-center">
+                    <div class="w-12 h-12 mx-auto rounded-full bg-red-50 flex items-center justify-center mb-4">
+                        <svg class="w-6 h-6 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                    </div>
+                    <h3 class="text-base font-semibold text-stone-900 mb-1">{% trans "Delete post?" %}</h3>
+                    <p class="text-sm text-stone-500 mb-6">{% trans "This action cannot be undone. The post and all associated data will be permanently removed." %}</p>
+                </div>
+                <div class="flex gap-3">
+                    <button @click="showDeleteModal = false"
+                            class="flex-1 px-4 py-2 text-sm font-semibold text-stone-700 bg-stone-100 rounded-full hover:bg-stone-200 transition-colors cursor-pointer">
+                        {% trans "Cancel" %}
+                    </button>
+                    <button :disabled="deleting"
+                            @click="
+                                deleting = true;
+                                const deleteUrl = '{% url 'composer:post_delete' workspace.id post.id %}' + window.location.search;
+                                fetch(deleteUrl, {
+                                    method: 'POST',
+                                    headers: { 'X-CSRFToken': '{{ csrf_token }}' }
+                                }).then(resp => {
+                                    if (resp.ok) {
+                                        window.location.href = '{% url "calendar:calendar" workspace_id=workspace.id %}';
+                                    } else {
+                                        deleting = false;
+                                    }
+                                }).catch(() => { deleting = false; });
+                            "
+                            :class="deleting && 'opacity-50 cursor-not-allowed'"
+                            class="flex-1 px-4 py-2 text-sm font-semibold text-white bg-red-500 rounded-full hover:bg-red-600 transition-colors cursor-pointer">
+                        <span x-text="deleting ? gettext('Deleting...') : gettext('Delete')"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}

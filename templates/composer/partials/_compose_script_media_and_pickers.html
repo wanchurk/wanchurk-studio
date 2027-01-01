@@ -1,0 +1,428 @@
+<script nonce="{{ request.csp_nonce }}">
+function _composerMediaAndPickersMixin() {
+    return {
+        init() {
+            const composer = document.getElementById('composer-form');
+            const sheet = composer?.elements.namedItem('composer_sheet')?.value;
+            // A protected media action already rendered its local recovery notice.
+            // Leave ordinary HTTP errors to the app shell, including failures of unrelated controls.
+            document.body.addEventListener('htmx:responseError', event => {
+                const xhr = event.detail?.xhr;
+                if (xhr?.status === 403 && xhr.getResponseHeader('X-Composer-Notice') === 'protected-media'
+                    && document.querySelector('#bb-toast-host .bb-toast')) {
+                    event.stopPropagation();
+                }
+            }, true);
+            // Keep pre-save picker requests out of workspace-wide session staging.
+            document.body.addEventListener('htmx:configRequest', e => {
+                if (sheet && e.detail.path?.startsWith('{% url "composer:compose" workspace_id=workspace.id %}')) {
+                    e.detail.headers['X-Composer-Sheet'] = sheet;
+                    e.detail.headers['X-Composer-Targets'] = this.selectedAccounts.join(',');
+                    // The picker can outlive a swap. Read only this document's
+                    // current pending thumbnails, never the workspace session.
+                    if (e.detail.path.endsWith('/attach-pending-media/')) {
+                        const ids = document.querySelectorAll('#media-list input[name=pending_media_ids]');
+                        if (ids.length) e.detail.parameters.pending_media_ids = Array.from(ids, input => input.value);
+                    }
+                    if (e.detail.path.endsWith('/attach-media/') && document.getElementById('replace-missing-media')?.checked) {
+                        e.detail.parameters.replace_missing_media = '1';
+                    }
+                }
+            });
+            document.body.addEventListener('htmx:beforeRequest', e => {
+                const elem = e.detail.elt;
+                if (elem !== composer && elem.id !== 'autosave-trigger') return;
+                // Also guard keyboard submissions and the timer before Alpine updates the buttons.
+                if (this.coverBusy || this.coverFailed) {
+                    e.preventDefault();
+                    return;
+                }
+                if (document.querySelector('#media-list [id^="upload-"], .htmx-request[hx-target="#media-list"]') || this.unsplashImporting) {
+                    e.preventDefault();
+                    if (elem === composer) this.formError = '{% if ui_is_zh %}请等待附件处理完成，再提交。{% else %}Wait for attachments to finish before submitting.{% endif %}';
+                }
+            });
+            // Initialize overrides map
+            this.selectedAccounts.forEach(id => {
+                this.overrides[id] = Object.prototype.hasOwnProperty.call(this.channelCaptions, id)
+                    || Object.prototype.hasOwnProperty.call(this.channelTitles, id)
+                    || Boolean(this.youtubeOverrides[id]);
+                this.advancedOpen[id] = false;
+                if (!this.platformExtras[id]) this.platformExtras[id] = {};
+            });
+
+            // Listen for thumbnail selection events dispatched from the picker
+            this.$watch('platformExtras', () => this.resetYouTubeReview({name:'yt_thumbnail_'}));
+            this.$root.addEventListener('thumbnail-selected', (e) => {
+                const accId = this.thumbnailPickerAccId;
+                if (!accId || this.thumbnailUploading[accId]) return;
+                this.showThumbnailPicker = false;
+                this.thumbnailPickerAccId = null;
+                // A cover is not a post attachment. Wait for the server to
+                // retain the selected original before changing the form.
+                const fd = new FormData();
+                fd.append('pick_image_id', e.detail.assetId);
+                this._requestThumbnail(accId, fd, e.detail.assetId).catch(() => {});
+            });
+
+            // Trigger preview on page load for existing posts
+            if (this.selectedAccounts.length > 0) {
+                this.$nextTick(() => this.triggerPreviewUpdate());
+            }
+
+            // Listen for autosaved events to capture the post ID on first save
+            // This prevents duplicate drafts by reusing the same post on subsequent autosaves
+            document.body.addEventListener('autosaved', (e) => {
+                const detail = e.detail || {};
+                if (detail.postId && detail.isNew) {
+                    const page = document.getElementById('tt08-page');
+                    if (page && detail.inboxPage) {
+                        page.value = detail.inboxPage;
+                        page.dataset.bound = detail.postId;
+                    }
+                    this.autosavedPostId = detail.postId;
+                    if (detail.reopen) window.history.replaceState(window.history.state, '', detail.reopen);
+                    // The picker may already be in the DOM. Its hx-include reads this field at click time.
+                    const savedTarget = document.querySelector('[name=_autosave_post_id]');
+                    if (savedTarget) savedTarget.value = detail.postId;
+                    // Update the autosave trigger URL to use the edit endpoint
+                    const trigger = document.getElementById('autosave-trigger');
+                    if (trigger) {
+                        const editUrl = `/workspace/{{ workspace.id }}/compose/${detail.postId}/autosave/`;
+                        trigger.setAttribute('hx-post', editUrl);
+                        htmx.process(trigger);
+                    }
+                    // Also update the main form's action URL
+                    const form = document.getElementById('composer-form');
+                    if (form) {
+                        const editSaveUrl = `/workspace/{{ workspace.id }}/compose/${detail.postId}/save/`;
+                        form.setAttribute('hx-post', editSaveUrl);
+                        htmx.process(form);
+                    }
+                    // Update upload URL to attach media to the post directly
+                    this.uploadUrl = `/workspace/{{ workspace.id }}/compose/${detail.postId}/upload-media/`;
+                }
+            });
+
+            // Track whether a video is attached (enables "Choose from video").
+            // #media-list mutates outside Alpine, so poll it on the events that
+            // change it: previewUpdate fires after uploads/imports, and htmx
+            // swaps #media-list when media is removed.
+            let reviewedMedia;
+            const syncVideoAttached = () => {
+                const thumbs = Array.from(document.querySelectorAll('#media-list .media-thumb'));
+                const media = thumbs.map(thumb => thumb.querySelector('[data-asset-id]')?.dataset.assetId || thumb.querySelector('img,video')?.getAttribute('src') || '').join('|');
+                if (reviewedMedia !== undefined && reviewedMedia !== media) this.resetYouTubeReview({name:'yt_media_'});
+                reviewedMedia = media;
+                const videoCount = thumbs.filter(thumb => thumb.querySelector('video')).length;
+                this.hasMediaAttached = thumbs.length > 0;
+                this.hasVideoAttached = videoCount > 0;
+                this.hasPrimaryVideo = Boolean(thumbs[0]?.querySelector('video'));
+                this.hasSingleVideoAttached = thumbs.length === 1 && videoCount === 1;
+            };
+            this.$nextTick(syncVideoAttached);
+            document.body.addEventListener('previewUpdate', syncVideoAttached);
+            document.body.addEventListener('mediaReplaced', () => {
+                document.getElementById('missing-media-notice')?.remove();
+            });
+            document.body.addEventListener('htmx:afterSwap', (e) => {
+                if (e.target && e.target.id === 'media-list') syncVideoAttached();
+            });
+        },
+
+        openThumbnailPicker(accId) {
+            if (this.thumbnailUploading[accId]) return;
+            this.thumbnailPickerAccId = accId;
+            this.showThumbnailPicker = true;
+        },
+
+        setAccountCover(accId, assetId, url) {
+            delete this.thumbnailFailed[accId];
+            const prefix = this.charLimits[accId]?.platform === 'pinterest' ? 'cover_image' : 'thumbnail';
+            if (!this.platformExtras[accId]) this.platformExtras[accId] = {};
+            const extra = this.platformExtras[accId];
+            if (assetId) {
+                extra[prefix + '_asset_id'] = assetId;
+                extra[prefix + '_url'] = url;
+            } else {
+                delete extra[prefix + '_asset_id'];
+                delete extra[prefix + '_url'];
+            }
+        },
+
+        clearThumbnail(accId) {
+            if (this.thumbnailUploading[accId]) return;
+            this.setAccountCover(accId, null, null);
+        },
+
+        triggerThumbnailUpload(accId) {
+            if (this.thumbnailUploading[accId]) return;
+            const input = this.$root.querySelector(
+                `input.thumb-upload-input[data-thumb-upload-for="${accId}"]`
+            );
+            if (input) input.click();
+        },
+
+        uploadThumbnail(accId, event) {
+            const file = event.target.files && event.target.files[0];
+            event.target.value = '';
+            if (!file) return;
+            if (!file.type.startsWith('image/')) {
+                this.thumbnailFailed[accId] = true;
+                return;
+            }
+            this._uploadThumbnailBlob(accId, file).catch(() => {});
+        },
+
+        handleThumbnailDrop(accId, event) {
+            const file = event.dataTransfer.files && event.dataTransfer.files[0];
+            if (!file) return;
+            if (!file.type.startsWith('image/')) {
+                this.thumbnailFailed[accId] = true;
+                return;
+            }
+            this._uploadThumbnailBlob(accId, file).catch(() => {});
+        },
+
+        _uploadThumbnailBlob(accId, fileOrBlob, filename) {
+            const fd = new FormData();
+            fd.append('file', fileOrBlob, filename || fileOrBlob.name);
+            return this._requestThumbnail(accId, fd);
+        },
+
+        _requestThumbnail(accId, fd, expectedId = null) {
+            if (this.thumbnailUploading[accId]) return Promise.reject(new Error('Upload pending'));
+            this.thumbnailUploading[accId] = true;
+            delete this.thumbnailFailed[accId];
+            this.formError = '';
+            const csrf = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
+            return fetch('{% url "composer:thumbnail_upload" workspace_id=workspace.id %}', {
+                method: 'POST',
+                headers: { 'X-CSRFToken': csrf },
+                body: fd,
+            })
+                .then(r => r.ok ? r.json() : r.json().then(e => Promise.reject(e)))
+                .then(data => {
+                    if (!data.asset_id || !data.url || (expectedId && data.asset_id !== expectedId)) {
+                        throw new Error('Invalid cover response');
+                    }
+                    this.setAccountCover(accId, data.asset_id, data.url);
+                    return data;
+                })
+                .catch(err => {
+                    // A single persistent localized notice includes retry and recovery.
+                    this.thumbnailFailed[accId] = true;
+                    return Promise.reject(err);
+                })
+                .finally(() => {
+                    this.thumbnailUploading[accId] = false;
+                });
+        },
+
+        // Point every selected YouTube account's thumbnail at a freshly added
+        // image. Shared by the file-upload and Unsplash-import paths.
+        _applyYoutubeThumbnail(assetId, url) {
+            if (!assetId || !url) return;
+            this.selectedAccounts.forEach(accId => {
+                if (this.charLimits[accId]?.platform === 'youtube') {
+                    if (!this.platformExtras[accId]) this.platformExtras[accId] = {};
+                    this.platformExtras[accId].thumbnail_asset_id = assetId;
+                    this.platformExtras[accId].thumbnail_url = url;
+                }
+            });
+        },
+
+        uploadUrl: '{% if post %}{% url "composer:upload_media_post" workspace_id=workspace.id post_id=post.id %}{% else %}{% url "composer:upload_media" workspace_id=workspace.id %}{% endif %}',
+
+        handleFileDrop(event) {
+            const files = event.dataTransfer.files;
+            if (files.length > 0) {
+                this.processFiles(Array.from(files));
+            }
+        },
+
+        handleFileSelect(event) {
+            const files = event.target.files;
+            if (files.length > 0) {
+                this.processFiles(Array.from(files));
+                event.target.value = '';
+            }
+        },
+
+        uploadQueue: [],
+        isUploading: false,
+
+        processFiles(files) {
+            const videos = files.filter(f => f.type.startsWith('video/'));
+            const images = files.filter(f => f.type.startsWith('image/'));
+
+            if (videos.length > 1) {
+                alert(gettext('Only one video file can be uploaded at a time.'));
+                return;
+            }
+
+            if (videos.length === 1 && images.length > 0) {
+                alert(gettext('You cannot mix images and video. Please upload either images or a single video.'));
+                return;
+            }
+
+            for (const file of files) {
+                this.uploadQueue.push(file);
+            }
+            this._processQueue();
+        },
+
+        _processQueue() {
+            if (this.isUploading || this.uploadQueue.length === 0) return;
+            this.isUploading = true;
+            const file = this.uploadQueue.shift();
+            this.uploadFile(file);
+        },
+
+        uploadFile(file) {
+            const mediaList = document.getElementById('media-list');
+            const thumbId = 'upload-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+
+            // Create instant thumbnail with progress overlay
+            const thumb = document.createElement('div');
+            thumb.className = 'media-thumb';
+            thumb.id = thumbId;
+            thumb.innerHTML = `
+                <div class="w-full h-full bg-stone-100 flex items-center justify-center"></div>
+                <div class="upload-overlay">
+                    <svg width="28" height="28" viewBox="0 0 36 36">
+                        <circle cx="18" cy="18" r="14" fill="none" stroke="rgba(255,255,255,0.25)" stroke-width="3"/>
+                        <circle class="upload-progress-ring" cx="18" cy="18" r="14" fill="none" stroke="white" stroke-width="3"
+                                stroke-dasharray="87.96" stroke-dashoffset="87.96"
+                                stroke-linecap="round" transform="rotate(-90 18 18)"/>
+                    </svg>
+                </div>`;
+            mediaList.appendChild(thumb);
+
+            // Show local preview
+            if (file.type.startsWith('image/')) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const img = document.createElement('img');
+                    img.src = e.target.result;
+                    const placeholder = thumb.querySelector('.bg-stone-100');
+                    if (placeholder) placeholder.replaceWith(img);
+                };
+                reader.readAsDataURL(file);
+            } else if (file.type.startsWith('video/')) {
+                const video = document.createElement('video');
+                video.src = URL.createObjectURL(file);
+                video.className = 'w-full h-full object-cover';
+                video.muted = true;
+                video.preload = 'metadata';
+                video.currentTime = 0.5;
+                const placeholder = thumb.querySelector('.bg-stone-100');
+                if (placeholder) placeholder.replaceWith(video);
+            }
+
+            // Upload with progress tracking
+            const self = this;
+            const formData = new FormData();
+            formData.append('file', file);
+            const inboxPage = document.getElementById('tt08-page');
+            if (inboxPage) formData.append(inboxPage.name, inboxPage.value);
+            const pendingPicks = Array.from(document.querySelectorAll('#media-list input[name=pending_media_ids]'));
+            pendingPicks.forEach(input => formData.append('pending_media_ids', input.value));
+            const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value
+                || document.cookie.match(/csrftoken=([^;]+)/)?.[1] || '';
+
+            const xhr = new XMLHttpRequest();
+            const ring = thumb.querySelector('.upload-progress-ring');
+            const circumference = 87.96;
+
+            xhr.upload.addEventListener('progress', function(e) {
+                if (e.lengthComputable) {
+                    const pct = e.loaded / e.total;
+                    ring.style.strokeDashoffset = circumference * (1 - pct);
+                }
+            });
+
+            xhr.addEventListener('load', function() {
+                self.isUploading = false;
+                if (xhr.status >= 200 && xhr.status < 300) {
+                    // The returned saved thumbnails replace only this upload's picks.
+                    if (xhr.getResponseHeader('X-Promoted-Picks') === '1') {
+                        pendingPicks.forEach(input => input.closest('.media-thumb')?.remove());
+                    }
+                    // Replace the upload placeholder with the server-rendered thumb
+                    thumb.insertAdjacentHTML('afterend', xhr.responseText);
+                    const inserted = thumb.nextElementSibling;
+                    thumb.remove();
+                    if (inserted && window.htmx) {
+                        window.htmx.process(inserted.parentElement);
+                    }
+                    if (self.autosavedPostId && !self.uploadUrl.includes(self.autosavedPostId)) {
+                        self.uploadUrl = `/workspace/{{ workspace.id }}/compose/${self.autosavedPostId}/upload-media/`;
+                    }
+                    // Auto-set YouTube thumbnail to latest uploaded image
+                    if (file.type.startsWith('image/')) {
+                        self._applyYoutubeThumbnail(
+                            xhr.getResponseHeader('X-Uploaded-Asset-Id'),
+                            xhr.getResponseHeader('X-Uploaded-Asset-Url'),
+                        );
+                    }
+                    document.body.dispatchEvent(new CustomEvent('previewUpdate'));
+                } else {
+                    if (xhr.status === 403) {
+                        try { self.formError = JSON.parse(xhr.responseText).error || ''; } catch { /* HTML denial */ }
+                    }
+                    if (xhr.status === 403 && xhr.getResponseHeader('X-Composer-Notice') === 'protected-media') {
+                        // A policy refusal isn't a failed transfer. Keep the real
+                        // attachments visible and don't offer a retry on this post.
+                        const video = thumb.querySelector('video');
+                        if (video?.src?.startsWith('blob:')) URL.revokeObjectURL(video.src);
+                        thumb.remove();
+                    } else {
+                        self._showUploadError(thumb, file);
+                    }
+                }
+                self._processQueue();
+            });
+
+            xhr.addEventListener('error', function() {
+                self.isUploading = false;
+                self._showUploadError(thumb, file);
+                self._processQueue();
+            });
+
+            xhr.open('POST', this.uploadUrl);
+            xhr.setRequestHeader('X-Composer-Sheet', document.querySelector('[name=composer_sheet]')?.value || '');
+            xhr.setRequestHeader('X-Composer-Targets', this.selectedAccounts.join(','));
+            xhr.setRequestHeader('X-CSRFToken', csrfToken);
+            xhr.send(formData);
+        },
+
+        _showUploadError(thumb, file) {
+            const self = this;
+            thumb.classList.add('upload-failed');
+            const overlay = thumb.querySelector('.upload-overlay');
+            if (overlay) overlay.remove();
+            thumb.insertAdjacentHTML('beforeend', `
+                <button type="button" class="retry-btn">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                    Retry
+                </button>`);
+            const retryBtn = thumb.querySelector('.retry-btn');
+            retryBtn.addEventListener('click', function(e) {
+                e.stopPropagation();
+                thumb.remove();
+                self.uploadFile(file);
+            });
+            // Add remove button
+            thumb.insertAdjacentHTML('beforeend', `
+                <button type="button" class="remove-btn" style="z-index:4;">
+                    <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>`);
+            thumb.querySelector('.remove-btn').addEventListener('click', function(e) {
+                e.stopPropagation();
+                thumb.remove();
+            });
+        }
+    };
+}
+</script>

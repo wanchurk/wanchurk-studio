@@ -1,0 +1,407 @@
+<script nonce="{{ request.csp_nonce }}">
+function _composerFramesAndSubmitMixin() {
+    return {
+        // ── Frame picker ────────────────────────────────────────────
+        formatTimecode(seconds) {
+            const s = Math.max(0, Math.floor(seconds || 0));
+            const h = String(Math.floor(s / 3600)).padStart(2, '0');
+            const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+            const sec = String(s % 60).padStart(2, '0');
+            return `${h}:${m}:${sec}`;
+        },
+
+        openFramePicker(accId, mode = 'upload') {
+            const attached = document.querySelector('#media-list video');
+            if (!attached) return;
+            // Prefer the same-origin stream: S3/R2 signed URLs are cross-origin
+            // and (without bucket CORS) would taint the capture canvas.
+            const assetId = attached.dataset.assetId;
+            this.frameAssetId = assetId || null;
+            const url = assetId
+                ? `/workspace/{{ workspace.id }}/compose/media-stream/${assetId}/`
+                : attached.getAttribute('src').split('#')[0];
+            this.frameVideoUrl = url;
+            // crossorigin only helps when the file is actually cross-origin
+            // (e.g. S3); on same-origin media it is unnecessary.
+            this.frameVideoCors = new URL(url, location.href).origin !== location.origin;
+            this.framePickerAccId = accId;
+            this.framePickerMode = mode;
+            this.frameDuration = 0;
+            this.frameCurrentTime = 0;
+            this.filmstrip = [];
+            this.filmstripError = '';
+            this.frameError = '';
+            this.showFramePicker = true;
+            this.$nextTick(() => {
+                const v = this.$refs.frameVideo;
+                if (v && this.frameVideoCors) v.setAttribute('crossorigin', 'anonymous');
+                // Reopening keeps the loaded video, so loadedmetadata won't
+                // re-fire - sync duration/position from the element directly.
+                if (v && v.readyState >= 1) {
+                    this.frameDuration = v.duration;
+                    this.frameCurrentTime = v.currentTime;
+                }
+                this._generateFilmstrip();
+            });
+        },
+
+        closeFramePicker() {
+            this.showFramePicker = false;
+            this.framePickerAccId = null;
+            this._filmstripRun = (this._filmstripRun || 0) + 1;
+            const v = this.$refs && this.$refs.frameVideo;
+            if (v) v.pause();
+        },
+
+        _generateFilmstrip() {
+            // Token cancels in-flight generation when the picker is closed or
+            // reopened, so a slow run can't append stale frames.
+            const run = (this._filmstripRun = (this._filmstripRun || 0) + 1);
+            this.filmstrip = [];
+            this.filmstripError = '';
+            this.filmstripLoading = true;
+
+            // Fast path: let the server extract frames with ffmpeg (it seeks
+            // each frame via byte ranges, so we only download ~8 small JPEGs).
+            // Fall back to client-side extraction if it's unavailable.
+            if (this.frameAssetId) {
+                fetch(`/workspace/{{ workspace.id }}/compose/media-filmstrip/${this.frameAssetId}/`)
+                    .then(r => r.ok ? r.json() : Promise.reject(r))
+                    .then(data => {
+                        if (run !== this._filmstripRun) return;
+                        if (data.frames && data.frames.length) {
+                            this.filmstrip = data.frames;
+                            this.filmstripLoading = false;
+                        } else {
+                            this._generateFilmstripClient(run);
+                        }
+                    })
+                    .catch(() => {
+                        if (run !== this._filmstripRun) return;
+                        this._generateFilmstripClient(run);
+                    });
+                return;
+            }
+            this._generateFilmstripClient(run);
+        },
+
+        _generateFilmstripClient(run) {
+            const url = this.frameVideoUrl;
+            const cors = this.frameVideoCors;
+            const COUNT = 8;
+            const CONCURRENCY = 4;
+            const cancelled = () => run !== this._filmstripRun;
+
+            // preload="metadata" (not "auto") so a worker only fetches the byte
+            // ranges its seeks actually need instead of buffering the whole file.
+            const newVideo = () => {
+                const v = document.createElement('video');
+                v.muted = true;
+                v.preload = 'metadata';
+                v.playsInline = true;
+                if (cors) v.crossOrigin = 'anonymous';
+                v.src = url;
+                return v;
+            };
+            const ready = (v) => new Promise((resolve, reject) => {
+                if (v.readyState >= 1) return resolve();
+                v.addEventListener('loadedmetadata', () => resolve(), { once: true });
+                v.addEventListener('error', () => reject(new Error('load failed')), { once: true });
+            });
+            const seekGrab = (v, t) => new Promise((resolve, reject) => {
+                v.addEventListener('seeked', () => {
+                    try {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = 160;
+                        canvas.height = 90;
+                        canvas.getContext('2d').drawImage(v, 0, 0, 160, 90);
+                        // toDataURL throws SecurityError on a tainted canvas
+                        resolve(canvas.toDataURL('image/jpeg', 0.6));
+                    } catch (e) {
+                        reject(e);
+                    }
+                }, { once: true });
+                v.addEventListener('error', () => reject(new Error('seek failed')), { once: true });
+                v.currentTime = t;
+            });
+
+            // Prime one element to learn the duration, then fan out a pool of
+            // workers that each own a video element and pull timestamps from a
+            // shared cursor. Because seeks fetch via byte ranges, running a few
+            // in parallel overlaps their round-trips instead of doing all 8
+            // back-to-back.
+            const primer = newVideo();
+            ready(primer)
+                .then(async () => {
+                    if (cancelled()) return;
+                    const duration = primer.duration || this.frameDuration || 0;
+                    const times = Array.from({ length: COUNT }, (_, i) => duration * (i + 0.5) / COUNT);
+                    const results = new Array(COUNT);
+                    let cursor = 0;
+                    let fatal = false;
+
+                    const worker = async (v, alreadyReady) => {
+                        if (!alreadyReady) await ready(v);
+                        while (!cancelled() && cursor < times.length && !fatal) {
+                            const i = cursor++;
+                            try {
+                                results[i] = { time: times[i], dataUrl: await seekGrab(v, times[i]) };
+                            } catch (e) {
+                                fatal = true;
+                            }
+                        }
+                        v.removeAttribute('src');
+                        v.load();
+                    };
+
+                    const pool = [worker(primer, true)];
+                    for (let i = 1; i < Math.min(CONCURRENCY, COUNT); i++) {
+                        pool.push(worker(newVideo(), false));
+                    }
+                    await Promise.all(pool);
+                    if (cancelled()) return;
+
+                    const frames = results.filter(Boolean);
+                    if (!frames.length) {
+                        this.filmstripError = gettext('Frame previews unavailable for this video — use the scrubber instead.');
+                    } else {
+                        this.filmstrip = frames;
+                    }
+                    this.filmstripLoading = false;
+                })
+                .catch(() => {
+                    if (cancelled()) return;
+                    this.filmstripLoading = false;
+                    this.filmstripError = gettext('Could not load video frames.');
+                });
+        },
+
+        captureFrame() {
+            const v = this.$refs.frameVideo;
+            if (!v || !v.videoWidth) {
+                this.frameError = gettext('Video is still loading — try again in a moment.');
+                return;
+            }
+            v.pause();
+            this.frameCapturing = true;
+            this.frameError = '';
+            const accId = this.framePickerAccId;
+            const canvas = document.createElement('canvas');
+            canvas.width = v.videoWidth;
+            canvas.height = v.videoHeight;
+            try {
+                canvas.getContext('2d').drawImage(v, 0, 0);
+                if (this.framePickerMode === 'timestamp') {
+                    // TikTok: the API picks the cover by timestamp; the capture
+                    // is only a local preview. Downscale it before storing in
+                    // reactive state so a 4K frame isn't held as a multi-MB
+                    // data URL for the rest of the session.
+                    if (!this.platformExtras[accId]) this.platformExtras[accId] = {};
+                    this.platformExtras[accId].video_cover_timestamp_ms = Math.round(v.currentTime * 1000);
+                    try {
+                        const pw = 480;
+                        const ph = Math.round(pw * (v.videoHeight / v.videoWidth));
+                        const pc = document.createElement('canvas');
+                        pc.width = pw;
+                        pc.height = ph;
+                        pc.getContext('2d').drawImage(v, 0, 0, pw, ph);
+                        this.tiktokCoverPreview[accId] = pc.toDataURL('image/jpeg', 0.7);
+                    } catch (e) {
+                        delete this.tiktokCoverPreview[accId];
+                    }
+                    this.frameCapturing = false;
+                    this.closeFramePicker();
+                    return;
+                }
+                canvas.toBlob((blob) => {
+                    if (!blob) {
+                        this.frameCapturing = false;
+                        this.frameError = gettext('Could not capture this frame.');
+                        return;
+                    }
+                    const name = 'video-frame-' + this.formatTimecode(v.currentTime).replaceAll(':', '-') + '.jpg';
+                    this._uploadThumbnailBlob(accId, blob, name)
+                        .then(() => { this.closeFramePicker(); })
+                        .catch(() => {})
+                        .finally(() => { this.frameCapturing = false; });
+                }, 'image/jpeg', 0.9);
+            } catch (e) {
+                this.frameCapturing = false;
+                this.frameError = gettext('Cannot capture frames from this video (cross-origin storage). Upload a thumbnail instead.');
+            }
+        },
+
+        clearTiktokCover(accId) {
+            delete this.tiktokCoverPreview[accId];
+            if (this.platformExtras[accId]) {
+                delete this.platformExtras[accId].video_cover_timestamp_ms;
+            }
+        },
+
+        saveDraft() {
+            const form = document.getElementById('composer-form');
+            const actionInput = document.createElement('input');
+            actionInput.type = 'hidden';
+            actionInput.name = 'action';
+            actionInput.value = 'save_draft';
+            form.appendChild(actionInput);
+            htmx.trigger(form, 'submit');
+            actionInput.remove();
+        },
+
+        onFormSaved(event) {
+            // Only react to the form's own submit, not htmx requests bubbling from
+            // child elements (e.g. the pending-media remove button).
+            if (event.detail.elt !== event.currentTarget) return;
+            const xhr = event.detail.xhr;
+            if (event.detail.successful) {
+                const action = event.detail.requestConfig?.parameters?.action;
+                if (action === 'schedule' || action === 'publish_now' || action === 'add_to_queue' || action === 'add_to_queue_priority') {
+                    // Redirect to calendar after scheduling/publishing/queuing
+                    window.location.href = '{% url "calendar:calendar" workspace_id=workspace.id %}';
+                    return;
+                }
+                this.formError = '';
+                if (!this.autosavedPostId) {
+                    const saved = JSON.parse(xhr.getResponseHeader('HX-Trigger') || '{}')?.postSaved;
+                    if (saved?.postId) {
+                        window.location.href = `{% url 'composer:compose' workspace_id=workspace.id %}${saved.postId}/`;
+                        return;
+                    }
+                }
+                this.showSaveToast = true;
+                const now = new Date();
+                this.lastSaved = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                setTimeout(() => { this.showSaveToast = false; }, 2000);
+            } else if (xhr && xhr.status >= 400) {
+                try {
+                    const data = JSON.parse(xhr.responseText);
+                    if (data.errors) {
+                        const msgs = Object.values(data.errors).flat().join('\n');
+                        this.formError = msgs;
+                    }
+                } catch (e) {
+                    this.formError = gettext('Something went wrong. Please try again.');
+                    setTimeout(() => { this.formError = ''; }, 5000);
+                }
+            }
+        },
+    };
+}
+
+/* ── Publish Split-Button (vanilla JS) ────────────────────────── */
+(function() {
+    const anchor = document.getElementById('publish-anchor');
+    const modeBtn = document.getElementById('publish-mode-btn');
+    const modeLabel = document.getElementById('publish-mode-label');
+    const modeIcon = document.getElementById('publish-mode-icon');
+    const actionBtn = document.getElementById('publish-action-btn');
+    const actionLabel = document.getElementById('publish-action-label');
+    const popover = document.getElementById('publish-popover');
+    const menu = document.getElementById('publish-menu');
+    const scheduleView = document.getElementById('publish-schedule-view');
+    const backBtn = document.getElementById('publish-schedule-back');
+    const scheduleConfirm = document.getElementById('publish-schedule-confirm');
+    if (!modeBtn || !popover) return;
+
+    // Icon SVG paths by key
+    const icons = {
+        play: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3l14 9-14 9V3z"/>',
+        clock: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/>',
+        priority: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12"/>',
+        calendar: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>',
+    };
+
+    function showPopover() { popover.classList.remove('hidden'); }
+    function hidePopover() { popover.classList.add('hidden'); showMenu(); }
+    function showMenu() { menu.classList.remove('hidden'); scheduleView.classList.add('hidden'); }
+    function showSchedule() { menu.classList.add('hidden'); scheduleView.classList.remove('hidden'); }
+
+    function setMode(mode, label, actionLabelText, iconKey) {
+        modeLabel.textContent = label;
+        actionLabel.textContent = actionLabelText;
+        actionBtn.value = mode;
+        if (icons[iconKey]) {
+            modeIcon.innerHTML = icons[iconKey];
+        }
+    }
+
+    // Toggle popover on mode button click
+    modeBtn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        popover.classList.contains('hidden') ? showPopover() : hidePopover();
+    });
+
+    // Mode option clicks
+    document.querySelectorAll('.publish-mode-option').forEach(function(opt) {
+        opt.addEventListener('click', function(e) {
+            e.stopPropagation();
+            var mode = opt.dataset.mode;
+            // Schedule option shows the sub-view instead of immediately selecting
+            if (mode === 'schedule') {
+                showSchedule();
+                return;
+            }
+            setMode(mode, opt.dataset.label, opt.dataset.actionLabel, opt.dataset.icon);
+            hidePopover();
+        });
+    });
+
+    // Schedule sub-view: back button
+    if (backBtn) {
+        backBtn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            showMenu();
+        });
+    }
+
+    // Schedule sub-view: confirm button sets mode to schedule and closes
+    if (scheduleConfirm) {
+        scheduleConfirm.addEventListener('click', function(e) {
+            e.stopPropagation();
+            var errEl = document.getElementById('schedule-error');
+            var dateVal = document.querySelector('input[name="scheduled_date"]').value;
+            var timeVal = document.querySelector('input[name="scheduled_time"]').value;
+            if (!dateVal || !timeVal) {
+                if (errEl) { errEl.textContent = gettext('Please select both a date and time.'); errEl.classList.remove('hidden'); }
+                return;
+            }
+            // Check if the selected datetime is in the past
+            var selected = new Date(dateVal + 'T' + timeVal);
+            if (selected <= new Date()) {
+                if (errEl) { errEl.textContent = gettext('Scheduled time must be in the future.'); errEl.classList.remove('hidden'); }
+                return;
+            }
+            if (errEl) { errEl.classList.add('hidden'); }
+            setMode('schedule', gettext('Set date and time'), gettext('Schedule Post'), 'calendar');
+            hidePopover();
+        });
+    }
+
+    // Close on outside click - use mousedown to avoid race with button click
+    // Exclude Flatpickr calendar dropdowns (appended to <body>)
+    document.addEventListener('mousedown', function(e) {
+        if (!popover.classList.contains('hidden') && !anchor.contains(e.target) && !e.target.closest('.flatpickr-calendar')) {
+            hidePopover();
+        }
+    });
+
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape' && !popover.classList.contains('hidden')) {
+            hidePopover();
+        }
+    });
+
+    // If the composer was opened with a prefilled scheduled date/time
+    // (e.g. from the calendar "+" CTA, or editing a scheduled post),
+    // auto-switch to Schedule mode. A draft that only carries a *proposed*
+    // time must NOT arm real-schedule mode — its primary action stays Save
+    // Draft, which persists the panel value as proposed_publish_at.
+    var prefillIsProposed = {{ schedule_prefill_is_proposed|yesno:"true,false" }};
+    var schedDateInput = document.querySelector('input[name="scheduled_date"]');
+    var schedTimeInput = document.querySelector('input[name="scheduled_time"]');
+    if (schedDateInput && schedDateInput.value && schedTimeInput && schedTimeInput.value && !prefillIsProposed) {
+        setMode('schedule', gettext('Set date and time'), gettext('Schedule Post'), 'calendar');
+    }
+})();
+</script>

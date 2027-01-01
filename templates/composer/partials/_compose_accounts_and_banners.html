@@ -1,0 +1,171 @@
+{% load i18n %}
+                <!-- Platform account pills -->
+                <div class="flex items-center gap-2 flex-wrap">
+                    {% if social_accounts and not post_is_readonly %}
+                    {% include "components/_picker_controls.html" with group="composer-accounts" selected="selectedAccounts" apply="setAccounts" only %}
+                    {% endif %}
+                    {% if can_manage_account_groups %}
+                    <div data-account-groups class="sel-row">
+                        <span class="sel-label">{% trans "Groups" %}</span>
+                        <template x-for="group in accountGroups" :key="group.id">
+                            <span class="sel-chip">
+                                <button type="button" class="sel-chip-main" x-text="group.name"
+                                        :aria-pressed="group.account_ids.length && group.account_ids.every(id => selectedAccounts.includes(id)) ? 'true' : 'false'"
+                                        @click="toggleAccountGroup(group.account_ids)"></button>
+                                <button type="button" class="sel-chip-del" :title="gettext('Delete group')"
+                                        @click="removeAccountGroup(group.id)">×</button>
+                            </span>
+                        </template>
+                        <span class="sel-new">
+                            <span class="sel-new-plus" aria-hidden="true">+</span>
+                            <input type="text" class="sel-new-input" x-model="groupName" maxlength="80"
+                                   :placeholder="gettext('Name this group from the selected accounts')"
+                                   @keydown.enter.prevent="createAccountGroup()">
+                            <button type="button" class="sel-btn" :disabled="!groupName.trim() || !selectedAccounts.length || groupBusy"
+                                    @click="createAccountGroup()" x-text="gettext('Save group')"></button>
+                        </span>
+                        <span x-show="groupError" x-cloak class="sel-error" x-text="groupError"></span>
+                    </div>
+                    {% endif %}
+                    {% if social_accounts|length > 3 and not post_is_readonly %}
+                    <label class="sel-row" style="gap:6px;">
+                        <span class="sel-label">{% trans "Filter accounts" %}</span>
+                        <input type="search" x-model.debounce.80ms="accountQuery" class="sel-new-input"
+                               placeholder="{% trans 'Search by name or handle' %}" autocomplete="off"
+                               aria-label="{% trans 'Search by name or handle' %}">
+                        <button type="button" x-show="accountQuery" x-cloak class="sel-hint underline"
+                                @click="accountQuery = ''">{% trans "Clear filter" %}</button>
+                    </label>
+                    {% endif %}
+                    {% for account in social_accounts %}
+                    <button type="button" class="acct-pill" data-picker-item value="{{ account.id }}" {% if post_is_readonly %}disabled{% endif %}
+                           data-account-search="{{ account.account_name|default:account.account_handle }} {{ account.account_handle|default:'' }} {{ account.get_platform_display }}"
+                           x-show="matchesAccountQuery('{{ account.account_name|default:account.account_handle|escapejs }} {{ account.account_handle|default:''|escapejs }} {{ account.get_platform_display|escapejs }}')"
+                           :aria-pressed="selectedAccounts.includes('{{ account.id }}')"
+                           :class="{ 'selected': selectedAccounts.includes('{{ account.id }}') }"
+                           @click="toggleAccount('{{ account.id }}')">
+                        <span class="checkmark">
+                            <svg class="w-3 h-3 text-white" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                        </span>
+                        <div class="relative flex-shrink-0">
+                            {% if account.avatar_url %}
+                            <img src="{{ account.avatar_url }}" alt="{{ account.account_name|default:account.account_handle }}" class="w-7 h-7 rounded-full object-cover">
+                            {% else %}
+                            <div class="w-7 h-7 rounded-full bg-stone-100 flex items-center justify-center text-stone-400">
+                                {% if account.platform == "youtube" %}<span class="text-xs font-semibold">{{ account.account_name|default:account.account_handle|make_list|first|upper }}</span>{% else %}{% include "partials/_platform_icon.html" with platform=account.platform size="sm" %}{% endif %}
+                            </div>
+                            {% endif %}
+                            {% if account.platform != "youtube" %}<div class="absolute -bottom-0.5 -right-0.5 w-4 h-4 bg-white rounded-full flex items-center justify-center">
+                                {% include "partials/_platform_icon.html" with platform=account.platform size="sm" %}
+                            </div>{% endif %}
+                        </div>
+                        <span class="text-sm font-medium text-stone-700 truncate">{{ account.account_name|default:account.account_handle }}{% if account.platform == "youtube" %} <small>YouTube</small>{% endif %}</span>
+                    </button>
+                    {% empty %}
+                    <span class="text-xs text-stone-400">{% trans "No accounts connected" %}</span>
+                    {% endfor %}
+                    {% if social_accounts|length > 3 and not post_is_readonly %}
+                    <span data-account-no-match role="status" x-cloak class="sel-hint"
+                          x-show="accountQuery.trim() && !Array.from($el.parentElement.querySelectorAll('[data-account-search]')).some(pill => matchesAccountQuery(pill.dataset.accountSearch))">
+                        {% if ui_is_zh %}没有匹配的账号，请更换关键词或清除筛选。{% else %}No matching accounts. Try another search or clear the filter.{% endif %}
+                    </span>
+                    {% endif %}
+                    {% if social_accounts and not post_is_readonly %}
+                    <div data-telegram-format x-cloak class="sel-row" x-show="selectedAccounts.some(id => charLimits[id]?.platform === 'telegram')">
+                        <span class="sel-hint">{% if ui_is_zh %}Telegram：文字和链接最多 4096 字，或一张 JPEG / PNG 图片（10 MB）或一个 MP4 视频（50 MB），配文含链接最多 1024 字。{% else %}Telegram: up to 4,096 characters including links, or one JPEG / PNG (10 MB) or MP4 (50 MB) with up to 1,024 characters including links.{% endif %}</span>
+                    </div>
+                    <div data-fb-publish-row class="sel-row" x-show="selectedAccounts.some(id => charLimits[id]?.platform === 'facebook')">
+                        <span class="sel-label">{% trans "Facebook pages publish as" %}</span>
+                        <span role="group" aria-label="{% trans 'Facebook pages publish as' %}" class="sel-seg">
+                            <button type="button" data-fb-all="reel"
+                                    :aria-pressed="fbSelection() === 'reel' ? 'true' : 'false'"
+                                    @click="setAllFbPostType('reel')">{% trans "Reel" %}</button>
+                            <button type="button" data-fb-all="video"
+                                    :aria-pressed="fbSelection() === 'video' ? 'true' : 'false'"
+                                    @click="setAllFbPostType('video')">{% trans "Video post" %}</button>
+                        </span>
+                        <span x-show="fbSelection() === 'mixed'" x-cloak class="sel-hint"
+                              x-text="gettext('Mixed — choosing one applies to every selected Page')"></span>
+                    </div>
+                    {% endif %}
+                </div>
+
+                {% if failed_platform_posts %}
+                <!-- Publish failures: show the stored error so the user knows what to fix before retrying -->
+                <div class="border border-red-200 bg-red-50 rounded-xl p-3 space-y-1.5">
+                    <div class="flex items-center gap-1.5 text-xs font-semibold text-red-700">
+                        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/></svg>
+                        {% trans "Publishing failed" %}
+                    </div>
+                    {% for pp in failed_platform_posts %}
+                    <p class="text-xs text-red-600 pl-5.5">
+                        <span class="font-semibold">{{ pp.social_account.account_name|default:pp.social_account.account_handle }}:</span>
+                        {{ pp.publish_error }}
+                    </p>
+                    {% endfor %}
+                    {% if post %}
+                    <div class="pt-1 pl-5.5">
+                        <button type="button"
+                                class="text-xs font-semibold text-red-700 hover:text-red-900 underline underline-offset-2"
+                                hx-post="{% url 'composer:clone_post' workspace_id=workspace.id post_id=post.id %}"
+                                title="{% trans 'Open an editable draft copy to fix and re-queue' %}">
+                            {% trans "Clone to retry →" %}
+                        </button>
+                    </div>
+                    {% endif %}
+                </div>
+                {% endif %}
+
+                {% if failed_first_comments %}
+                <!-- The post itself published; only the first comment failed. Say so
+                     explicitly, or a post with a missing comment looks fully successful. -->
+                <div class="border border-amber-200 bg-amber-50 rounded-xl p-3 space-y-1.5">
+                    <div class="flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+                        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/></svg>
+                        {% trans "First comment not posted" %}
+                    </div>
+                    {% for pp in failed_first_comments %}
+                    <p class="text-xs text-amber-700 pl-5.5">
+                        <span class="font-semibold">{{ pp.social_account.account_name|default:pp.social_account.account_handle }}:</span>
+                        {{ pp.first_comment_error|default:"The first comment couldn't be added. Add it manually on the post." }}
+                    </p>
+                    {% endfor %}
+                    <p class="text-[11px] text-amber-600 pl-5.5">{% trans "The post itself published successfully — only the comment failed." %}</p>
+                </div>
+                {% endif %}
+
+                {% if post and post.status == 'scheduled' %}
+                <!-- Scheduled: editable, but warn that edits affect a live schedule -->
+                <div class="border border-amber-200 bg-amber-50 rounded-xl p-3 flex items-start gap-2">
+                    <svg class="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"/></svg>
+                    <p class="text-xs text-amber-700">{% trans "This post is" %} <span class="font-semibold">scheduled</span>. Saving changes will affect the scheduled post.</p>
+                </div>
+                {% elif post_is_readonly %}
+                <!-- Published / publishing: read-only; Clone to repost an editable copy -->
+                <div class="border border-stone-200 bg-stone-50 rounded-xl p-3 flex items-start justify-between gap-3">
+                    <div class="flex items-start gap-2">
+                        <svg class="w-4 h-4 text-stone-400 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/></svg>
+                        <p class="text-xs text-stone-600">{% if ui_is_zh %}此内容为 <span class="font-semibold">{{ post.get_status_display|default:post.status }}</span>，只能查看。使用 <span class="font-semibold">克隆</span> 可转发一份可编辑的副本。{% else %}This post is <span class="font-semibold">{{ post.get_status_display|default:post.status }}</span> and read-only. Use <span class="font-semibold">{% trans "Clone" %}</span> to repost an editable copy.{% endif %}</p>
+                    </div>
+                    <button type="button"
+                            class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-stone-800 text-white hover:bg-stone-900 flex-shrink-0 cursor-pointer"
+                            hx-post="{% url 'composer:clone_post' workspace_id=workspace.id post_id=post.id %}"
+                            title="{% trans 'Create an editable draft copy' %}">
+                        {% trans "Clone" %}
+                    </button>
+                </div>
+                {% endif %}
+
+                {% if live_siblings %}
+                <!-- Scoped away from a channel that already published. The caption
+                     and title below are shared with it, so say so before it gets
+                     edited out from under a live post. -->
+                <div class="border border-amber-200 bg-amber-50 rounded-xl p-3 flex items-start gap-2">
+                    <svg class="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"/></svg>
+                    <p class="text-xs text-amber-700">
+                        {% trans "Already published on" %}
+                        <span class="font-semibold">{% for pp in live_siblings %}{{ pp.social_account.account_name|default:pp.social_account.account_handle }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>.
+                        Shared fields like the caption are used by that post too — editing them here changes its record.
+                    </p>
+                </div>
+                {% endif %}
