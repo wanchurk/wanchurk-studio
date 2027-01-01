@@ -100,7 +100,7 @@ api.add_router("/media", media_router)
 api.add_router("/analytics", analytics_router)
 api.add_router("/inbox", inbox_router)
 # MCP Streamable HTTP transport. Same audit + rate limits as REST, but a
-# wider auth class: ``McpAuth`` accepts both bb_studio_ keys AND OAuth 2.1
+# wider auth class: ``McpAuth`` accepts both ``sk_live_`` keys AND OAuth 2.1
 # access tokens (Claude Desktop's native connector flow). Mounted last so
 # its path prefix can't shadow another router.
 api.add_router("/mcp", mcp_router, auth=McpAuth())
@@ -142,7 +142,7 @@ _MCP_RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource/api/v1/mcp"
 def _authentication_error_handler(request: HttpRequest, exc: AuthenticationError) -> HttpResponse:
     """Uniform 401 envelope; on the MCP endpoint, advertise the OAuth challenge.
 
-    A bare 401 is enough for the bb_studio_ key path (Claude Code injects a
+    A bare 401 is enough for the ``sk_live_`` key path (Claude Code injects a
     static header). Claude Desktop's native connector, however, only begins
     its OAuth login when the 401 carries a ``WWW-Authenticate: Bearer
     resource_metadata="..."`` header pointing at the RFC 9728 protected-

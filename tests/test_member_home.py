@@ -524,9 +524,16 @@ def test_home_supported_channels_respects_visibility_flags_and_health(client, us
         workspace=ws,
         platform="youtube",
         account_platform_id="yt-1",
-        account_name="YT Soon",
+        account_name="YT Short Token",
         connection_status=SocialAccount.ConnectionStatus.CONNECTED,
-        token_expires_at=timezone.now() + timedelta(days=2),
+        token_expires_at=timezone.now() + timedelta(minutes=55),
+    )
+    SocialAccount.objects.create(
+        workspace=ws,
+        platform="facebook",
+        account_platform_id="fb-exp",
+        account_name="FB Expiring",
+        connection_status=SocialAccount.ConnectionStatus.TOKEN_EXPIRING,
     )
     SocialAccount.objects.create(
         workspace=ws,
@@ -554,7 +561,9 @@ def test_home_supported_channels_respects_visibility_flags_and_health(client, us
         "accounts": 2,
         "health": "healthy",
     }
-    assert by_id["youtube"]["health"] == "expiring" and by_id["youtube"]["connected"] is True
+    # Auto-refreshing short-lived OAuth tokens stay healthy while CONNECTED; only TOKEN_EXPIRING flags expiring.
+    assert by_id["youtube"]["health"] == "healthy" and by_id["youtube"]["connected"] is True
+    assert by_id["facebook"]["health"] == "expiring" and by_id["facebook"]["connected"] is False
     assert by_id["tiktok"]["health"] == "error" and by_id["tiktok"]["connected"] is False
     assert by_id["tiktok"]["accounts"] == 0
     assert by_id["threads"] == {

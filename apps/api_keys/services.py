@@ -2,9 +2,9 @@
 
 Token shape::
 
-    bb_studio_<random32>_<lookup8>
-    \\_______/ \\_______/ \\_____/
-     prefix     secret     lookup
+    sk_live_<random43>_<lookup8>
+    \\_____/ \\_______/ \\_____/
+    prefix   secret    lookup
 
 The secret part is what gets HMAC-hashed at rest. The lookup part is an
 indexed plaintext column that makes verification O(1) without revealing
@@ -32,8 +32,6 @@ from django.utils import timezone
 from apps.api_keys.models import ApiKey
 
 TOKEN_PREFIX = "sk_live_"
-# Verification accepts the pre-rename prefix; issuance never uses it again.
-LEGACY_TOKEN_PREFIXES = ("bb_studio_",)
 LOOKUP_LEN = 8
 REVOCATION_CACHE_TTL = 30  # seconds
 
@@ -93,13 +91,13 @@ def _make_lookup(random_part: str) -> str:
 
 
 def is_api_key_token(raw: str) -> bool:
-    """True when the bearer looks like one of our API keys, current or legacy.
+    """True when the bearer looks like one of our ``sk_live_`` API keys.
 
     Callers that must distinguish a key from another credential type (the MCP
     router also accepts OAuth tokens) use this instead of comparing prefixes
     by hand, so a future rename only touches this module.
     """
-    return isinstance(raw, str) and raw.startswith((TOKEN_PREFIX, *LEGACY_TOKEN_PREFIXES))
+    return isinstance(raw, str) and raw.startswith(TOKEN_PREFIX)
 
 
 def parse_token(raw: str) -> ParsedToken | None:
@@ -111,8 +109,7 @@ def parse_token(raw: str) -> ParsedToken | None:
     """
     if not is_api_key_token(raw):
         return None
-    prefix = next(p for p in (TOKEN_PREFIX, *LEGACY_TOKEN_PREFIXES) if raw.startswith(p))
-    body = raw[len(prefix) :]
+    body = raw[len(TOKEN_PREFIX) :]
     # secrets.token_urlsafe() emits A-Z, a-z, 0-9, '-' and '_' — so the
     # secret itself may contain underscores. Split only on the LAST '_'
     # so the lookup suffix is always isolated correctly.

@@ -1,0 +1,99 @@
+{% load i18n %}
+{% comment %}
+Shared 16-tile Sequoia Connect Account Modal.
+Included inside social_accounts/list.html root Alpine scope (`connectModalOpen`).
+Consumes backend `modal_platform_tiles` from `views._build_connect_tiles`.
+{% endcomment %}
+<div x-show="connectModalOpen" x-cloak
+     class="sq-modal-backdrop"
+     role="dialog" aria-modal="true" aria-labelledby="sq-connect-modal-title"
+     data-connect-account-modal
+     @click.self="connectModalOpen = false">
+    <div class="sq-modal-card modal-pop" @click.stop>
+        <div class="sq-modal-head">
+            <div class="flex flex-col gap-2 min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                    <h2 id="sq-connect-modal-title" class="sq-modal-title">{% if ui_is_zh %}账号授权{% else %}Connect Account{% endif %}</h2>
+                    <span class="sq-status-pill is-neutral">
+                        {% if ui_is_zh %}已连接账号{% else %}Connected{% endif %} {% if connected_accounts_count is not None and connected_accounts_count != "" %}{{ connected_accounts_count }}{% elif accounts %}{{ accounts|length }}{% else %}0{% endif %}
+                    </span>
+                </div>
+                <p class="sq-status-pill is-warning" style="width: fit-content; white-space: normal;">
+                    {% if ui_is_zh %}提醒：授权会话 10 分钟内有效，中途放弃不会占用账号名额{% else %}Note: OAuth sessions expire in 10 minutes; cancelled flows do not consume seats{% endif %}
+                </p>
+            </div>
+            <button type="button" @click="connectModalOpen = false" class="sq-btn sq-btn-sm sq-btn-ghost" aria-label="{% trans 'Close' %}">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+        </div>
+
+        <form method="post"
+              action="{% url 'social_accounts:connect' workspace_id=workspace_id %}"
+              x-data="{ chosenKey: '', chosenPlatform: '', chosenLoginMethod: '' }">
+            {% csrf_token %}
+            <input type="hidden" name="platform" :value="chosenPlatform">
+            <input type="hidden" name="login_method" :value="chosenLoginMethod">
+
+            <div class="sq-modal-body">
+                <div>
+                    <div class="flex items-center justify-between mb-2.5">
+                        <span class="text-xs font-semibold" style="color: var(--text-secondary);">{% if ui_is_zh %}选择平台{% else %}Select Platform{% endif %}</span>
+                        <span class="text-xs" style="color: var(--text-tertiary);">{% if ui_is_zh %}仅已配置凭证的平台可发起授权{% else %}Only configured platforms can start OAuth{% endif %}</span>
+                    </div>
+
+                    <div class="sq-platform-grid" role="group" aria-label="{% if ui_is_zh %}选择平台{% else %}Select Platform{% endif %}">
+                        {% for tile in modal_platform_tiles %}
+                        {% if tile.available %}
+                        <button type="button"
+                                class="sq-platform-tile sq-pressable"
+                                :class="{ 'is-selected': chosenKey === '{{ tile.key|escapejs }}' }"
+                                :aria-pressed="chosenKey === '{{ tile.key|escapejs }}'"
+                                data-platform-tile="{{ tile.key }}"
+                                @click="chosenKey = '{{ tile.key|escapejs }}'; chosenPlatform = '{{ tile.value|escapejs }}'; chosenLoginMethod = '{{ tile.login_method|escapejs }}'">
+                            {% include "partials/_platform_squircle.html" with platform=tile.value size="md" %}
+                            <span class="sq-platform-tile-name">{{ tile.label }}</span>
+                            <span class="sq-platform-tile-meta">{% if ui_is_zh %}当前可用{% else %}Available{% endif %}</span>
+                        </button>
+                        {% else %}
+                        <button type="button"
+                                class="sq-platform-tile is-disabled"
+                                disabled aria-disabled="true"
+                                data-platform-tile="{{ tile.key }}"
+                                title="{% trans 'Platform credentials not configured. Contact your administrator.' %}">
+                            {% include "partials/_platform_squircle.html" with platform=tile.value size="md" %}
+                            <span class="sq-platform-tile-name">{{ tile.label }}</span>
+                            <span class="sq-platform-tile-meta">{% trans "Not Configured" %}</span>
+                        </button>
+                        {% endif %}
+                        {% endfor %}
+                    </div>
+                </div>
+
+                {% if sidebar_can_create_posts %}
+                <div>
+                    <label for="sq-connect-group" class="block text-xs font-semibold mb-1.5" style="color: var(--text-secondary);">
+                        {% if ui_is_zh %}选择分组（可选）{% else %}Assign Group (Optional){% endif %}
+                    </label>
+                    <select id="sq-connect-group" name="group_id" class="sq-select w-full">
+                        <option value="">{% if ui_is_zh %}默认（不归入分组）{% else %}Default (No group){% endif %}</option>
+                        {% for group in groups %}
+                        <option translate="no" value="{{ group.pk }}">{{ group.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% endif %}
+
+                <div class="sq-surface-sunken px-3.5 py-2.5 text-xs" style="color: var(--text-secondary);">
+                    {% if ui_is_zh %}已连接账号将按小时自动同步平台官方 API 支持的指标；平台未开放的指标将以 — 显示。{% else %}Connected accounts sync supported official API metrics hourly; unexposed metrics display as —.{% endif %}
+                </div>
+            </div>
+
+            <div class="sq-modal-foot">
+                <button type="button" @click="connectModalOpen = false" class="sq-btn sq-btn-secondary">{% trans "Cancel" %}</button>
+                <button type="submit" :disabled="!chosenPlatform" class="sq-btn sq-btn-primary sq-pressable">
+                    {% if ui_is_zh %}确认授权{% else %}Authorize & Continue{% endif %}
+                </button>
+            </div>
+        </form>
+    </div>
+</div>

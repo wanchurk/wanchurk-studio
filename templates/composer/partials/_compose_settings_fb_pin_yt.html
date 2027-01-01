@@ -239,7 +239,7 @@
                             <input type="hidden" :name="'yt_panel_' + accId" value="1">
                             <label class="block space-y-1 text-sm font-medium text-stone-700">
                                 <span>{% if ui_is_zh %}可见范围{% else %}Visibility{% endif %}</span>
-                                <select :name="'yt_privacy_status_' + accId" class="bb-select w-full text-sm px-3 py-2 rounded-lg border border-stone-200 bg-white">
+                                <select :name="'yt_privacy_status_' + accId" class="sq-select-native w-full text-sm px-3 py-2 rounded-lg border border-stone-200 bg-white">
                                     <option value="">{% if ui_is_zh %}请选择可见范围{% else %}Choose visibility{% endif %}</option>
                                     <option value="private" :selected="platformExtras[accId]?.privacy_status === 'private'">{% trans "Private" %}</option>
                                     <option value="unlisted" :selected="platformExtras[accId]?.privacy_status === 'unlisted'">{% trans "Unlisted" %}</option>
@@ -248,7 +248,7 @@
                             </label>
                             <label class="block space-y-1 text-sm font-medium text-stone-700">
                                 <span>{% if ui_is_zh %}是否面向儿童？{% else %}Made for kids?{% endif %}</span>
-                                <select :name="'yt_made_for_kids_' + accId" class="bb-select w-full text-sm px-3 py-2 rounded-lg border border-stone-200 bg-white">
+                                <select :name="'yt_made_for_kids_' + accId" class="sq-select-native w-full text-sm px-3 py-2 rounded-lg border border-stone-200 bg-white">
                                     <option value="">{% if ui_is_zh %}请选择受众{% else %}Choose audience{% endif %}</option>
                                     <option value="true" :selected="platformExtras[accId]?.self_declared_made_for_kids === true">{% if ui_is_zh %}是，面向儿童{% else %}Yes, made for kids{% endif %}</option>
                                     <option value="false" :selected="platformExtras[accId]?.self_declared_made_for_kids === false">{% if ui_is_zh %}否，不面向儿童{% else %}No, not made for kids{% endif %}</option>
@@ -259,7 +259,7 @@
                             <span>{% if ui_is_zh %}视频发布后，是否以此频道公开发布首评？{% else %}Post this public first comment as the uploading channel?{% endif %}</span>
                             <span class="block font-medium break-words" x-text="charLimits[accId]?.name"></span>
                             <span class="block break-words whitespace-pre-wrap text-xs" x-text="youtubeComment(accId)"></span>
-                            <select :name="'yt_first_comment_' + accId" class="bb-select w-full text-sm px-3 py-2 rounded-lg border border-stone-200 bg-white">
+                            <select :name="'yt_first_comment_' + accId" class="sq-select-native w-full text-sm px-3 py-2 rounded-lg border border-stone-200 bg-white">
                                 <option value="">{% if ui_is_zh %}请选择{% else %}Choose an option{% endif %}</option>
                                 <option value="no">{% if ui_is_zh %}仅上传视频，不发首评{% else %}Upload without a first comment{% endif %}</option>
                                 <option value="yes">{% if ui_is_zh %}发布上述首评{% else %}Post the comment above{% endif %}</option>

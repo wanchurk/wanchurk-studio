@@ -84,17 +84,18 @@ def test_new_keys_are_issued_with_the_sk_live_prefix(issued_key):
     assert issued_key.plaintext_token.startswith("sk_live_")
 
 
-def test_the_verifier_still_accepts_a_bb_studio_key(issued_key):
-    """Keys minted before the rename must not need reissuing."""
+def test_the_verifier_rejects_non_sk_live_prefixes(issued_key):
+    """Only active ``sk_live_`` API keys are accepted; other prefixes return 401."""
     random_part, lookup = issued_key.plaintext_token.split("_", 2)[2].rsplit("_", 1)
-    legacy = f"bb_studio_{random_part}_{lookup}"
+    legacy = f"legacy_key_{random_part}_{lookup}"
 
-    parsed = services.parse_token(legacy)
-    assert parsed is not None
-    assert parsed.lookup_prefix == issued_key.api_key.lookup_prefix
+    assert services.parse_token(legacy) is None
 
     response = _SecureClient(HTTP_AUTHORIZATION=f"Bearer {legacy}").get("/api/v1/me/")
-    assert response.status_code == 200, response.content
+    assert response.status_code == 401, response.content
+
+    valid_response = _SecureClient(HTTP_AUTHORIZATION=f"Bearer {issued_key.plaintext_token}").get("/api/v1/me/")
+    assert valid_response.status_code == 200, valid_response.content
 
 
 def test_a_key_in_the_query_parameter_authenticates(issued_key):
@@ -123,11 +124,11 @@ def test_the_header_wins_when_both_are_present(issued_key):
     "token,expected",
     [
         ("sk_live_abc_def", True),
-        ("bb_studio_abc_def", True),
+        ("legacy_key_abc_def", False),
         ("bkb_abc", False),
         ("", False),
         (None, False),
     ],
 )
-def test_is_api_key_token_recognises_both_prefixes(token, expected):
+def test_is_api_key_token_recognises_only_sk_live_prefix(token, expected):
     assert services.is_api_key_token(token) is expected

@@ -49,6 +49,23 @@ def authenticated_client(client, user, manager_setup):
     return client
 
 
+def _mk_acc(ws, platform, pid, name="Acc", **kw):
+    return SocialAccount.objects.create(
+        workspace=ws, platform=platform, account_platform_id=pid, account_name=name, **kw
+    )
+
+
+def _set_page_select(client, ws, platform, pages, user_tokens=None):
+    session = client.session
+    session["oauth_page_select"] = {
+        "workspace_id": str(ws.id),
+        "platform": platform,
+        "user_tokens": user_tokens or {"access_token": "long-lived-user-token", "refresh_token": None},
+        "pages": pages,
+    }
+    session.save()
+
+
 # Single source of truth for display translations: the ui_zh dictionary the middleware applies.
 WEBHOOK_TRANSLATIONS = _json.loads(
     (_Path(__file__).resolve().parents[2] / "ui_zh" / "translations.json").read_text(encoding="utf-8")
@@ -91,11 +108,11 @@ class TestAccountListView:
     def test_saved_dm_warning_tracks_current_scope_flag(self, authenticated_client, workspace, settings, flag, error):
         settings.UI_LANGUAGE = "zh-hans"
         settings.PLATFORM_INSTAGRAM_FACEBOOK_DM_SCOPES_ENABLED = flag
-        account = SocialAccount.objects.create(
-            workspace=workspace,
-            platform="instagram",
-            account_platform_id="ig-1",
-            account_name="Instagram",
+        account = _mk_acc(
+            workspace,
+            "instagram",
+            "ig-1",
+            "Instagram",
             missing_scopes=["instagram_manage_messages"],
             messaging_access=False,
             webhooks_active=False,
@@ -135,11 +152,11 @@ class TestAccountListView:
         settings.UI_LANGUAGE = "zh-hans"
         settings.PLATFORM_INSTAGRAM_FACEBOOK_DM_SCOPES_ENABLED = False
         dm_error = "DM notifications require messaging permissions and Page messaging access. Reconnect Instagram."
-        account = SocialAccount.objects.create(
-            workspace=workspace,
-            platform="instagram",
-            account_platform_id="ig-1",
-            account_name="Instagram",
+        account = _mk_acc(
+            workspace,
+            "instagram",
+            "ig-1",
+            "Instagram",
             missing_scopes=missing_scopes,
             webhooks_active=False,
             webhook_error=f"{remaining_error} {dm_error}",
@@ -158,11 +175,11 @@ class TestAccountListView:
     def test_saved_dm_warning_does_not_hide_missing_metadata(self, authenticated_client, workspace, settings):
         settings.UI_LANGUAGE = "zh-hans"
         settings.PLATFORM_INSTAGRAM_FACEBOOK_DM_SCOPES_ENABLED = False
-        SocialAccount.objects.create(
-            workspace=workspace,
-            platform="instagram",
-            account_platform_id="ig-1",
-            account_name="Instagram",
+        _mk_acc(
+            workspace,
+            "instagram",
+            "ig-1",
+            "Instagram",
             missing_scopes=["instagram_manage_messages", "pages_manage_metadata"],
             webhooks_active=False,
             webhook_error="DM notifications require messaging permissions and Page messaging access. Reconnect Instagram.",
@@ -198,32 +215,107 @@ class TestAccountListView:
         assert ("在关联的 Facebook 主页上授予消息权限，然后重新连接" in body) is flag
 
     def test_requires_authentication(self, client, workspace):
-        url = reverse("social_accounts:list", kwargs={"workspace_id": workspace.id})
-        response = client.get(url)
-        assert response.status_code == 302
-        assert "/accounts/" in response.url
+        response = client.get(reverse("social_accounts:list", kwargs={"workspace_id": workspace.id}))
+        assert response.status_code == 302 and "/accounts/" in response.url
 
     def test_returns_200_for_authenticated_user(self, authenticated_client, workspace):
-        url = reverse("social_accounts:list", kwargs={"workspace_id": workspace.id})
-        response = authenticated_client.get(url)
-        assert response.status_code == 200
+        assert (
+            authenticated_client.get(reverse("social_accounts:list", kwargs={"workspace_id": workspace.id})).status_code
+            == 200
+        )
 
     def test_shows_connected_accounts(self, authenticated_client, workspace):
         SocialAccount.objects.create(
-            workspace=workspace,
-            platform="facebook",
-            account_platform_id="123",
-            account_name="My Facebook Page",
+            workspace=workspace, platform="facebook", account_platform_id="123", account_name="My Facebook Page"
         )
-        url = reverse("social_accounts:list", kwargs={"workspace_id": workspace.id})
-        response = authenticated_client.get(url)
+        response = authenticated_client.get(reverse("social_accounts:list", kwargs={"workspace_id": workspace.id}))
         assert b"My Facebook Page" in response.content
 
     @override_settings(UI_LANGUAGE="zh-hans")
     def test_shows_empty_state(self, authenticated_client, workspace):
-        url = reverse("social_accounts:list", kwargs={"workspace_id": workspace.id})
-        response = authenticated_client.get(url)
+        response = authenticated_client.get(reverse("social_accounts:list", kwargs={"workspace_id": workspace.id}))
         assert "还没有连接账号".encode() in response.content
+
+    def test_matrix_platform_filter_counts_group_items_and_tiles(self, authenticated_client, workspace, user, settings):
+        from apps.composer.models import ComposerAccountGroup, PlatformPost, Post
+
+        settings.PLATFORM_CREDENTIALS_FROM_ENV = {"instagram": {"app_id": "id", "app_secret": "sec"}}
+        settings.PLATFORM_INSTAGRAM_UNIFIED_CONFIG_ID = "123456"
+        yt = _mk_acc(workspace, "youtube", "yt-1", "YT")
+        fb = _mk_acc(workspace, "facebook", "fb-1", "FB")
+        _mk_acc(workspace, "instagram", "ig-e", "IG Err", connection_status=SocialAccount.ConnectionStatus.ERROR)
+        ws_m = user.workspace_memberships.get(workspace=workspace)
+        grp = ComposerAccountGroup.objects.create(membership=ws_m, name="Core")
+        grp.accounts.add(yt)
+        for status in (PlatformPost.Status.PUBLISHED, PlatformPost.Status.PUBLISHED, PlatformPost.Status.DRAFT):
+            PlatformPost.objects.create(
+                post=Post.objects.create(workspace=workspace, author=user), social_account=yt, status=status
+            )
+
+        url = reverse("social_accounts:list", kwargs={"workspace_id": workspace.id})
+        resp = authenticated_client.get(url)
+        assert resp.context["total_accounts_count"] == 3 and resp.context["connected_accounts_count"] == 2
+        assert resp.context["selected_platform"] == "" and "group_items" not in resp.context
+        assert [(g.pk, g.name, g.account_count) for g in resp.context["groups"]] == [(grp.pk, "Core", 1)]
+        by_id = {a.pk: a for a in resp.context["accounts"]}
+        assert by_id[yt.pk].published_posts_count == 2 and by_id[fb.pk].published_posts_count == 0
+
+        tiles = resp.context["modal_platform_tiles"]
+        assert not any(t["value"] in ("linkedin_company", "linkedin_personal") for t in tiles)
+        assert any(
+            t["key"] == "instagram_unified"
+            and t["value"] == "instagram"
+            and t["login_method"] == "unified"
+            and t["available"]
+            for t in tiles
+        )
+        assert any(t["key"] == "youtube" and t["value"] == "youtube" and t["available"] is False for t in tiles)
+
+        filtered = authenticated_client.get(url, {"platform": "youtube"})
+        assert [a.pk for a in filtered.context["accounts"]] == [yt.pk]
+        assert filtered.context["selected_platform"] == "youtube"
+        assert filtered.context["total_accounts_count"] == 3 and filtered.context["connected_accounts_count"] == 2
+        assert authenticated_client.get(url, {"platform": "linkedin_company"}).context["selected_platform"] == ""
+
+    def test_display_followers_rbac_youtube_and_analytics_gates(self, authenticated_client, workspace, user):
+        from datetime import date
+
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from apps.analytics.models import AccountInsightsSnapshot
+        from apps.members.models import CustomRole
+        from apps.social_accounts.models import AnalyticsPlatformConfig
+
+        yt = _mk_acc(workspace, "youtube", "yt-f", "YT", follower_count=128400)
+        yt0 = _mk_acc(workspace, "youtube", "yt-0", "YT0", follower_count=0)
+        ig = _mk_acc(workspace, "instagram", "ig-f", "IG", follower_count=500)
+        tt = _mk_acc(workspace, "tiktok", "tt-f", "TT", follower_count=9000)
+        day = date(2026, 12, 30)
+        AccountInsightsSnapshot.objects.create(social_account=yt, metric_key="subscribers", date=day, value=3)
+        AccountInsightsSnapshot.objects.create(social_account=ig, metric_key="followers", date=day, value=2500)
+
+        url = reverse("social_accounts:list", kwargs={"workspace_id": workspace.id})
+        by_id = {a.pk: a for a in authenticated_client.get(url).context["accounts"]}
+        assert by_id[yt.pk].display_followers == "128.4K" and by_id[yt0.pk].display_followers is None
+        assert by_id[ig.pk].display_followers == "2,500" and by_id[tt.pk].display_followers is None
+
+        AnalyticsPlatformConfig.objects.update_or_create(platform="instagram", defaults={"is_enabled": False})
+        by_id2 = {a.pk: a for a in authenticated_client.get(url).context["accounts"]}
+        assert by_id2[ig.pk].display_followers is None and by_id2[yt.pk].display_followers == "128.4K"
+
+        role = CustomRole.objects.create(
+            organization=workspace.organization,
+            name="Accounts No Analytics",
+            permissions={"manage_social_accounts": True, "view_analytics": False},
+        )
+        membership = user.workspace_memberships.get(workspace=workspace)
+        membership.custom_role = role
+        membership.save(update_fields=["custom_role"])
+        with CaptureQueriesContext(connection) as ctx:
+            resp = authenticated_client.get(url)
+        assert all(a.display_followers is None for a in resp.context["accounts"])
+        assert AccountInsightsSnapshot._meta.db_table not in " ".join(q["sql"] for q in ctx)
 
 
 @pytest.mark.django_db
@@ -261,29 +353,22 @@ class TestConnectPlatformView:
 
     @override_settings(UI_LANGUAGE="zh-hans")
     def test_get_shows_platform_grid(self, authenticated_client, workspace):
-        url = reverse("social_accounts:connect", kwargs={"workspace_id": workspace.id})
-        response = authenticated_client.get(url)
-        assert response.status_code == 200
-        assert "连接平台".encode() in response.content
+        response = authenticated_client.get(reverse("social_accounts:connect", kwargs={"workspace_id": workspace.id}))
+        assert response.status_code == 200 and "连接平台".encode() in response.content
 
     def test_post_invalid_platform(self, authenticated_client, workspace):
         url = reverse("social_accounts:connect", kwargs={"workspace_id": workspace.id})
-        response = authenticated_client.post(url, {"platform": "twitter"})
-        assert response.status_code == 302
+        assert authenticated_client.post(url, {"platform": "twitter"}).status_code == 302
 
     def test_post_bluesky_redirects_to_form(self, authenticated_client, workspace):
         from apps.credentials.models import PlatformCredential
 
         PlatformCredential.objects.create(
-            organization=workspace.organization,
-            platform="bluesky",
-            credentials={"handle": "test"},
-            is_configured=True,
+            organization=workspace.organization, platform="bluesky", credentials={"handle": "test"}, is_configured=True
         )
         url = reverse("social_accounts:connect", kwargs={"workspace_id": workspace.id})
         response = authenticated_client.post(url, {"platform": "bluesky"})
-        assert response.status_code == 302
-        assert "bluesky" in response.url
+        assert response.status_code == 302 and "bluesky" in response.url
 
     def test_pkce_connect_generates_and_forwards_verifier(self, authenticated_client, workspace):
         """A PKCE provider (TikTok) gets a code_verifier stashed in the session
@@ -361,6 +446,73 @@ class TestConnectPlatformView:
         assert response.status_code == 302
         assert response.url == url
 
+    def test_connect_group_id_attaches_and_rejects_foreign_group(self, authenticated_client, workspace, user, settings):
+        from apps.composer.models import ComposerAccountGroup
+        from apps.members.models import WorkspaceMembership
+        from apps.workspaces.models import Workspace
+
+        settings.PLATFORM_CREDENTIALS_FROM_ENV = {"threads": {"app_id": "TH", "app_secret": "SEC"}}
+        ws_m = user.workspace_memberships.get(workspace=workspace)
+        own_group = ComposerAccountGroup.objects.create(membership=ws_m, name="Launch")
+        other_ws = Workspace.objects.create(name="Other", organization=workspace.organization)
+        other_m = WorkspaceMembership.objects.create(user=user, workspace=other_ws, workspace_role="manager")
+        foreign_group = ComposerAccountGroup.objects.create(membership=other_m, name="Foreign")
+        connect_url = reverse("social_accounts:connect", kwargs={"workspace_id": workspace.id})
+
+        # Foreign or invalid group_id is never stored in session.
+        for bad_gid in (str(foreign_group.pk), "not-a-uuid"):
+            r = authenticated_client.post(connect_url, {"platform": "threads", "group_id": bad_gid})
+            assert r.status_code == 302 and "social_oauth_group_id" not in authenticated_client.session
+
+        # Valid group_id is stored and attached by oauth_callback, then popped.
+        resp = authenticated_client.post(connect_url, {"platform": "threads", "group_id": str(own_group.pk)})
+        assert resp.status_code == 302
+        assert authenticated_client.session["social_oauth_group_id"]["group_id"] == str(own_group.pk)
+        state = parse_qs(urlparse(resp.url).query)["state"][0]
+        mock_provider = MagicMock()
+        mock_provider.exchange_code.return_value = OAuthTokens(access_token="tok", refresh_token="tok", expires_in=3600)
+        mock_provider.get_profile.return_value = AccountProfile(platform_id="th-grp", name="Threads Grp")
+        cb_url = reverse("social_accounts:oauth_callback", kwargs={"platform": "threads"})
+        with patch("apps.social_accounts.views._get_provider_for_platform", return_value=mock_provider):
+            assert authenticated_client.get(cb_url, {"code": "c", "state": state}).status_code == 302
+        acc = SocialAccount.objects.get(workspace=workspace, platform="threads", account_platform_id="th-grp")
+        assert list(own_group.accounts.all()) == [acc] and "social_oauth_group_id" not in authenticated_client.session
+
+        # Multi-page select_account attaches all chosen pages; forged cross-workspace pending group is rejected.
+        sel_url = reverse("social_accounts:select_account")
+        _set_page_select(
+            authenticated_client,
+            workspace,
+            "facebook",
+            [
+                {"id": "fb-g1", "name": "FB 1", "access_token": "p1"},
+                {"id": "fb-g2", "name": "FB 2", "access_token": "p2"},
+            ],
+        )
+        sess = authenticated_client.session
+        sess["social_oauth_group_id"] = {
+            "workspace_id": str(workspace.id),
+            "membership_id": str(user.workspace_memberships.get(workspace=workspace).pk),
+            "group_id": str(own_group.pk),
+        }
+        sess.save()
+        assert authenticated_client.post(sel_url, {"selected_pages": ["fb-g1", "fb-g2"]}).status_code == 302
+        assert own_group.accounts.filter(account_platform_id__in=["fb-g1", "fb-g2"]).count() == 2
+        assert "social_oauth_group_id" not in authenticated_client.session
+
+        _set_page_select(
+            authenticated_client, workspace, "facebook", [{"id": "fb-g3", "name": "FB 3", "access_token": "p3"}]
+        )
+        sess = authenticated_client.session
+        sess["social_oauth_group_id"] = {
+            "workspace_id": str(other_ws.id),
+            "membership_id": str(other_m.pk),
+            "group_id": str(foreign_group.pk),
+        }
+        sess.save()
+        assert authenticated_client.post(sel_url, {"selected_pages": ["fb-g3"]}).status_code == 302
+        assert foreign_group.accounts.count() == 0 and "social_oauth_group_id" not in authenticated_client.session
+
     def test_non_pkce_connect_omits_verifier(self, authenticated_client, workspace):
         """A non-PKCE provider stores code_verifier=None and is called without it."""
         from apps.credentials.models import PlatformCredential
@@ -391,47 +543,33 @@ class TestReconnectView:
     def test_pkce_reconnect_generates_and_forwards_verifier(self, authenticated_client, workspace):
         """Reconnecting a TikTok account must regenerate + forward a PKCE verifier;
         reconnect previously sent no code_challenge -> TikTok errCode 10007."""
-        account = SocialAccount.objects.create(
-            workspace=workspace,
-            platform="tiktok",
-            account_platform_id="open-1",
-            account_name="My TikTok",
-        )
-
-        mock_provider = MagicMock()
-        mock_provider.uses_pkce = True
+        account = _mk_acc(workspace, "tiktok", "open-1", "My TikTok")
+        mock_provider = MagicMock(uses_pkce=True)
         mock_provider.get_auth_url.return_value = "https://www.tiktok.com/v2/auth/authorize/?ok=1"
-
-        url = reverse(
-            "social_accounts:reconnect",
-            kwargs={"workspace_id": workspace.id, "account_id": account.id},
-        )
+        url = reverse("social_accounts:reconnect", kwargs={"workspace_id": workspace.id, "account_id": account.id})
         with patch("apps.social_accounts.views._get_provider_for_platform", return_value=mock_provider):
             response = authenticated_client.post(url)
-
         assert response.status_code == 302
         verifier = authenticated_client.session[OAUTH_SESSION_KEY]["code_verifier"]
-        assert verifier  # non-empty
-        _, kwargs = mock_provider.get_auth_url.call_args
-        assert kwargs["code_verifier"] == verifier
+        assert verifier and mock_provider.get_auth_url.call_args[1]["code_verifier"] == verifier
 
 
 @pytest.mark.django_db
 class TestOAuthCallbackView:
     def test_error_parameter_shows_message(self, authenticated_client):
         url = reverse("social_accounts:oauth_callback", kwargs={"platform": "facebook"})
-        response = authenticated_client.get(url, {"error": "access_denied", "error_description": "User denied"})
-        assert response.status_code == 302
+        assert (
+            authenticated_client.get(url, {"error": "access_denied", "error_description": "User denied"}).status_code
+            == 302
+        )
 
     def test_missing_code_shows_error(self, authenticated_client):
         url = reverse("social_accounts:oauth_callback", kwargs={"platform": "facebook"})
-        response = authenticated_client.get(url, {"state": "somestate"})
-        assert response.status_code == 302
+        assert authenticated_client.get(url, {"state": "somestate"}).status_code == 302
 
     def test_invalid_state_shows_error(self, authenticated_client):
         url = reverse("social_accounts:oauth_callback", kwargs={"platform": "facebook"})
-        response = authenticated_client.get(url, {"code": "abc123", "state": "invalid_state"})
-        assert response.status_code == 302
+        assert authenticated_client.get(url, {"code": "abc123", "state": "invalid_state"}).status_code == 302
 
     def test_a_spent_quota_names_the_hour_instead_of_saying_try_again(self, authenticated_client, workspace, user):
         """The reported symptom: "Failed connect..." at 03:00, working at 08:00.
@@ -680,34 +818,18 @@ class TestPromoteMetaUserToken:
 class TestSelectAccountView:
     @override_settings(UI_LANGUAGE="zh-hans")
     def test_bulk_selection_marks_accounts_without_publish_access(self, authenticated_client, workspace):
-        session = authenticated_client.session
-        session["oauth_page_select"] = {
-            "workspace_id": str(workspace.id),
-            "platform": "facebook",
-            "user_tokens": {"access_token": "long-lived-user-token", "refresh_token": None},
-            "pages": [
-                {
-                    "id": "page-publishable",
-                    "name": "Publishable Page",
-                    "access_token": "page-token-1",
-                    "can_publish": True,
-                },
-                {
-                    "id": "page-read-only",
-                    "name": "Read-only Page",
-                    "access_token": "page-token-2",
-                    "can_publish": False,
-                },
+        _set_page_select(
+            authenticated_client,
+            workspace,
+            "facebook",
+            [
+                {"id": "page-publishable", "name": "Publishable Page", "access_token": "t1", "can_publish": True},
+                {"id": "page-read-only", "name": "Read-only Page", "access_token": "t2", "can_publish": False},
             ],
-        }
-        session.save()
-
+        )
         response = authenticated_client.get(reverse("social_accounts:select_account"))
-
-        assert response.status_code == 200
         body = response.content.decode()
-        assert "全选可发布项" in body
-        assert "缺少 Facebook 内容发布权限" in body
+        assert response.status_code == 200 and "全选可发布项" in body and "缺少 Facebook 内容发布权限" in body
 
     def test_an_already_connected_page_is_never_rendered_pre_checked(self, authenticated_client, workspace):
         """Ticking a row re-runs the whole connect, so it must be deliberate.
@@ -717,31 +839,24 @@ class TestSelectAccountView:
         also keeps the checkbox meaning "connect or refresh this" rather than
         "this is connected" — a reading unticking could not act on anyway.
         """
-        session = authenticated_client.session
-        session["oauth_page_select"] = {
-            "workspace_id": str(workspace.id),
-            "platform": "facebook",
-            "user_tokens": {"access_token": "long-lived-user-token", "refresh_token": None},
-            "pages": [
+        _set_page_select(
+            authenticated_client,
+            workspace,
+            "facebook",
+            [
                 {
                     "id": "page-demoted",
                     "name": "Demoted Page",
-                    "access_token": "page-token",
+                    "access_token": "t",
                     "can_publish": True,
                     "already_connected": True,
-                },
+                }
             ],
-        }
-        session.save()
-
+        )
         response = authenticated_client.get(reverse("social_accounts:select_account"))
-
         assert response.status_code == 200
         match = re.search(r"<input[^>]*value=\"page-demoted\"[^>]*>", response.content.decode())
-        assert match is not None, "no checkbox rendered for page-demoted"
-        checkbox = match.group(0)
-        assert "checked" not in checkbox
-        assert "disabled" not in checkbox
+        assert match is not None and "checked" not in match.group(0) and "disabled" not in match.group(0)
 
     def test_a_fallback_expiry_is_stored_so_the_account_is_seen_as_expiring(self, authenticated_client, workspace):
         """When promotion failed we hold a short-lived token, and the Page token dies with it.
@@ -749,114 +864,73 @@ class TestSelectAccountView:
         Storing no expiry would leave is_token_expiring_soon permanently False,
         so nothing would flag the account until a publish simply failed.
         """
-        session = authenticated_client.session
-        session["oauth_page_select"] = {
-            "workspace_id": str(workspace.id),
-            "platform": "facebook",
-            "user_tokens": {
-                "access_token": "short-lived-user-token",
-                "refresh_token": None,
-                "expires_in": 3600,
-            },
-            "pages": [{"id": "page-1", "name": "Page One", "access_token": "page-token"}],
-        }
-        session.save()
-
+        _set_page_select(
+            authenticated_client,
+            workspace,
+            "facebook",
+            [{"id": "page-1", "name": "Page One", "access_token": "page-token"}],
+            {"access_token": "short-lived-user-token", "refresh_token": None, "expires_in": 3600},
+        )
         response = authenticated_client.post(reverse("social_accounts:select_account"), {"selected_pages": ["page-1"]})
-
         assert response.status_code == 302
-        account = SocialAccount.objects.get(workspace=workspace, account_platform_id="page-1")
-        assert account.token_expires_at is not None
+        assert SocialAccount.objects.get(workspace=workspace, account_platform_id="page-1").token_expires_at is not None
 
     def test_blank_page_access_token_falls_back_to_user_token(self, authenticated_client, workspace):
-        session = authenticated_client.session
-        session["oauth_page_select"] = {
-            "workspace_id": str(workspace.id),
-            "platform": "instagram",
-            "user_tokens": {
-                "access_token": "user-token",
-                "refresh_token": "refresh-token",
-            },
-            "pages": [
-                {
-                    "id": "17841400000000000",
-                    "name": "wanchurk-studio",
-                    "handle": "wanchurk",
-                    "access_token": "",
-                }
-            ],
-        }
-        session.save()
-
-        url = reverse("social_accounts:select_account")
-        response = authenticated_client.post(url, {"selected_pages": ["17841400000000000"]})
-
-        assert response.status_code == 302
-        account = SocialAccount.objects.get(
-            workspace=workspace,
-            platform="instagram",
-            account_platform_id="17841400000000000",
+        _set_page_select(
+            authenticated_client,
+            workspace,
+            "instagram",
+            [{"id": "17841400000000000", "name": "wanchurk-studio", "handle": "wanchurk", "access_token": ""}],
+            {"access_token": "user-token", "refresh_token": "refresh-token"},
         )
-        assert account.oauth_access_token == "user-token"
-        assert account.oauth_refresh_token == "refresh-token"
+        url = reverse("social_accounts:select_account")
+        assert authenticated_client.post(url, {"selected_pages": ["17841400000000000"]}).status_code == 302
+        acc = SocialAccount.objects.get(
+            workspace=workspace, platform="instagram", account_platform_id="17841400000000000"
+        )
+        assert acc.oauth_access_token == "user-token" and acc.oauth_refresh_token == "refresh-token"
 
     def test_facebook_page_without_access_token_is_not_connected(self, authenticated_client, workspace):
-        session = authenticated_client.session
-        session["oauth_page_select"] = {
-            "workspace_id": str(workspace.id),
-            "platform": "facebook",
-            "user_tokens": {
-                "access_token": "user-token",
-                "refresh_token": "refresh-token",
-            },
-            "pages": [
-                {
-                    "id": "page-1",
-                    "name": "wanchurk-studio Page",
-                    "access_token": "",
-                }
-            ],
-        }
-        session.save()
-
-        url = reverse("social_accounts:select_account")
-        response = authenticated_client.post(url, {"selected_pages": ["page-1"]})
-
-        assert response.status_code == 302
+        _set_page_select(
+            authenticated_client,
+            workspace,
+            "facebook",
+            [{"id": "page-1", "name": "wanchurk-studio Page", "access_token": ""}],
+            {"access_token": "user-token", "refresh_token": "refresh-token"},
+        )
+        assert (
+            authenticated_client.post(
+                reverse("social_accounts:select_account"), {"selected_pages": ["page-1"]}
+            ).status_code
+            == 302
+        )
         assert not SocialAccount.objects.filter(
-            workspace=workspace,
-            platform="facebook",
-            account_platform_id="page-1",
+            workspace=workspace, platform="facebook", account_platform_id="page-1"
         ).exists()
 
     def test_page_without_create_content_task_is_not_connected(self, authenticated_client, workspace):
-        session = authenticated_client.session
-        session["oauth_page_select"] = {
-            "workspace_id": str(workspace.id),
-            "platform": "facebook",
-            "user_tokens": {"access_token": "long-lived-user-token", "refresh_token": None},
-            "pages": [
+        _set_page_select(
+            authenticated_client,
+            workspace,
+            "facebook",
+            [
                 {
-                    "id": "page-read-only",
+                    "id": "page-ro",
                     "name": "Read-only Page",
-                    "access_token": "page-token",
+                    "access_token": "t",
                     "tasks": ["ANALYZE"],
                     "can_publish": False,
                 }
             ],
-        }
-        session.save()
-
-        response = authenticated_client.post(
-            reverse("social_accounts:select_account"),
-            {"selected_pages": ["page-read-only"]},
         )
-
-        assert response.status_code == 302
+        assert (
+            authenticated_client.post(
+                reverse("social_accounts:select_account"), {"selected_pages": ["page-ro"]}
+            ).status_code
+            == 302
+        )
         assert not SocialAccount.objects.filter(
-            workspace=workspace,
-            platform="facebook",
-            account_platform_id="page-read-only",
+            workspace=workspace, platform="facebook", account_platform_id="page-ro"
         ).exists()
 
 
@@ -1052,62 +1126,41 @@ class TestRetryWebhooksView:
     def test_another_workspaces_account_is_not_reachable(self, authenticated_client, workspace, organization):
         from apps.workspaces.models import Workspace
 
-        other = Workspace.objects.create(name="Other WS", organization=organization)
-        account = self._account(other)
-        url = reverse(
-            "social_accounts:retry_webhooks",
-            kwargs={"workspace_id": workspace.id, "account_id": account.id},
-        )
+        account = self._account(Workspace.objects.create(name="Other WS", organization=organization))
+        url = reverse("social_accounts:retry_webhooks", kwargs={"workspace_id": workspace.id, "account_id": account.id})
         assert authenticated_client.post(url).status_code == 404
 
 
 @pytest.mark.django_db
 class TestDisconnectView:
     def test_disconnect_removes_account(self, authenticated_client, workspace):
-        account = SocialAccount.objects.create(
-            workspace=workspace,
-            platform="facebook",
-            account_platform_id="123",
-            account_name="Test Page",
-            oauth_access_token="token123",
-        )
-        url = reverse(
-            "social_accounts:disconnect",
-            kwargs={"workspace_id": workspace.id, "account_id": account.id},
-        )
+        account = _mk_acc(workspace, "facebook", "123", "Test Page", oauth_access_token="token123")
+        url = reverse("social_accounts:disconnect", kwargs={"workspace_id": workspace.id, "account_id": account.id})
         with patch("providers.get_provider") as mock:
-            mock_provider = MagicMock()
-            mock_provider.revoke_token.return_value = True
-            mock.return_value = mock_provider
+            mock.return_value = MagicMock(revoke_token=MagicMock(return_value=True))
             response = authenticated_client.post(url)
-
-        assert response.status_code == 302
-        assert SocialAccount.objects.filter(pk=account.pk).count() == 0
+        assert response.status_code == 302 and SocialAccount.objects.filter(pk=account.pk).count() == 0
 
     def test_youtube_revokes_the_grant_with_the_refresh_token(
         self, authenticated_client, workspace, django_capture_on_commit_callbacks
     ):
         """Google refuses an expired access token, and ours lives an hour, so
         revoking with it would usually leave the grant live."""
-        account = SocialAccount.objects.create(
-            workspace=workspace,
-            platform="youtube",
-            account_platform_id="UC123",
-            account_name="Test Channel",
+        account = _mk_acc(
+            workspace,
+            "youtube",
+            "UC123",
+            "Test Channel",
             oauth_access_token="stale-access-token",
             oauth_refresh_token="refresh-token",
         )
-        url = reverse(
-            "social_accounts:disconnect",
-            kwargs={"workspace_id": workspace.id, "account_id": account.id},
-        )
+        url = reverse("social_accounts:disconnect", kwargs={"workspace_id": workspace.id, "account_id": account.id})
         with (
             patch("apps.social_accounts.views.unsubscribe_account_webhooks"),
             patch("providers.get_provider") as mock,
             django_capture_on_commit_callbacks(execute=True),
         ):
             response = authenticated_client.post(url)
-
         assert response.status_code == 302
         mock.return_value.revoke_token.assert_called_once_with("refresh-token")
         assert not SocialAccount.objects.filter(pk=account.pk).exists()
@@ -1118,22 +1171,17 @@ class TestDisconnectView:
         from apps.social_accounts.models import MastodonAppRegistration
 
         MastodonAppRegistration.objects.create(
-            instance_url="https://mastodon.example",
-            client_id="masto-client-id",
-            client_secret="masto-client-secret",
+            instance_url="https://mastodon.example", client_id="masto-client-id", client_secret="masto-client-secret"
         )
-        account = SocialAccount.objects.create(
-            workspace=workspace,
-            platform="mastodon",
-            account_platform_id="42",
-            account_name="Test Masto",
+        account = _mk_acc(
+            workspace,
+            "mastodon",
+            "42",
+            "Test Masto",
             instance_url="https://mastodon.example",
             oauth_access_token="masto-token",
         )
-        url = reverse(
-            "social_accounts:disconnect",
-            kwargs={"workspace_id": workspace.id, "account_id": account.id},
-        )
+        url = reverse("social_accounts:disconnect", kwargs={"workspace_id": workspace.id, "account_id": account.id})
         # is_safe_url is patched to keep the resolver's SSRF check off the network.
         with (
             patch("apps.common.validators.is_safe_url", return_value=True),
@@ -1141,32 +1189,20 @@ class TestDisconnectView:
             patch("providers.mastodon.MastodonProvider._request") as request,
         ):
             response = authenticated_client.post(url)
-
         assert response.status_code == 302
         request.assert_called_once_with(
             "POST",
             "https://mastodon.example/oauth/revoke",
-            data={
-                "client_id": "masto-client-id",
-                "client_secret": "masto-client-secret",
-                "token": "masto-token",
-            },
+            data={"client_id": "masto-client-id", "client_secret": "masto-client-secret", "token": "masto-token"},
         )
         assert not SocialAccount.objects.filter(pk=account.pk).exists()
 
     def test_disconnect_requires_post(self, authenticated_client, workspace):
         account = SocialAccount.objects.create(
-            workspace=workspace,
-            platform="facebook",
-            account_platform_id="123",
-            account_name="Test Page",
+            workspace=workspace, platform="facebook", account_platform_id="123", account_name="Test Page"
         )
-        url = reverse(
-            "social_accounts:disconnect",
-            kwargs={"workspace_id": workspace.id, "account_id": account.id},
-        )
-        response = authenticated_client.get(url)
-        assert response.status_code == 405
+        url = reverse("social_accounts:disconnect", kwargs={"workspace_id": workspace.id, "account_id": account.id})
+        assert authenticated_client.get(url).status_code == 405
 
 
 @pytest.mark.django_db
@@ -1176,10 +1212,7 @@ class TestDisconnectConfirmation:
 
     def _card_text(self, client, workspace, platform):
         SocialAccount.objects.create(
-            workspace=workspace,
-            platform=platform,
-            account_platform_id="1",
-            account_name="Test Channel",
+            workspace=workspace, platform=platform, account_platform_id="1", account_name="Test Channel"
         )
         response = client.get(reverse("social_accounts:list", kwargs={"workspace_id": workspace.id}))
         assert response.status_code == 200
@@ -1195,48 +1228,37 @@ class TestDisconnectConfirmation:
         old mixed-language output as correct.
         """
         text = self._card_text(authenticated_client, workspace, "youtube")
-
         assert "断开连接 <strong>Test Channel</strong>?" in text
         assert "此操作会撤销 wanchurk-studio 对该账号的访问授权。" in text
         assert "YouTube 数据、分析与已复制的评论（含通知副本）会立即删除" in text
         assert "你原始上传的视频与分享到其他频道的内容保留" in text
-        assert "This revokes" not in text
-        assert "Historical data will be preserved" not in text
+        assert "This revokes" not in text and "Historical data will be preserved" not in text
         assert "仅从 wanchurk-studio 移除该账号" not in text
 
     @override_settings(UI_LANGUAGE="en")
     def test_facebook_says_the_grant_is_kept(self, authenticated_client, workspace):
         text = self._card_text(authenticated_client, workspace, "facebook")
-
         assert "This removes the account from wanchurk-studio only." in text
         assert "Facebook &rsaquo; Settings &rsaquo; Apps and Websites" in text
-        assert "deleted from wanchurk-studio" in text
-        assert "revokes wanchurk-studio's access" not in text
+        assert "deleted from wanchurk-studio" in text and "revokes wanchurk-studio's access" not in text
 
     @override_settings(UI_LANGUAGE="zh-hans")
     def test_facebook_says_the_grant_is_kept_in_chinese(self, authenticated_client, workspace):
         text = self._card_text(authenticated_client, workspace, "facebook")
-
-        assert "仅从 wanchurk-studio 移除该账号" in text
-        assert "应用和网站" in text
-        assert "会从 wanchurk-studio 删除" in text
+        assert "仅从 wanchurk-studio 移除该账号" in text and "应用和网站" in text
+        assert "会从 wanchurk-studio 删除" in text and "This removes the account" not in text
         assert "撤销 wanchurk-studio 对该账号的访问授权" not in text
-        assert "This removes the account" not in text
 
     @override_settings(UI_LANGUAGE="en")
     def test_a_platform_without_revocation_does_not_claim_it(self, authenticated_client, workspace):
         text = self._card_text(authenticated_client, workspace, "pinterest")
-
         assert "remove wanchurk-studio in your Pinterest settings" in text
-        assert "deleted from wanchurk-studio" in text
-        assert "revokes wanchurk-studio's access" not in text
+        assert "deleted from wanchurk-studio" in text and "revokes wanchurk-studio's access" not in text
 
     @override_settings(UI_LANGUAGE="zh-hans")
     def test_a_platform_without_revocation_does_not_claim_it_in_chinese(self, authenticated_client, workspace):
         text = self._card_text(authenticated_client, workspace, "pinterest")
-
-        assert "仅从 wanchurk-studio 移除该账号" in text
-        assert "会从 wanchurk-studio 删除" in text
+        assert "仅从 wanchurk-studio 移除该账号" in text and "会从 wanchurk-studio 删除" in text
         assert "撤销 wanchurk-studio 对该账号的访问授权" not in text
 
 
@@ -1244,34 +1266,22 @@ class TestDisconnectConfirmation:
 class TestBlueskyConnectView:
     @override_settings(UI_LANGUAGE="zh-hans")
     def test_get_shows_form(self, authenticated_client, workspace):
-        url = reverse(
-            "social_accounts:connect_bluesky",
-            kwargs={"workspace_id": workspace.id},
-        )
+        url = reverse("social_accounts:connect_bluesky", kwargs={"workspace_id": workspace.id})
         response = authenticated_client.get(url)
-        assert response.status_code == 200
-        assert "连接 Bluesky".encode() in response.content
+        assert response.status_code == 200 and "连接 Bluesky".encode() in response.content
 
     def test_post_requires_handle_and_password(self, authenticated_client, workspace):
-        url = reverse(
-            "social_accounts:connect_bluesky",
-            kwargs={"workspace_id": workspace.id},
-        )
-        response = authenticated_client.post(url, {"handle": "", "app_password": ""})
-        assert response.status_code == 200
+        url = reverse("social_accounts:connect_bluesky", kwargs={"workspace_id": workspace.id})
+        assert authenticated_client.post(url, {"handle": "", "app_password": ""}).status_code == 200
 
 
 @pytest.mark.django_db
 class TestMastodonConnectView:
     @override_settings(UI_LANGUAGE="zh-hans")
     def test_get_shows_form(self, authenticated_client, workspace):
-        url = reverse(
-            "social_accounts:connect_mastodon",
-            kwargs={"workspace_id": workspace.id},
-        )
+        url = reverse("social_accounts:connect_mastodon", kwargs={"workspace_id": workspace.id})
         response = authenticated_client.get(url)
-        assert response.status_code == 200
-        assert "连接 Mastodon".encode() in response.content
+        assert response.status_code == 200 and "连接 Mastodon".encode() in response.content
 
 
 @pytest.mark.django_db

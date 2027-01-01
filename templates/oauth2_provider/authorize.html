@@ -4,12 +4,12 @@
 {% block title %}Authorize {{ application.name|default:"an app" }} · {{ brand_name }}{% endblock title %}
 
 {% block content %}
-    <div class="bb-head">
-        <img src="{% static 'img/wanchurk-studio-logo.png' %}" alt="{{ brand_name }}" class="bb-logo">
-        <span class="bb-eyebrow">{% blocktrans with product=brand_name %}{{ product }} · Studio{% endblocktrans %}</span>
+    <div class="sq-oa-head">
+        <img src="{% static 'img/wanchurk-studio-logo.png' %}" alt="{{ brand_name }}" class="sq-oa-logo">
+        <span class="sq-oa-eyebrow">{% blocktrans with product=brand_name %}{{ product }} · Studio{% endblocktrans %}</span>
     </div>
 
-    <div class="bb-card">
+    <div class="sq-oa-card">
         {% if not error %}
             <h1>{% blocktrans with name=application.name|default:"This application" %}Authorize {{ name }}?{% endblocktrans %}</h1>
             <p>{% blocktrans with name=application.name|default:"This application" product=brand_name %}{{ name }} wants to connect to your {{ product }} workspace with the following permissions:{% endblocktrans %}</p>
@@ -25,24 +25,24 @@
                     {% if field.is_hidden %}{{ field }}{% endif %}
                 {% endfor %}
 
-                <ul class="bb-scopes">
+                <ul class="sq-oa-scopes">
                     {% for scope in scopes_descriptions %}
                         <li>{{ scope }}</li>
                     {% endfor %}
                 </ul>
 
-                {% if form.errors %}<div class="bb-error">{{ form.errors }}</div>{% endif %}
-                {% if form.non_field_errors %}<div class="bb-error">{{ form.non_field_errors }}</div>{% endif %}
+                {% if form.errors %}<div class="sq-oa-error">{{ form.errors }}</div>{% endif %}
+                {% if form.non_field_errors %}<div class="sq-oa-error">{{ form.non_field_errors }}</div>{% endif %}
 
-                <div class="bb-actions">
+                <div class="sq-oa-actions">
                     {# Cancel must NOT carry name="allow" — its absence signals denial to DOT. #}
-                    <input type="submit" class="bb-btn bb-btn-ghost" value="{% trans 'Cancel' %}"/>
+                    <input type="submit" class="sq-oa-btn sq-oa-btn-ghost" value="{% trans 'Cancel' %}"/>
                     {# Authorize MUST keep name="allow" — DOT checks for it to detect approval. #}
-                    <input type="submit" class="bb-btn bb-btn-primary" name="allow" value="{% trans 'Authorize' %}"/>
+                    <input type="submit" class="sq-oa-btn sq-oa-btn-primary" name="allow" value="{% trans 'Authorize' %}"/>
                 </div>
             </form>
 
-            <p class="bb-foot">{% blocktrans with product=brand_name %}You can revoke this access at any time from {{ product }}.{% endblocktrans %}</p>
+            <p class="sq-oa-foot">{% blocktrans with product=brand_name %}You can revoke this access at any time from {{ product }}.{% endblocktrans %}</p>
         {% else %}
             <h1>{% trans "Something went wrong" %}</h1>
             <p>{{ error.error }}</p>

@@ -84,7 +84,7 @@ document.addEventListener('alpine:init', () => {
                 const res = await fetch('{% url "calendar:bulk_platform_action" workspace_id=workspace.id %}', {
                     method: 'POST', headers: {'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest'}, body,
                 });
-                if (!res.ok) bbFailureToast(res, gettext('Could not complete that action.'));
+                if (!res.ok) studioFailureToast(res, gettext('Could not complete that action.'));
                 if ((res.ok || res.status === 409) && this.scope === source) {
                     this.unmount();
                     if (document.getElementById('calendar-content')) htmx.trigger(document.body, 'calendarRefresh');

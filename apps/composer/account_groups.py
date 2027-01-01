@@ -111,3 +111,60 @@ def manage_account_groups(request, workspace_id):
         group = membership.account_groups.create(name=name)
     group.accounts.set(accounts)
     return JsonResponse({"group": _group_data(group, accounts)}, status=201 if action == "create" else 200)
+
+
+OAUTH_GROUP_SESSION_KEY = "social_oauth_group_id"
+
+
+def store_pending_connect_group(request, workspace_id, platform: str) -> None:
+    """Validate optional ``group_id`` on connect POST (requires ``create_posts``) and stash in session."""
+    membership = getattr(request, "workspace_membership", None)
+    if not membership or not membership.effective_permissions.get("create_posts"):
+        request.session.pop(OAUTH_GROUP_SESSION_KEY, None)
+        return
+    raw_gid = request.POST.get("group_id", "").strip()
+    if raw_gid:
+        try:
+            grp = membership.account_groups.filter(pk=UUID(raw_gid)).first()
+        except ValueError:
+            grp = None
+        if grp:
+            request.session[OAUTH_GROUP_SESSION_KEY] = {
+                "workspace_id": str(workspace_id),
+                "membership_id": str(membership.pk),
+                "group_id": str(grp.pk),
+            }
+        else:
+            request.session.pop(OAUTH_GROUP_SESSION_KEY, None)
+    elif platform != "youtube" or request.POST.getlist("youtube_consent") != ["yes"]:
+        request.session.pop(OAUTH_GROUP_SESSION_KEY, None)
+
+
+def attach_pending_connect_group(request, workspace_id, account, *, membership=None, consume: bool = True) -> None:
+    """Attach a newly connected account to an optional pending group owned by this membership."""
+    pending = (
+        request.session.pop(OAUTH_GROUP_SESSION_KEY, None) if consume else request.session.get(OAUTH_GROUP_SESSION_KEY)
+    )
+    if not isinstance(pending, dict) or pending.get("workspace_id") != str(workspace_id):
+        return
+    if str(account.workspace_id) != str(workspace_id):
+        return
+    if (
+        account.platform in ("discord", "x", "wordpress")
+        or account.connection_status != SocialAccount.ConnectionStatus.CONNECTED
+    ):
+        return
+    if membership is None:
+        membership = getattr(request, "workspace_membership", None)
+    if (
+        not membership
+        or str(membership.pk) != pending.get("membership_id")
+        or not membership.effective_permissions.get("create_posts")
+    ):
+        return
+    try:
+        grp = membership.account_groups.filter(pk=UUID(pending.get("group_id", ""))).first()
+    except (TypeError, ValueError):
+        return
+    if grp:
+        grp.accounts.add(account)

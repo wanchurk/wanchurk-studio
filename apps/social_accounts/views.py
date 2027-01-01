@@ -7,6 +7,7 @@ import logging
 import secrets
 from datetime import timedelta
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from csp.decorators import csp_update
 from django.conf import settings
@@ -15,6 +16,7 @@ from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -24,6 +26,11 @@ from django_ratelimit.decorators import ratelimit
 
 from apps.common.encryption import decrypt_value, encrypt_value
 from apps.common.validators import is_safe_url as _is_safe_url
+from apps.composer.account_groups import (
+    OAUTH_GROUP_SESSION_KEY,
+    attach_pending_connect_group,
+    store_pending_connect_group,
+)
 from apps.credentials.models import RETIRED_PLATFORMS, PlatformCredential, derive_is_configured
 from apps.members.decorators import membership_permissions, require_permission
 from providers import instagram_unified
@@ -45,6 +52,12 @@ logger = logging.getLogger(__name__)
 
 OAUTH_STATE_MAX_AGE = 600  # 10 minutes
 OAUTH_SESSION_KEY = "social_oauth"
+_DIRECT_CONNECT_VIEWS = {
+    PlatformCredential.Platform.BLUESKY: "social_accounts:connect_bluesky",
+    PlatformCredential.Platform.MASTODON: "social_accounts:connect_mastodon",
+    PlatformCredential.Platform.DEVTO: "social_accounts:connect_devto",
+    PlatformCredential.Platform.WHATSAPP: "social_accounts:connect_whatsapp",
+}
 
 
 def _get_visible_platform_choices(organization_id=None):
@@ -100,6 +113,32 @@ def _get_configured_platforms(org_id):
     if telegram_enabled():
         configured.add("telegram")
     return configured - RETIRED_PLATFORMS
+
+
+def _build_connect_tiles(org_id):
+    """Single source of truth for platform visibility, availability, and modal tiles."""
+    configured = _get_configured_platforms(org_id)
+    visible = _get_visible_platform_choices(org_id)
+    unified = bool(instagram_unified.config_id()) and "instagram" in dict(visible)
+    if unified and "instagram_login" not in configured:
+        visible = [(v, lbl) for v, lbl in visible if v != "instagram_login"]
+    tiles = []
+    for value, label in visible:
+        if value in RETIRED_PLATFORMS:
+            continue
+        available = value in configured
+        if value == "instagram" and unified and available:
+            tiles.append(
+                {
+                    "key": "instagram_unified",
+                    "value": "instagram",
+                    "label": "Instagram (Unified Login)",
+                    "login_method": "unified",
+                    "available": True,
+                }
+            )
+        tiles.append({"key": value, "value": value, "label": label, "login_method": "", "available": available})
+    return visible, configured, unified, tiles
 
 
 def _build_redirect_uri(request, platform):
@@ -246,12 +285,17 @@ def account_list(request, workspace_id):
                 "visible_groups": [group for group in groups if group["shown"]],
             },
         )
-    from uuid import UUID
+    from apps.accounts.home import enrich_account_list_metrics
 
-    from django.db.models import Q
-
-    accounts = SocialAccount.objects.for_workspace(workspace_id).order_by("platform", "account_name", "pk")
-    groups = request.workspace_membership.account_groups.all()
+    ws_accounts = SocialAccount.objects.for_workspace(workspace_id)
+    ws_counts = ws_accounts.aggregate(
+        total=Count("pk"),
+        connected=Count("pk", filter=Q(connection_status=SocialAccount.ConnectionStatus.CONNECTED)),
+    )
+    accounts = ws_accounts.order_by("platform", "account_name", "pk")
+    groups = request.workspace_membership.account_groups.annotate(
+        account_count=Count("accounts", filter=Q(accounts__workspace_id=workspace_id), distinct=True)
+    )
     group = request.GET.get("group", "")
     if group:
         try:
@@ -259,6 +303,11 @@ def account_list(request, workspace_id):
         except ValueError as exc:
             raise Http404 from exc
         accounts = accounts.filter(pk__in=selected_group.accounts.values("pk"))
+    platform = request.GET.get("platform", "").strip()
+    if platform in (set(PlatformCredential.Platform.values) - RETIRED_PLATFORMS):
+        accounts = accounts.filter(platform=platform)
+    else:
+        platform = ""
     q = request.GET.get("q", "").strip()[:120]
     if q:
         # The UI prefixes handles with @; providers may store either form.
@@ -270,21 +319,30 @@ def account_list(request, workspace_id):
     health = request.GET.get("health", "")
     if health in SocialAccount.ConnectionStatus.values:
         accounts = accounts.filter(connection_status=health)
-    configured_platforms = _get_configured_platforms(request.org.id)
+    accounts_list = list(accounts)
+    enrich_account_list_metrics(request.workspace, accounts_list, membership_permissions(request))
+    _, configured_platforms, unified_available, modal_platform_tiles = _build_connect_tiles(
+        request.workspace.organization_id
+    )
 
     return render(
         request,
         "social_accounts/list.html",
         {
-            "accounts": accounts,
+            "accounts": accounts_list,
             "expired_count": expired.count(),
             "health": health,
             "groups": groups,
             "selected_group": group,
+            "selected_platform": platform,
             "q": q,
             "workspace_id": workspace_id,
+            "total_accounts_count": ws_counts["total"],
+            "connected_accounts_count": ws_counts["connected"],
             "configured_platforms": configured_platforms,
             "platform_choices": PlatformCredential.connection_choices(),
+            "modal_platform_tiles": modal_platform_tiles,
+            "unified_available": unified_available,
             "settings_active": "social_accounts",
         },
     )
@@ -329,15 +387,12 @@ def account_detail(request, workspace_id, account_id):
 @ratelimit(key="user", rate="20/m", method="POST", block=True)
 def connect_platform(request, workspace_id):
     """GET: show platform grid. POST: initiate OAuth flow."""
-    configured_platforms = _get_configured_platforms(request.org.id)
-    visible_platform_choices = _get_visible_platform_choices(request.workspace.organization_id)
-    request.x_form = "x" in dict(visible_platform_choices)
-    request.discord_form = "discord" in dict(visible_platform_choices)
-    unified_available = bool(instagram_unified.config_id()) and "instagram" in dict(visible_platform_choices)
-    if unified_available and "instagram_login" not in configured_platforms:
-        visible_platform_choices = [
-            (value, label) for value, label in visible_platform_choices if value != "instagram_login"
-        ]
+    visible_platform_choices, configured_platforms, unified_available, modal_platform_tiles = _build_connect_tiles(
+        request.workspace.organization_id
+    )
+    visible_map = dict(visible_platform_choices)
+    request.x_form = "x" in visible_map
+    request.discord_form = "discord" in visible_map
 
     if request.method == "GET":
         return render(
@@ -348,6 +403,7 @@ def connect_platform(request, workspace_id):
                 "platform_choices": visible_platform_choices,
                 "unified_available": unified_available,
                 "configured_platforms": configured_platforms,
+                "modal_platform_tiles": modal_platform_tiles,
             },
         )
 
@@ -355,7 +411,7 @@ def connect_platform(request, workspace_id):
     platform = request.POST.get("platform", "").strip()
     if platform in RETIRED_PLATFORMS:
         raise Http404
-    if platform not in dict(visible_platform_choices):
+    if platform not in visible_map:
         messages.error(request, gettext("This platform is not available."))
         return redirect("social_accounts:connect", workspace_id=workspace_id)
 
@@ -366,63 +422,71 @@ def connect_platform(request, workspace_id):
         )
         return redirect("social_accounts:connect", workspace_id=workspace_id)
 
+    store_pending_connect_group(request, workspace_id, platform)
     if platform == "youtube" and request.POST.getlist("youtube_consent") != ["yes"]:
         return render(request, "social_accounts/youtube_consent.html", {"target": request.workspace.name})
-
-    # Special auth flows
-    if platform == "wordpress":
-        return redirect("social_accounts:wp_connect", workspace_id=workspace_id)
-    if platform == "telegram":
-        from .telegram import begin as start_telegram
-
-        return start_telegram(request, workspace_id)
-    if platform == "x":
-        from .x_channel import begin as start_x
-
-        return start_x(request, workspace_id)
-    if platform == "discord":
-        from .discord import begin
-
-        return begin(request, workspace_id)
-    if platform == PlatformCredential.Platform.BLUESKY:
-        return redirect("social_accounts:connect_bluesky", workspace_id=workspace_id)
-    if platform == PlatformCredential.Platform.MASTODON:
-        return redirect("social_accounts:connect_mastodon", workspace_id=workspace_id)
-    if platform == PlatformCredential.Platform.DEVTO:
-        return redirect("social_accounts:connect_devto", workspace_id=workspace_id)
-    if platform == PlatformCredential.Platform.WHATSAPP:
-        return redirect("social_accounts:connect_whatsapp", workspace_id=workspace_id)
 
     # Do not modify the credentials shared by the original Facebook / Page flows.
     unified = request.POST.get("login_method") == "unified"
     if unified and (platform != "instagram" or not unified_available):
         messages.error(request, gettext("This platform is not available."))
         return redirect("social_accounts:connect", workspace_id=workspace_id)
+    return _start_oauth_or_channel(request, workspace_id, platform, unified=unified)
+
+
+def _start_oauth_or_channel(request, workspace_id, platform, *, account=None, unified=False):
+    """Shared special-channel and standard/unified OAuth initiation for connect and reconnect."""
+    if platform == "wordpress":
+        if account is not None:
+            return redirect("social_accounts:wp_reconnect", workspace_id=workspace_id, account_id=account.id)
+        return redirect("social_accounts:wp_connect", workspace_id=workspace_id)
+    if platform == "telegram":
+        from .telegram import begin as start_telegram
+
+        return (
+            start_telegram(request, workspace_id, account)
+            if account is not None
+            else start_telegram(request, workspace_id)
+        )
+    if platform == "x":
+        from .x_channel import begin as start_x
+
+        return start_x(request, workspace_id, account) if account is not None else start_x(request, workspace_id)
+    if platform == "discord":
+        from .discord import begin
+
+        return begin(request, workspace_id, account) if account is not None else begin(request, workspace_id)
+    if view_name := _DIRECT_CONNECT_VIEWS.get(platform):
+        return redirect(view_name, workspace_id=workspace_id)
+
     provider = _get_provider_for_platform(platform, request.org.id)
     apply_analytics_scope_flag(provider, platform)
     nonce = secrets.token_urlsafe(32)
     state = _sign_state(workspace_id, platform, request.user.id, nonce)
-
     # PKCE verifier (e.g. TikTok); round-trips via the session alongside the nonce.
     code_verifier = issue_pkce_verifier(provider)
-
-    # Store nonce in session to prevent replay
     request.session[OAUTH_SESSION_KEY] = {
         "nonce": nonce,
         "workspace_id": str(workspace_id),
         "platform": platform,
         "code_verifier": code_verifier,
     }
-
     if platform == "youtube":
+        if account is not None:
+            request.session[OAUTH_SESSION_KEY]["youtube_target"] = account.account_platform_id
         request.session[OAUTH_SESSION_KEY]["youtube_scopes"] = sorted(provider.required_scopes)
     redirect_uri = _build_redirect_uri(request, platform)
-    if unified:
+    if unified or (account is not None and platform == "instagram" and account.instagram_business_id):
+        config = instagram_unified.config_id()
+        if not config:
+            messages.error(request, gettext("This platform is not available."))
+            return redirect("social_accounts:connect", workspace_id=workspace_id)
         request.session.pop("oauth_page_select", None)
-        request.session[OAUTH_SESSION_KEY]["instagram_config"] = instagram_unified.config_id()
+        request.session[OAUTH_SESSION_KEY]["instagram_config"] = config
+        if account is not None:
+            request.session[OAUTH_SESSION_KEY]["instagram_target"] = account.account_platform_id
         return redirect(instagram_unified.login_url(provider.credentials["client_id"], redirect_uri, state))
-    auth_url = provider.get_auth_url(redirect_uri, state, **pkce_kwargs(code_verifier))
-    return redirect(auth_url)
+    return redirect(provider.get_auth_url(redirect_uri, state, **pkce_kwargs(code_verifier)))
 
 
 # ------------------------------------------------------------------
@@ -452,6 +516,7 @@ def oauth_callback(request, platform):
         )
         messages.error(request, f"OAuth error: {error_desc}")
         session_data = request.session.pop(OAUTH_SESSION_KEY, {})
+        request.session.pop(OAUTH_GROUP_SESSION_KEY, None)
         workspace_id = session_data.get("workspace_id")
         if workspace_id:
             return redirect("calendar:calendar", workspace_id=workspace_id)
@@ -488,7 +553,7 @@ def oauth_callback(request, platform):
 
     workspace_id = state_data["workspace_id"]
 
-    _require_channel_manager(request.user, workspace_id)
+    membership = _require_channel_manager(request.user, workspace_id)
 
     try:
         # For Mastodon, we need instance-specific credentials from session + registration
@@ -639,7 +704,7 @@ def oauth_callback(request, platform):
                 )
         else:
             profile = provider.get_profile(tokens.access_token)
-        _create_or_update_account(
+        account = _create_or_update_account(
             **(
                 {"tiktok_consent": (provider.credentials.get("client_key"), tokens, inbox_checkpoint)}
                 if platform == "tiktok"
@@ -654,6 +719,7 @@ def oauth_callback(request, platform):
             expires_in=tokens.expires_in,
             instance_url=extra_creds.get("instance_url", ""),
         )
+        attach_pending_connect_group(request, workspace_id, account, membership=membership)
         messages.success(request, f"Connected {profile.name} successfully.")
 
     except (signing.BadSignature, PermissionDenied):
@@ -696,6 +762,7 @@ def _require_channel_manager(user, workspace_id):
         raise PermissionDenied("You no longer have access to this workspace.")
     if not membership.effective_permissions.get("manage_social_accounts"):
         raise PermissionDenied("You no longer have permission to manage social accounts.")
+    return membership
 
 
 @login_required
@@ -709,7 +776,7 @@ def select_account(request):
     if page_data["platform"] in ("x", "discord", "wordpress", "telegram") or page_data["platform"] in RETIRED_PLATFORMS:
         raise Http404
     workspace_id = page_data["workspace_id"]
-    _require_channel_manager(request.user, workspace_id)
+    membership = _require_channel_manager(request.user, workspace_id)
     business_id = page_data.get("instagram_business_id")
     grant_nonce = page_data.get("grant_nonce", "")
     # A second tab can replace the picker, even for the same IG ID in another workspace.
@@ -798,7 +865,7 @@ def select_account(request):
                 avatar_url=page.get("picture", ""),
                 follower_count=page.get("followers_count", 0),
             )
-            _create_or_update_account(
+            account = _create_or_update_account(
                 workspace_id=workspace_id,
                 platform=platform,
                 profile=profile,
@@ -817,9 +884,11 @@ def select_account(request):
                 if platform == "instagram" and not business_id and not page.get("access_token")
                 else page.get("can_message"),
             )
+            attach_pending_connect_group(request, workspace_id, account, membership=membership, consume=False)
             connected.append(page["name"])
 
     request.session.pop("oauth_page_select", None)
+    request.session.pop(OAUTH_GROUP_SESSION_KEY, None)
 
     if connected:
         names = ", ".join(connected)
@@ -860,7 +929,7 @@ def connect_bluesky(request, workspace_id):
         tokens = provider.create_session(handle, app_password)
         profile = provider.get_profile(tokens.access_token)
 
-        _create_or_update_account(
+        account = _create_or_update_account(
             workspace_id=workspace_id,
             platform=PlatformCredential.Platform.BLUESKY,
             profile=profile,
@@ -869,6 +938,7 @@ def connect_bluesky(request, workspace_id):
             expires_in=tokens.expires_in,
             instance_url=provider.pds_url,
         )
+        attach_pending_connect_group(request, workspace_id, account)
         messages.success(request, f"Connected {profile.name} on Bluesky.")
 
     except Exception:
@@ -914,12 +984,13 @@ def connect_devto(request, workspace_id):
     try:
         provider = _get_provider_for_platform(PlatformCredential.Platform.DEVTO, request.org.id)
         profile = provider.get_profile(api_key)
-        _create_or_update_account(
+        account = _create_or_update_account(
             workspace_id=workspace_id,
             platform=PlatformCredential.Platform.DEVTO,
             profile=profile,
             access_token=api_key,
         )
+        attach_pending_connect_group(request, workspace_id, account)
         messages.success(request, f"Connected {profile.name} on DEV.to.")
     except Exception:
         logger.exception("DEV.to connection failed")
@@ -961,12 +1032,13 @@ def connect_whatsapp(request, workspace_id):
         if not token:
             raise ValueError("WhatsApp access_token is not configured")
         profile = provider.get_profile(token, phone_number_id=phone_number_id)
-        _create_or_update_account(
+        account = _create_or_update_account(
             workspace_id=workspace_id,
             platform=PlatformCredential.Platform.WHATSAPP,
             profile=profile,
             access_token=token,
         )
+        attach_pending_connect_group(request, workspace_id, account)
         messages.success(request, f"Connected {profile.name} on WhatsApp.")
     except Exception:
         logger.exception("WhatsApp connection failed")
@@ -1099,60 +1171,7 @@ def reconnect(request, workspace_id, account_id):
             "social_accounts/youtube_consent.html",
             {"target": request.workspace.name, "channel": account.account_name},
         )
-
-    if platform == "wordpress":
-        return redirect("social_accounts:wp_reconnect", workspace_id=workspace_id, account_id=account_id)
-    if platform == "telegram":
-        from .telegram import begin as start_telegram
-
-        return start_telegram(request, workspace_id, account)
-    if platform == "x":
-        from .x_channel import begin as start_x
-
-        return start_x(request, workspace_id, account)
-    if platform == "discord":
-        from .discord import begin
-
-        return begin(request, workspace_id, account)
-    if platform == PlatformCredential.Platform.BLUESKY:
-        return redirect("social_accounts:connect_bluesky", workspace_id=workspace_id)
-    if platform == PlatformCredential.Platform.MASTODON:
-        return redirect("social_accounts:connect_mastodon", workspace_id=workspace_id)
-    if platform == PlatformCredential.Platform.DEVTO:
-        return redirect("social_accounts:connect_devto", workspace_id=workspace_id)
-    if platform == PlatformCredential.Platform.WHATSAPP:
-        return redirect("social_accounts:connect_whatsapp", workspace_id=workspace_id)
-
-    # Standard OAuth reconnect
-    provider = _get_provider_for_platform(platform, request.org.id)
-    apply_analytics_scope_flag(provider, platform)
-    nonce = secrets.token_urlsafe(32)
-    state = _sign_state(workspace_id, platform, request.user.id, nonce)
-    code_verifier = issue_pkce_verifier(provider)
-
-    request.session[OAUTH_SESSION_KEY] = {
-        "nonce": nonce,
-        "workspace_id": str(workspace_id),
-        "platform": platform,
-        "code_verifier": code_verifier,
-    }
-
-    if platform == "youtube":
-        request.session[OAUTH_SESSION_KEY]["youtube_target"] = account.account_platform_id
-        request.session[OAUTH_SESSION_KEY]["youtube_scopes"] = sorted(provider.required_scopes)
-    redirect_uri = _build_redirect_uri(request, platform)
-    if platform == "instagram" and account.instagram_business_id:
-        config = instagram_unified.config_id()
-        if not config:
-            messages.error(request, gettext("This platform is not available."))
-            return redirect("social_accounts:connect", workspace_id=workspace_id)
-        request.session.pop("oauth_page_select", None)
-        request.session[OAUTH_SESSION_KEY].update(
-            {"instagram_config": config, "instagram_target": account.account_platform_id}
-        )
-        return redirect(instagram_unified.login_url(provider.credentials["client_id"], redirect_uri, state))
-    auth_url = provider.get_auth_url(redirect_uri, state, **pkce_kwargs(code_verifier))
-    return redirect(auth_url)
+    return _start_oauth_or_channel(request, workspace_id, platform, account=account)
 
 
 @login_required
@@ -1331,8 +1350,6 @@ def _disconnect_account(request, account, workspace_id):
 def _finish_disconnect(request, account, workspace_id):
     # Delete posts that ONLY target this account (will be fully orphaned).
     # Multi-platform posts keep their other PlatformPost targets via cascade.
-    from django.db.models import Count
-
     from apps.composer.models import PlatformPost, Post
 
     orphan_post_ids = list(

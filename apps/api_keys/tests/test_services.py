@@ -157,13 +157,16 @@ class TestTokenFormat:
         assert services.parse_token("") is None
         assert services.parse_token("not-our-prefix") is None
         # Missing lookup
-        assert services.parse_token("bb_studio_short") is None
+        assert services.parse_token("sk_live_short") is None
         # Wrong lookup length
-        assert services.parse_token("bb_studio_AAAA_xyz") is None
+        assert services.parse_token("sk_live_AAAA_xyz") is None
         # Wrong lookup (content-addressed mismatch)
         # 43 chars secret, but lookup is wrong
-        bad = "bb_studio_" + ("A" * 43) + "_00000000"
+        bad = "sk_live_" + ("A" * 43) + "_00000000"
         assert services.parse_token(bad) is None
+        # Non-sk_live_ prefix with otherwise valid body + checksum is rejected
+        secret = "A" * 43
+        assert services.parse_token(f"legacy_key_{secret}_{services._make_lookup(secret)}") is None
 
     def test_two_tokens_have_distinct_secrets(self, workspace, workspace_owner, social_account):
         a = services.issue_api_key(

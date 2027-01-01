@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -72,6 +71,8 @@ def _eligible_analytics_accounts(
     account_rows: list[dict[str, Any]],
     enabled_list: list[str],
     now,
+    *,
+    suppress_multi_youtube: bool = True,
 ) -> tuple[list[dict[str, Any]], set[Any]]:
     """Return accounts passing profile.py eligibility + single-channel YouTube III.E.4 rules."""
     conn_status = SocialAccount.ConnectionStatus
@@ -82,7 +83,7 @@ def _eligible_analytics_accounts(
     eligible: list[dict[str, Any]] = []
     for acc in account_rows:
         # YouTube Policy III.E.4: never sum API metrics across multiple YouTube channels.
-        if acc["platform"] == "youtube" and connected_youtube > 1:
+        if suppress_multi_youtube and acc["platform"] == "youtube" and connected_youtube > 1:
             continue
         if base_analytics_denial_reason(
             platform=acc["platform"],
@@ -108,11 +109,14 @@ def _eligible_analytics_accounts(
         creds = resolve_platform_credentials("tiktok", workspace.organization_id)
         if creds.get("account_stats_enabled") is True and derive_is_configured("tiktok", creds):
             client_key = creds["client_key"]
-            tokens = dict(
-                SocialAccount.objects.filter(pk__in=[acc["id"] for acc in tiktok_candidates]).values_list(
-                    "pk", "oauth_access_token"
+            if "oauth_access_token" in tiktok_candidates[0]:
+                tokens = {acc["id"]: acc["oauth_access_token"] for acc in tiktok_candidates}
+            else:
+                tokens = dict(
+                    SocialAccount.objects.filter(pk__in=[acc["id"] for acc in tiktok_candidates]).values_list(
+                        "pk", "oauth_access_token"
+                    )
                 )
-            )
             key_to_acc = {tiktok_grant_key(client_key, token): acc_id for acc_id, token in tokens.items() if token}
             if key_to_acc:
                 valid_keys = set(
@@ -174,16 +178,16 @@ def _latest_post_metrics_by_platform(
     }
 
 
-def _followers_by_platform(
+def _followers_by_account(
     eligible_accounts: list[dict[str, Any]],
     tiktok_ok_ids: set[Any],
     now,
-) -> dict[str, int]:
-    """Sum verified follower/subscriber totals matching profile.py:113-146.
+) -> dict[Any, int]:
+    """Verified follower/subscriber total per account matching profile.py:113-146.
 
     AccountInsightsSnapshot(metric_key="subscribers") on YouTube stores daily
-    subscribersGained, never total subscribers, so only TikTok and Instagram
-    read AccountInsightsSnapshot(metric_key="followers").
+    subscribersGained, never total subscribers, so YouTube reads strictly
+    SocialAccount.follower_count > 0.
     """
     follower_accs = [
         acc for acc in eligible_accounts if acc["platform"] in PROFILE_FOLLOWER_PLATFORMS or acc["id"] in tiktok_ok_ids
@@ -192,18 +196,21 @@ def _followers_by_platform(
         return {}
 
     tik_ids = [acc["id"] for acc in follower_accs if acc["platform"] == "tiktok"]
-    ig_ids = [acc["id"] for acc in follower_accs if acc["platform"] in {"instagram", "instagram_login"}]
+    snap_ids = [acc["id"] for acc in follower_accs if acc["platform"] in PROFILE_FOLLOWER_PLATFORMS - {"youtube"}]
     snap_by_acc: dict[Any, int] = {}
-    if tik_ids or ig_ids:
+    if tik_ids or snap_ids:
         scope_q = Q(pk__in=[])
         if tik_ids:
-            scope_q |= Q(social_account_id__in=tik_ids, raw=TIKTOK_TOTALS_SOURCE, value__gte=0)
-        if ig_ids:
-            scope_q |= Q(social_account_id__in=ig_ids, value__gt=0)
+            scope_q |= Q(social_account_id__in=tik_ids, metric_key="followers", raw=TIKTOK_TOTALS_SOURCE, value__gte=0)
+        if snap_ids:
+            scope_q |= Q(
+                social_account_id__in=snap_ids,
+                metric_key__in=("followers", "follower_count"),
+                value__gt=0,
+            )
         snap_qs = (
             AccountInsightsSnapshot.objects.filter(
                 scope_q,
-                metric_key="followers",
                 errors={},
                 captured_at__lte=now,
                 value=Floor("value"),
@@ -215,25 +222,87 @@ def _followers_by_platform(
         for acc_id, value in _latest_distinct_values(snap_qs, ("social_account_id",)):
             snap_by_acc[acc_id] = int(value)
 
-    totals: dict[str, int] = defaultdict(int)
-    measured: set[str] = set()
+    result: dict[Any, int] = {}
     for acc in follower_accs:
-        raw_p = acc["platform"]
-        cid = canonical_platform(raw_p)
-        snap_val = snap_by_acc.get(acc["id"])
-        if raw_p == "tiktok":
+        acc_id = acc["id"]
+        snap_val = snap_by_acc.get(acc_id)
+        if acc["platform"] == "tiktok":
             if snap_val is not None:
-                totals[cid] += snap_val
-                measured.add(cid)
+                result[acc_id] = snap_val
             continue
         if snap_val is not None:
-            totals[cid] += snap_val
-            measured.add(cid)
+            result[acc_id] = snap_val
         elif (acc["follower_count"] or 0) > 0:
-            totals[cid] += int(acc["follower_count"])
-            measured.add(cid)
+            result[acc_id] = int(acc["follower_count"])
+    return result
 
+
+def _followers_by_platform(
+    eligible_accounts: list[dict[str, Any]],
+    tiktok_ok_ids: set[Any],
+    now,
+) -> dict[str, int]:
+    """Sum verified per-account follower totals by canonical platform."""
+    per_account = _followers_by_account(eligible_accounts, tiktok_ok_ids, now)
+    totals: dict[str, int] = defaultdict(int)
+    measured: set[str] = set()
+    for acc in eligible_accounts:
+        val = per_account.get(acc["id"])
+        if val is not None:
+            cid = canonical_platform(acc["platform"])
+            totals[cid] += val
+            measured.add(cid)
     return {cid: totals[cid] for cid in measured}
+
+
+def enrich_account_list_metrics(
+    workspace,
+    accounts: list[SocialAccount],
+    permissions: dict[str, bool],
+    now=None,
+) -> None:
+    """Attach O(1) ``published_posts_count`` and ``display_followers`` onto SocialAccount rows."""
+    if not accounts:
+        return
+    pub_counts = dict(
+        PlatformPost.objects.filter(
+            post__workspace_id=workspace.pk,
+            social_account_id__in=[a.pk for a in accounts],
+            status=PlatformPost.Status.PUBLISHED,
+        )
+        .values("social_account_id")
+        .annotate(c=Count("pk"))
+        .values_list("social_account_id", "c")
+    )
+    follower_map: dict[Any, str | None] = {}
+    if permissions.get("view_analytics"):
+        now = now or timezone.now()
+        rows = [
+            {
+                "id": acc.pk,
+                "platform": acc.platform,
+                "connection_status": acc.connection_status,
+                "token_expires_at": acc.token_expires_at,
+                "analytics_needs_reconnect": acc.analytics_needs_reconnect,
+                "missing_scopes": acc.missing_scopes,
+                "analytics_status": acc.analytics_status,
+                "facebook_user_token_expires_at": acc.facebook_user_token_expires_at,
+                "follower_count": acc.follower_count,
+                "oauth_access_token": acc.oauth_access_token,
+            }
+            for acc in accounts
+        ]
+        enabled_list = AnalyticsPlatformConfig.enabled_platforms()
+        eligible, tiktok_ok_ids = _eligible_analytics_accounts(
+            workspace, rows, enabled_list, now, suppress_multi_youtube=False
+        )
+        follower_map = {
+            acc_id: _fmt_compact(val) for acc_id, val in _followers_by_account(eligible, tiktok_ok_ids, now).items()
+        }
+    for acc in accounts:
+        row: Any = acc
+        row.published_posts_count = pub_counts.get(acc.pk, 0)
+        row.display_followers = follower_map.get(acc.pk)
 
 
 def _build_channels_and_deck(
@@ -247,7 +316,6 @@ def _build_channels_and_deck(
     zone: ZoneInfo,
     now,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    soon_cutoff = now + timedelta(days=7)
     conn_status = SocialAccount.ConnectionStatus
 
     connected_counts: dict[str, int] = defaultdict(int)
@@ -260,8 +328,6 @@ def _build_channels_and_deck(
         st = acc["connection_status"]
         if st == conn_status.CONNECTED:
             connected_counts[cid] += 1
-            if acc["token_expires_at"] is not None and acc["token_expires_at"] < soon_cutoff:
-                expiring_cids.add(cid)
         elif st == conn_status.ERROR:
             error_cids.add(cid)
         elif st == conn_status.TOKEN_EXPIRING:

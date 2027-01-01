@@ -788,22 +788,22 @@ span.flatpickr-weekday {
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   FORM SELECTION CONTROLS — bean-green accents
-   Native checkboxes pick up the brand green via accent-color (the
+   FORM SELECTION CONTROLS — Sequoia accents
+   Native checkboxes pick up the brand accent via accent-color (the
    Tailwind forms plugin isn't installed, so text-* utilities don't
    restyle them and browsers fall back to their default blue).
    ═══════════════════════════════════════════════════════════════ */
-.bb-checkbox {
+.sq-checkbox {
   accent-color: var(--brand-green-500);
 }
-.bb-checkbox:focus-visible {
+.sq-checkbox:focus-visible {
   outline: 2px solid var(--brand-green-200);
   outline-offset: 1px;
 }
 
 /* Select with a custom chevron inset from the edge (the native arrow hugs
    the right border). Pair with the usual border/padding utility classes. */
-.bb-select {
+.sq-select-native {
   appearance: none;
   -webkit-appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2378716C' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
@@ -814,8 +814,8 @@ span.flatpickr-weekday {
 }
 
 /* Toggle switch:
-   <label class="bb-toggle"><input type="checkbox" …><span class="bb-toggle-track"></span></label> */
-.bb-toggle {
+   <label class="sq-toggle"><input type="checkbox" …><span class="sq-toggle-track"></span></label> */
+.sq-toggle {
   position: relative;
   display: inline-flex;
   flex-shrink: 0;
@@ -823,20 +823,20 @@ span.flatpickr-weekday {
   height: 20px;
   cursor: pointer;
 }
-.bb-toggle input {
+.sq-toggle input {
   position: absolute;
   opacity: 0;
   width: 0;
   height: 0;
 }
-.bb-toggle-track {
+.sq-toggle-track {
   position: absolute;
   inset: 0;
   border-radius: 9999px;
   background: var(--neutral-300);
   transition: background 0.15s ease;
 }
-.bb-toggle-track::after {
+.sq-toggle-track::after {
   content: "";
   position: absolute;
   top: 2px;
@@ -848,17 +848,17 @@ span.flatpickr-weekday {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
   transition: transform 0.15s ease;
 }
-.bb-toggle input:checked + .bb-toggle-track {
+.sq-toggle input:checked + .sq-toggle-track {
   background: var(--brand-green-500);
 }
-.bb-toggle input:checked + .bb-toggle-track::after {
+.sq-toggle input:checked + .sq-toggle-track::after {
   transform: translateX(16px);
 }
-.bb-toggle input:focus-visible + .bb-toggle-track {
+.sq-toggle input:focus-visible + .sq-toggle-track {
   outline: 2px solid var(--brand-green-200);
   outline-offset: 1px;
 }
-.bb-toggle input:disabled + .bb-toggle-track {
+.sq-toggle input:disabled + .sq-toggle-track {
   opacity: 0.5;
   cursor: not-allowed;
 }

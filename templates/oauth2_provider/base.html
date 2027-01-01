@@ -17,16 +17,37 @@
     {% endcomment %}
     <style>
         :root {
-            /* Brand olive is hardcoded on purpose: this page is self-contained and
-               can't extend the app shell (which needs workspace context the OAuth
-               view doesn't supply), so it can't read the app's brand token. Mirrors
-               login.html's inline override — keep in sync if the brand palette changes. */
-            --bb-primary: #93a240;
-            --bb-primary-hover: #849139;
-            --bb-text: #1f2421;
-            --bb-text-muted: #6b7280;
-            --bb-border: #e5e7eb;
-            --bb-bg: #f7f7f4;
+            /* Self-contained Sequoia tokens: Warm Paper Beige Light + Pure #000000 OLED Black Dark. */
+            --sq-oa-primary: #005EC4;
+            --sq-oa-primary-hover: #004CA0;
+            --sq-oa-primary-fg: #FFFFFF;
+            --sq-oa-accent: #005BB8;
+            --sq-oa-ring: rgba(0, 94, 196, 0.35);
+            --sq-oa-text: #1F1B16;
+            --sq-oa-text-muted: #5C554B;
+            --sq-oa-border: #DFD7C8;
+            --sq-oa-bg: #F4EFE4;
+            --sq-oa-card: #FCF9F2;
+            --sq-oa-surface: #EFE9DC;
+            --sq-oa-ghost-hover: #E6DEC9;
+            --sq-oa-error: #B91C1C;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --sq-oa-primary: #0066CC;
+                --sq-oa-primary-hover: #0077ED;
+                --sq-oa-primary-fg: #FFFFFF;
+                --sq-oa-accent: #66B3FF;
+                --sq-oa-ring: rgba(102, 179, 255, 0.4);
+                --sq-oa-text: #F5F5F7;
+                --sq-oa-text-muted: #A1A1AA;
+                --sq-oa-border: rgba(255, 255, 255, 0.14);
+                --sq-oa-bg: #000000;
+                --sq-oa-card: #0A0A0C;
+                --sq-oa-surface: #141418;
+                --sq-oa-ghost-hover: #1C1C22;
+                --sq-oa-error: #FF6961;
+            }
         }
         * { box-sizing: border-box; }
         body {
@@ -36,47 +57,47 @@
             align-items: center;
             justify-content: center;
             padding: 40px 16px;
-            background-color: var(--bb-bg);
-            color: var(--bb-text);
+            background-color: var(--sq-oa-bg);
+            color: var(--sq-oa-text);
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
             line-height: 1.5;
             -webkit-font-smoothing: antialiased;
         }
-        .bb-wrap { width: 100%; max-width: 420px; }
-        .bb-head { text-align: center; margin-bottom: 28px; }
-        .bb-logo { width: 48px; height: 48px; object-fit: contain; }
-        .bb-eyebrow {
+        .sq-oa-wrap { width: 100%; max-width: 420px; }
+        .sq-oa-head { text-align: center; margin-bottom: 28px; }
+        .sq-oa-logo { width: 48px; height: 48px; object-fit: contain; }
+        .sq-oa-eyebrow {
             display: block;
             margin-top: 12px;
             font-size: 11px;
             font-weight: 600;
             letter-spacing: 0.14em;
             text-transform: uppercase;
-            color: var(--bb-primary);
+            color: var(--sq-oa-accent);
         }
-        .bb-card {
-            background: #fff;
-            border: 1px solid var(--bb-border);
+        .sq-oa-card {
+            background: var(--sq-oa-card);
+            border: 1px solid var(--sq-oa-border);
             border-radius: 14px;
             padding: 28px 28px 24px;
-            box-shadow: 0 1px 3px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.05);
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
         }
-        .bb-card h1 { font-size: 19px; font-weight: 700; margin: 0 0 6px; }
-        .bb-card p { margin: 0 0 14px; color: var(--bb-text-muted); font-size: 14px; }
-        .bb-scopes {
+        .sq-oa-card h1 { font-size: 19px; font-weight: 700; margin: 0 0 6px; }
+        .sq-oa-card p { margin: 0 0 14px; color: var(--sq-oa-text-muted); font-size: 14px; }
+        .sq-oa-scopes {
             list-style: none;
             margin: 0 0 22px;
             padding: 14px 16px;
-            background: #fafaf7;
-            border: 1px solid var(--bb-border);
+            background: var(--sq-oa-surface);
+            border: 1px solid var(--sq-oa-border);
             border-radius: 10px;
             font-size: 14px;
         }
-        .bb-scopes li { display: flex; gap: 10px; align-items: flex-start; }
-        .bb-scopes li + li { margin-top: 8px; }
-        .bb-scopes li::before { content: "✓"; color: var(--bb-primary); font-weight: 700; }
-        .bb-actions { display: flex; gap: 12px; margin-top: 4px; }
-        .bb-btn {
+        .sq-oa-scopes li { display: flex; gap: 10px; align-items: flex-start; }
+        .sq-oa-scopes li + li { margin-top: 8px; }
+        .sq-oa-scopes li::before { content: "✓"; color: var(--sq-oa-accent); font-weight: 700; }
+        .sq-oa-actions { display: flex; gap: 12px; margin-top: 4px; }
+        .sq-oa-btn {
             flex: 1;
             appearance: none;
             border: 1px solid transparent;
@@ -87,25 +108,24 @@
             cursor: pointer;
             transition: background-color .15s ease, box-shadow .15s ease;
         }
-        .bb-btn-primary {
-            background-color: var(--bb-primary);
-            color: #fff;
-            box-shadow: 0 4px 14px rgba(147,162,64,.28);
+        .sq-oa-btn-primary {
+            background-color: var(--sq-oa-primary);
+            color: var(--sq-oa-primary-fg);
         }
-        .bb-btn-primary:hover { background-color: var(--bb-primary-hover); box-shadow: 0 6px 20px rgba(147,162,64,.35); }
-        .bb-btn-primary:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(147,162,64,.4); }
-        .bb-btn-ghost {
-            background: #fff;
-            color: var(--bb-text);
-            border-color: var(--bb-border);
+        .sq-oa-btn-primary:hover { background-color: var(--sq-oa-primary-hover); }
+        .sq-oa-btn-primary:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--sq-oa-ring); }
+        .sq-oa-btn-ghost {
+            background: var(--sq-oa-card);
+            color: var(--sq-oa-text);
+            border-color: var(--sq-oa-border);
         }
-        .bb-btn-ghost:hover { background: #f3f4f1; }
-        .bb-error { color: #b91c1c; font-size: 13px; margin: 10px 0 0; }
-        .bb-foot { text-align: center; margin-top: 18px; font-size: 12px; color: var(--bb-text-muted); }
+        .sq-oa-btn-ghost:hover { background: var(--sq-oa-ghost-hover); }
+        .sq-oa-error { color: var(--sq-oa-error); font-size: 13px; margin: 10px 0 0; }
+        .sq-oa-foot { text-align: center; margin-top: 18px; font-size: 12px; color: var(--sq-oa-text-muted); }
     </style>
 </head>
 <body>
-    <div class="bb-wrap">
+    <div class="sq-oa-wrap">
         {% block content %}{% endblock content %}
     </div>
 </body>

@@ -210,19 +210,19 @@
                                 <label class="flex items-center gap-2" :class="tt?.comment_disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'">
                                     <input type="checkbox" :name="'tiktok_allow_comment_' + accId" value="true"
                                            x-model="ttAllowComment" :disabled="!!tt?.comment_disabled"
-                                           class="bb-checkbox w-4 h-4 rounded border-stone-300">
+                                           class="sq-checkbox w-4 h-4 rounded border-stone-300">
                                     <span class="text-sm text-stone-700">{% trans "Comment" %}</span>
                                 </label>
                                 <label class="flex items-center gap-2" :class="tt?.duet_disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'">
                                     <input type="checkbox" :name="'tiktok_allow_duet_' + accId" value="true"
                                            x-model="ttAllowDuet" :disabled="!!tt?.duet_disabled"
-                                           class="bb-checkbox w-4 h-4 rounded border-stone-300">
+                                           class="sq-checkbox w-4 h-4 rounded border-stone-300">
                                     <span class="text-sm text-stone-700">{% trans "Duet" %}</span>
                                 </label>
                                 <label class="flex items-center gap-2" :class="tt?.stitch_disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'">
                                     <input type="checkbox" :name="'tiktok_allow_stitch_' + accId" value="true"
                                            x-model="ttAllowStitch" :disabled="!!tt?.stitch_disabled"
-                                           class="bb-checkbox w-4 h-4 rounded border-stone-300">
+                                           class="sq-checkbox w-4 h-4 rounded border-stone-300">
                                     <span class="text-sm text-stone-700">{% trans "Stitch" %}</span>
                                 </label>
                             </div>
@@ -234,17 +234,17 @@
                                     {% trans "Disclose post content" %}
                                     <span class="block text-[11px] text-stone-400 font-normal">{% trans "Let others know this post promotes a brand, product or service." %}</span>
                                 </span>
-                                <label class="bb-toggle mt-0.5">
+                                <label class="sq-toggle mt-0.5">
                                     <input type="checkbox" x-model="ttDisclose"
                                            @change="if (!ttDisclose) { ttBrandOrganic = false; ttBrandContent = false; }">
-                                    <span class="bb-toggle-track"></span>
+                                    <span class="sq-toggle-track"></span>
                                 </label>
                             </div>
                             <div x-show="ttDisclose" x-transition class="mt-2 space-y-2">
                                 <label class="flex items-start gap-2 cursor-pointer">
                                     <input type="checkbox" :name="'tiktok_brand_organic_' + accId" value="true"
                                            x-model="ttBrandOrganic"
-                                           class="bb-checkbox w-4 h-4 mt-0.5 rounded border-stone-300">
+                                           class="sq-checkbox w-4 h-4 mt-0.5 rounded border-stone-300">
                                     <span class="text-sm text-stone-700">
                                         {% trans "Your brand" %}
                                         <span class="block text-[11px] text-stone-400 font-normal">{% trans "You are promoting yourself or your own business." %}</span>
@@ -255,7 +255,7 @@
                                     <input type="checkbox" :name="'tiktok_brand_content_' + accId" value="true"
                                            x-model="ttBrandContent"
                                            :disabled="ttBrandingBlocked"
-                                           class="bb-checkbox w-4 h-4 mt-0.5 rounded border-stone-300">
+                                           class="sq-checkbox w-4 h-4 mt-0.5 rounded border-stone-300">
                                     <span class="text-sm text-stone-700">
                                         {% trans "Branded content" %}
                                         <span class="block text-[11px] text-stone-400 font-normal">{% trans "You are promoting another brand or a third party." %}</span>
@@ -289,10 +289,10 @@
                                     {% trans "AI-generated content" %}
                                     <span class="block text-[11px] text-stone-400 font-normal">{% trans "Add TikTok's AI-generated label if the post contains AI-generated content." %}</span>
                                 </span>
-                                <label class="bb-toggle mt-0.5">
+                                <label class="sq-toggle mt-0.5">
                                     <input type="checkbox" :name="'tiktok_is_aigc_' + accId" value="true"
                                            x-model="ttAigc">
-                                    <span class="bb-toggle-track"></span>
+                                    <span class="sq-toggle-track"></span>
                                 </label>
                             </div>
                         </div>

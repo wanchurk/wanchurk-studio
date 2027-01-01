@@ -8,46 +8,54 @@ Include this ONCE per page, OUTSIDE any htmx-refetched region, so a list refresh
 fired by the same response doesn't tear down the toast before it's seen.
 {% endcomment %}
 <style nonce="{{ request.csp_nonce }}">
-  @keyframes bb-toastPop { from { opacity:0; transform:translateY(8px) scale(.96); } to { opacity:1; transform:translateY(0) scale(1); } }
+  @keyframes sq-toastPop { from { opacity:0; transform:translateY(8px) scale(.96); } to { opacity:1; transform:translateY(0) scale(1); } }
   /* Shared approval-surface animations (design parity). Defined here because this
      partial is included once per page, outside any htmx-refetched region. */
-  @keyframes bb-modalPop { from { opacity:0; transform:translateY(10px) scale(.97); } to { opacity:1; transform:translateY(0) scale(1); } }
-  .modal-pop { animation: bb-modalPop 200ms cubic-bezier(.16,1,.3,1); }
-  @keyframes bb-collapseIn { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:translateY(0); } }
-  .anim-collapse { animation: bb-collapseIn 200ms ease; }
+  @keyframes sq-modalPop { from { opacity:0; transform:translateY(10px) scale(.97); } to { opacity:1; transform:translateY(0) scale(1); } }
+  .modal-pop { animation: sq-modalPop 200ms cubic-bezier(.16,1,.3,1); }
+  @keyframes sq-collapseIn { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:translateY(0); } }
+  .anim-collapse { animation: sq-collapseIn 200ms ease; }
   /* Every button on the approval surfaces shows a pointer cursor. Low specificity
      so explicit cursor utilities still win; disabled buttons stay not-allowed. */
   button { cursor: pointer; }
   button:disabled, button[disabled] { cursor: not-allowed; }
-  #bb-toast-host { position:fixed; z-index:200; bottom:1.5rem; left:50%; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:.5rem; pointer-events:none; }
-  .bb-toast { display:flex; align-items:center; gap:.625rem; padding:.625rem 1rem .625rem .75rem; border-radius:.75rem; color:#fff; box-shadow:0 12px 30px rgba(23,20,18,.32); animation:bb-toastPop 240ms cubic-bezier(.16,1,.3,1); pointer-events:auto; }
-  .bb-toast-title { font-size:.8125rem; font-weight:600; line-height:1.2; }
-  .bb-toast-body { font-size:.75rem; color:#A8A29E; line-height:1.2; }
+  #sq-toast-host { position:fixed; z-index:200; bottom:1.5rem; left:50%; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:.5rem; pointer-events:none; }
+  .sq-toast { display:flex; align-items:center; gap:.625rem; padding:.6875rem 1rem .6875rem .875rem; border-radius:.875rem; background:var(--surface-0); color:var(--text-primary); border:1px solid var(--border-strong); border-left-width:3px; box-shadow:var(--shadow-popover); backdrop-filter:saturate(180%) blur(18px); -webkit-backdrop-filter:saturate(180%) blur(18px); animation:sq-toastPop 240ms cubic-bezier(.16,1,.3,1); pointer-events:auto; }
+  .sq-toast--success { border-left-color:var(--success-700); }
+  .sq-toast--info    { border-left-color:var(--accent-primary); }
+  .sq-toast--warn    { border-left-color:var(--warning-700); }
+  .sq-toast--error   { border-left-color:var(--error-700); }
+  .sq-toast-icon { display:flex; flex-shrink:0; }
+  .sq-toast--success .sq-toast-icon { color:var(--success-700); }
+  .sq-toast--info    .sq-toast-icon { color:var(--accent-text); }
+  .sq-toast--warn    .sq-toast-icon { color:var(--warning-700); }
+  .sq-toast--error   .sq-toast-icon { color:var(--error-700); }
+  .sq-toast-title { font-size:.8125rem; font-weight:600; color:var(--text-primary); line-height:1.25; }
+  .sq-toast-body { font-size:.75rem; color:var(--text-secondary); line-height:1.3; margin-top:2px; }
 </style>
-<div id="bb-toast-host" aria-live="polite" aria-atomic="true"></div>
+<div id="sq-toast-host" aria-live="polite" aria-atomic="true"></div>
 <script nonce="{{ request.csp_nonce }}">
 (function () {
-  if (window.__bbToastInit) return;
-  window.__bbToastInit = true;
+  if (window.__sqToastInit) return;
+  window.__sqToastInit = true;
   var TONES = {
-    success: { accent: '#34D399', bg: '#1C1917', icon: '<circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/>' },
-    info:    { accent: '#FB923C', bg: '#1C1917', icon: '<path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/>' },
-    warn:    { accent: '#FBBF24', bg: '#1C1917', icon: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>' },
-    error:   { accent: '#FCA5A5', bg: '#7F1D1D', icon: '<path d="M6 18L18 6M6 6l12 12"/>' },
+    success: { cls: 'sq-toast--success', icon: '<circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/>' },
+    info:    { cls: 'sq-toast--info',    icon: '<path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/>' },
+    warn:    { cls: 'sq-toast--warn',    icon: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>' },
+    error:   { cls: 'sq-toast--error',   icon: '<path d="M6 18L18 6M6 6l12 12"/>' },
   };
   function render(detail) {
     if (!detail || !detail.title) return;
-    var host = document.getElementById('bb-toast-host');
+    var host = document.getElementById('sq-toast-host');
     if (!host) return;
     var t = TONES[detail.tone] || TONES.success;
     var el = document.createElement('div');
-    el.className = 'bb-toast';
-    el.style.background = t.bg;
+    el.className = 'sq-toast ' + t.cls;
     el.innerHTML =
-      '<span style="color:' + t.accent + ';display:flex"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + t.icon + '</svg></span>' +
-      '<div><div class="bb-toast-title"></div>' + (detail.body ? '<div class="bb-toast-body"></div>' : '') + '</div>';
-    el.querySelector('.bb-toast-title').textContent = detail.title;
-    if (detail.body) el.querySelector('.bb-toast-body').textContent = detail.body;
+      '<span class="sq-toast-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + t.icon + '</svg></span>' +
+      '<div><div class="sq-toast-title"></div>' + (detail.body ? '<div class="sq-toast-body"></div>' : '') + '</div>';
+    el.querySelector('.sq-toast-title').textContent = detail.title;
+    if (detail.body) el.querySelector('.sq-toast-body').textContent = detail.body;
     host.appendChild(el);
     setTimeout(function () { el.remove(); }, detail.duration || 3400);
   }

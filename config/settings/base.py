@@ -701,7 +701,7 @@ RATELIMIT_USE_CACHE = "default"
 # (e.g. Claude Desktop) registers itself via Dynamic Client Registration,
 # then runs an authorization-code + PKCE flow against /oauth/authorize/ and
 # /oauth/token/. Issued access tokens resolve to a User and act with that
-# user's current workspace permissions. Existing bb_studio_ API keys keep
+# user's current workspace permissions. Existing sk_live_ API keys keep
 # working unchanged (Claude Code injects them as a static header).
 #
 # Studio serves the app, the API, and the OAuth server on ONE host, so both
