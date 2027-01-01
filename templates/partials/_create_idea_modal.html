@@ -1,0 +1,439 @@
+{% load i18n common_extras %}{% tag_selection_limit as tag_limit %}
+                <!-- Create Idea Modal -->
+                <template x-teleport="body">
+                    <div x-show="showCreateModal" x-cloak
+                         class="idea-modal-overlay"
+                         @click.self="closeCreateModal()"
+                         @keydown.escape.window="closeCreateModal()">
+                        <div class="idea-modal" @click.stop>
+                            <button type="button" class="idea-modal-close" @click="closeCreateModal()" title="{% trans 'Close' %}">
+                                <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                            <form action="{% url 'composer:idea_create' workspace_id=request.workspace.id %}"
+                                  method="post"
+                                  enctype="multipart/form-data"
+                                  @submit.prevent="submitCreateIdea($event)">
+                                {% csrf_token %}
+                                <input type="hidden" name="group" :value="createSelectedGroup">
+                                <input type="hidden" name="tags" :value="createSelectedTags.join(',')">
+                                <input type="hidden" name="media_asset_ids" :value="createMediaAssetIdsCsv()">
+                                <input type="hidden" name="media_asset_id" :value="createPrimaryMediaAssetId()">
+
+                                <!-- Header -->
+                                <div class="idea-modal-header">
+                                    <h2 class="text-lg font-semibold" style="color: var(--text-primary);">{% trans "Create Idea" %}</h2>
+                                    <div class="flex items-center gap-2">
+                                        <!-- Column selector dropdown -->
+                                        <div class="relative" @click.away="createGroupDropdownOpen = false">
+                                            <button type="button" class="idea-pill-btn" @click="createGroupDropdownOpen = !createGroupDropdownOpen; createTagDropdownOpen = false">
+                                                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+                                                <span x-text="createGroupLabel()"></span>
+                                                <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+                                            </button>
+                                            <div x-show="createGroupDropdownOpen" x-cloak x-transition class="idea-pill-dropdown">
+                                                {% for col in sidebar_idea_columns %}
+                                                <button type="button"
+                                                        @click="createSelectedGroup = '{{ col.id }}'; createGroupDropdownOpen = false"
+                                                        :class="createSelectedGroup === '{{ col.id }}' && 'font-semibold'">
+                                                    <span>{{ col.label }}</span>
+                                                    <svg x-show="createSelectedGroup === '{{ col.id }}'" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5" class="ml-auto" style="color: var(--primary);"><polyline points="20 6 9 17 4 12"/></svg>
+                                                </button>
+                                                {% endfor %}
+                                            </div>
+                                        </div>
+
+                                        <!-- Tags dropdown -->
+                                        <div class="relative" @click.away="createTagDropdownOpen = false">
+                                            <button type="button" class="idea-pill-btn" @click="createTagDropdownOpen = !createTagDropdownOpen; createGroupDropdownOpen = false; if(createTagDropdownOpen) $nextTick(() => $refs.sidebarCreateTagSearchInput.focus())">
+                                                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+                                                <span>{% trans "Tags" %}</span>
+                                                <span x-show="createSelectedTags.length" class="inline-flex items-center justify-center w-4 h-4 rounded-full text-[10px] font-bold text-white" style="background: var(--primary);" x-text="createSelectedTags.length"></span>
+                                                <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+                                            </button>
+                                            <div x-show="createTagDropdownOpen" x-cloak x-transition class="idea-pill-dropdown">
+                                                <div style="padding: 4px 6px; border-bottom: 1px solid var(--border);">
+                                                    <input type="text" x-ref="sidebarCreateTagSearchInput" x-model="createTagSearch"
+                                                           @keydown.enter.prevent="if (createTagSearch.trim() && !filteredCreateTags.includes(createTagSearch.trim())) { persistAndToggleCreateTag(createTagSearch.trim()); } else if (filteredCreateTags.length === 1) { toggleCreateTag(filteredCreateTags[0]); createTagSearch = ''; }"
+                                                           class="w-full text-xs px-2 py-1.5 rounded border outline-none"
+                                                           style="border-color: var(--border);"
+                                                           placeholder="{% trans 'Search or create tag...' %}">
+                                                </div>
+                                                {% include "components/_picker_controls.html" with group="sidebar-idea-tags" choices="filteredCreateTags" selected="createSelectedTags" limit=tag_limit limit_label="Tag limit" only %}
+                                                <template x-for="tag in filteredCreateTags" :key="tag">
+                                                    <label>
+                                                        <input type="checkbox" class="rounded accent-orange-500"
+                                                               :checked="createSelectedTags.includes(tag)"
+                                                               :disabled="!createSelectedTags.includes(tag) && createSelectedTags.length >= {{ tag_limit }}"
+                                                               @change="toggleCreateTag(tag)">
+                                                        <span x-text="tag"></span>
+                                                    </label>
+                                                </template>
+                                                <template x-if="!createTagSearch.trim() && !allTags.length">
+                                                    <div class="px-3 py-2 text-xs" style="color: var(--text-tertiary);">{% trans "No tags yet. Type to create one." %}</div>
+                                                </template>
+                                                <template x-if="createTagSearch.trim() && !filteredCreateTags.includes(createTagSearch.trim())">
+                                                    <div class="border-t" style="border-color: var(--border); margin-top: 2px; padding-top: 2px;">
+                                                        <button type="button" @click="persistAndToggleCreateTag(createTagSearch.trim())"
+                                                                :disabled="createSelectedTags.length >= {{ tag_limit }}"
+                                                                style="color: var(--primary);">
+                                                            <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                                                            Create "<span x-text="createTagSearch.trim()"></span>"
+                                                        </button>
+                                                    </div>
+                                                </template>
+                                                <div class="border-t border-stone-100 px-1 py-1">
+                                                    <button type="button" @click="createTagDropdownOpen = false; showCreateTagModal = true; newTagName = createTagSearch; createTagSearch = ''; $nextTick(() => $refs.sidebarNewTagNameInput.focus())"
+                                                            :disabled="createSelectedTags.length >= {{ tag_limit }}"
+                                                            class="flex items-center gap-2 w-full px-2.5 py-1.5 text-sm text-stone-600 hover:bg-stone-50 rounded-md cursor-pointer transition-colors">
+                                                        <svg class="w-3.5 h-3.5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                                                        {% trans "Create new tag" %}
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Selected tags chips -->
+                                <template x-if="createSelectedTags.length > 0">
+                                    <div class="idea-selected-tags" style="padding: 0 24px 8px;">
+                                        <template x-for="tag in createSelectedTags" :key="tag">
+                                            <span class="idea-tag-chip">
+                                                <span x-text="tag"></span>
+                                                <button type="button" @click="toggleCreateTag(tag)">
+                                                    <svg width="8" height="8" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                                </button>
+                                            </span>
+                                        </template>
+                                    </div>
+                                </template>
+
+                                <!-- Body -->
+                                <div class="idea-modal-body" @click="createGroupDropdownOpen = false; createTagDropdownOpen = false">
+                                    <input type="text" name="title" required class="idea-title-input" placeholder="{% trans 'Give your idea a title' %}">
+                                    <textarea name="description" class="idea-desc-input" placeholder="{% trans 'Let it flow... or' %}"></textarea>
+                                    <input type="file" name="media" x-ref="sidebarIdeaFileInput" accept="image/*,video/*,.gif" style="display:none" multiple
+                                           @change="_handleFileSelect($event)">
+
+                                    <div class="idea-media-strip-layout">
+                                        <template x-for="(media, index) in createMediaAssets" :key="media.asset_id + '-' + index">
+                                            <div class="idea-media-existing-card">
+                                                <template x-if="media.media_type === 'video'">
+                                                    <video :src="media.url" muted playsinline preload="metadata"></video>
+                                                </template>
+                                                <template x-if="media.media_type !== 'video'">
+                                                    <img :src="media.url" alt="{% trans 'Preview' %}">
+                                                </template>
+                                                <button type="button" class="remove-btn" @click="_removeCreateMedia(index)" title="{% trans 'Remove' %}">
+                                                    <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                                </button>
+                                            </div>
+                                        </template>
+                                        <div class="idea-media-zone"
+                                             :class="{ 'idea-media-zone-tile': true, 'drag-over': _mediaDragOver }"
+                                             @click="$refs.sidebarIdeaFileInput.click()"
+                                             @dragover.prevent="_mediaDragOver = true"
+                                             @dragleave.prevent="_mediaDragOver = false"
+                                             @drop.prevent="_mediaDragOver = false; _handleMediaDrop($event)">
+                                            <svg width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                                            <span x-show="!createMediaAssets.length">{% trans "Drag & drop" %}</span>
+                                            <span x-show="createMediaAssets.length">{% trans "Add another file" %}</span>
+                                            <span>{% trans "or" %} <strong style="color: var(--primary); cursor: pointer;">{% trans "select a file" %}</strong></span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Footer -->
+                                <div class="idea-modal-footer" @click="createGroupDropdownOpen = false; createTagDropdownOpen = false">
+                                    <span style="margin-right: auto; display: flex; align-items: center; gap: 8px; color: var(--text-tertiary);">
+                                        <span style="width: 1px; height: 20px; background: var(--border);"></span>
+                                        <div class="relative">
+                                            <button type="button" @click.stop="emojiPickerOpen = !emojiPickerOpen" class="p-1 rounded hover:bg-stone-100 transition-colors cursor-pointer" title="{% trans 'Emoji' %}" style="color: var(--text-tertiary);">
+                                                <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
+                                            </button>
+                                            <div x-show="emojiPickerOpen" x-cloak @click.away="emojiPickerOpen = false"
+                                                 x-transition:enter="transition ease-out duration-100"
+                                                 x-transition:enter-start="opacity-0 scale-95"
+                                                 x-transition:enter-end="opacity-100 scale-100"
+                                                 class="emoji-picker-popup">
+                                                <div class="emoji-picker-search">
+                                                    <input type="text" placeholder="{% trans 'Search emoji...' %}" x-model="_emojiSearch"
+                                                           class="w-full px-2 py-1.5 text-xs rounded border outline-none"
+                                                           style="border-color: var(--border);"
+                                                           @click.stop>
+                                                </div>
+                                                <div class="emoji-picker-grid">
+                                                    <template x-for="emoji in _filteredEmojis()" :key="emoji.e">
+                                                        <button type="button"
+                                                                class="emoji-picker-item"
+                                                                @click.stop="_insertEmoji(emoji.e); emojiPickerOpen = false"
+                                                                x-text="emoji.e"
+                                                                :title="emoji.n">
+                                                        </button>
+                                                    </template>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <span style="width: 1px; height: 20px; background: var(--border);"></span>
+                                    </span>
+                                    <button type="button" @click="closeCreateModal()"
+                                            class="btn-neutral px-5 py-2 text-sm font-medium rounded-full transition-colors cursor-pointer"
+                                            style="background: var(--neutral-100); color: var(--text-primary);">
+                                        {% trans "Cancel" %}
+                                    </button>
+                                    <button type="submit"
+                                            :disabled="createMediaUploadCount > 0 || isCreateSaving"
+                                            :class="(createMediaUploadCount > 0 || isCreateSaving) && 'opacity-50 cursor-not-allowed'"
+                                            class="btn-neutral px-5 py-2 text-sm font-medium rounded-full transition-colors cursor-pointer"
+                                            style="background: var(--neutral-100); color: var(--text-primary);">
+                                        {% trans "Save Idea" %}
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                    <div x-show="showCreateTagModal" x-cloak class="fixed inset-0 z-[220] flex items-center justify-center" @keydown.escape.window="closeCreateTagModal()">
+                        <div class="fixed inset-0 bg-black/30" @click="closeCreateTagModal()"></div>
+                        <div class="relative bg-white rounded-2xl shadow-xl w-full max-w-sm mx-4 p-6" @click.stop>
+                            <h3 class="text-base font-semibold text-stone-800 mb-4">{% trans "Create new tag" %}</h3>
+                            <input type="text" x-ref="sidebarNewTagNameInput" x-model="newTagName"
+                                   @keydown.enter.prevent="createTagFromModal()"
+                                   class="w-full text-sm px-3 py-2.5 rounded-xl border border-stone-200 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 transition-all"
+                                   placeholder="{% trans 'Tag name...' %}">
+                            <div class="flex justify-end gap-2 mt-4">
+                                <button type="button" @click="closeCreateTagModal()"
+                                        class="px-4 py-2 text-sm font-medium text-stone-600 hover:bg-stone-100 rounded-lg cursor-pointer transition-colors">
+                                    {% trans "Cancel" %}
+                                </button>
+                                <button type="button"
+                                        @click="createTagFromModal()"
+                                        class="px-4 py-2 text-sm font-semibold text-white rounded-lg transition-colors"
+                                        style="background: var(--primary);"
+                                        :class="newTagName.trim() ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'">
+                                    {% trans "Create" %}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+
+    <script nonce="{{ request.csp_nonce }}">
+        function sidebarNewMenu() {
+            const ideaHelpers = window.ideaModalHelpers;
+            return {
+                newMenuOpen: false,
+                showCreateModal: false,
+                createSelectedGroup: '{% if sidebar_idea_columns %}{{ sidebar_idea_columns.0.id }}{% endif %}',
+                createSelectedTags: [],
+                createGroupDropdownOpen: false,
+                createTagDropdownOpen: false,
+                createTagSearch: '',
+                showCreateTagModal: false,
+                newTagName: '',
+                createMediaAssets: [],
+                createMediaUploadCount: 0,
+                isCreateSaving: false,
+                emojiPickerOpen: false,
+                _mediaDragOver: false,
+                allTags: [{% for tag in sidebar_idea_tags %}'{{ tag|escapejs }}'{% if not forloop.last %},{% endif %}{% endfor %}],
+
+                _columnMap: { {% for col in sidebar_idea_columns %}'{{ col.id }}': '{{ col.label }}'{% if not forloop.last %}, {% endif %}{% endfor %} },
+                _defaultGroupId: '{% if sidebar_idea_columns %}{{ sidebar_idea_columns.0.id }}{% endif %}',
+
+                openCreateModal() {
+                    this.newMenuOpen = false;
+                    this.showCreateModal = true;
+                    this.createSelectedGroup = this._defaultGroupId;
+                    this.createSelectedTags = [];
+                    this.createTagSearch = '';
+                    this.showCreateTagModal = false;
+                    this.newTagName = '';
+                    this.createMediaAssets = [];
+                    this.createMediaUploadCount = 0;
+                    this.isCreateSaving = false;
+                    if (this.$refs.sidebarIdeaFileInput) this.$refs.sidebarIdeaFileInput.value = '';
+                },
+
+                closeCreateModal() {
+                    this.showCreateModal = false;
+                    this.createSelectedGroup = this._defaultGroupId;
+                    this.createSelectedTags = [];
+                    this.createGroupDropdownOpen = false;
+                    this.createTagDropdownOpen = false;
+                    this.createTagSearch = '';
+                    this.emojiPickerOpen = false;
+                    this._emojiSearch = '';
+                    this.closeCreateTagModal();
+                    this.createMediaAssets = [];
+                    this.createMediaUploadCount = 0;
+                    this.isCreateSaving = false;
+                    if (this.$refs.sidebarIdeaFileInput) this.$refs.sidebarIdeaFileInput.value = '';
+                },
+
+                createMediaAssetIdsCsv() {
+                    return ideaHelpers.mediaAssetIdsCsv(this.createMediaAssets);
+                },
+
+                createPrimaryMediaAssetId() {
+                    return this.createMediaAssets.length ? this.createMediaAssets[0].asset_id : '';
+                },
+
+                createGroupLabel() {
+                    return this._columnMap[this.createSelectedGroup] || gettext('Unassigned');
+                },
+
+                toggleCreateTag(tag) {
+                    var idx = this.createSelectedTags.indexOf(tag);
+                    if (idx >= 0) { this.createSelectedTags.splice(idx, 1); }
+                    else if (this.createSelectedTags.length < {{ tag_limit }}) { this.createSelectedTags.push(tag); }
+                },
+
+                get filteredCreateTags() {
+                    var q = this.createTagSearch.toLowerCase();
+                    return this.allTags.filter(function(t) { return !q || t.toLowerCase().includes(q); });
+                },
+
+                persistAndToggleCreateTag(name) {
+                    name = name.trim();
+                    if (!name || this.createSelectedTags.length >= {{ tag_limit }}) return;
+                    if (!this.allTags.includes(name)) { this.allTags.push(name); this.allTags.sort(); }
+                    if (!this.createSelectedTags.includes(name)) { this.createSelectedTags.push(name); }
+                    this.createTagSearch = '';
+                    this._persistTag(name);
+                },
+
+                closeCreateTagModal() {
+                    this.showCreateTagModal = false;
+                    this.newTagName = '';
+                },
+
+                createTagFromModal() {
+                    var name = this.newTagName.trim();
+                    if (!name) return;
+                    this.persistAndToggleCreateTag(name);
+                    this.closeCreateTagModal();
+                },
+
+                _persistTag(name) {
+                    var csrfToken = document.querySelector('[name=csrfmiddlewaretoken]');
+                    if (!csrfToken) return;
+                    fetch('{% url "composer:tag_create" workspace_id=request.workspace.id %}', {
+                        method: 'POST',
+                        headers: { 'X-CSRFToken': csrfToken.value, 'Content-Type': 'application/x-www-form-urlencoded' },
+                        body: 'name=' + encodeURIComponent(name),
+                    });
+                },
+
+                // Emoji picker
+                _emojiSearch: '',
+                _emojiList: [
+                    {e:'😀',n:'grinning'},{e:'😃',n:'smiley'},{e:'😄',n:'smile'},{e:'😁',n:'grin'},{e:'😆',n:'laughing'},
+                    {e:'😅',n:'sweat smile'},{e:'🤣',n:'rofl'},{e:'😂',n:'joy'},{e:'🙂',n:'slight smile'},{e:'😊',n:'blush'},
+                    {e:'😇',n:'innocent'},{e:'🥰',n:'love'},{e:'😍',n:'heart eyes'},{e:'🤩',n:'star struck'},{e:'😘',n:'kiss'},
+                    {e:'😜',n:'wink tongue'},{e:'🤔',n:'thinking'},{e:'🤗',n:'hugging'},{e:'🤫',n:'shushing'},{e:'😎',n:'cool'},
+                    {e:'🥳',n:'party'},{e:'😤',n:'triumph'},{e:'😱',n:'scream'},{e:'🥺',n:'pleading'},{e:'😢',n:'cry'},
+                    {e:'👍',n:'thumbs up'},{e:'👎',n:'thumbs down'},{e:'👏',n:'clap'},{e:'🙌',n:'raised hands'},{e:'🤝',n:'handshake'},
+                    {e:'💪',n:'strong'},{e:'✌️',n:'peace'},{e:'🤞',n:'crossed fingers'},{e:'👋',n:'wave'},{e:'🫡',n:'salute'},
+                    {e:'❤️',n:'red heart'},{e:'🧡',n:'orange heart'},{e:'💛',n:'yellow heart'},{e:'💚',n:'green heart'},{e:'💙',n:'blue heart'},
+                    {e:'💜',n:'purple heart'},{e:'🖤',n:'black heart'},{e:'🤍',n:'white heart'},{e:'💯',n:'hundred'},{e:'💥',n:'boom'},
+                    {e:'⭐',n:'star'},{e:'🌟',n:'glowing star'},{e:'✨',n:'sparkles'},{e:'⚡',n:'lightning'},{e:'🔥',n:'fire'},
+                    {e:'🎉',n:'party popper'},{e:'🎊',n:'confetti'},{e:'🏆',n:'trophy'},{e:'🎯',n:'bullseye'},{e:'🚀',n:'rocket'},
+                    {e:'💡',n:'light bulb'},{e:'📌',n:'pin'},{e:'📎',n:'paperclip'},{e:'📝',n:'memo'},{e:'✏️',n:'pencil'},
+                    {e:'✅',n:'check mark'},{e:'❌',n:'cross mark'},{e:'⚠️',n:'warning'},{e:'❓',n:'question'},{e:'❗',n:'exclamation'},
+                    {e:'💬',n:'speech'},{e:'👀',n:'eyes'},{e:'🎨',n:'art'},{e:'📸',n:'camera'},{e:'🎬',n:'clapper'},
+                    {e:'📱',n:'phone'},{e:'💻',n:'laptop'},{e:'📊',n:'chart'},{e:'📈',n:'trending up'},{e:'📅',n:'calendar'},
+                    {e:'⏰',n:'alarm clock'},{e:'🔗',n:'link'},{e:'🔒',n:'lock'},{e:'🏷️',n:'label'},{e:'📣',n:'megaphone'},
+                    {e:'🌍',n:'globe'},{e:'☀️',n:'sun'},{e:'🌙',n:'moon'},{e:'🌈',n:'rainbow'},{e:'🍕',n:'pizza'},
+                    {e:'☕',n:'coffee'},{e:'🍺',n:'beer'},{e:'🎵',n:'music'},{e:'🐶',n:'dog'},{e:'🐱',n:'cat'},
+                    {e:'✍️',n:'writing'},{e:'🧠',n:'brain'},{e:'💎',n:'gem'},{e:'🪄',n:'magic wand'},{e:'🎁',n:'gift'},
+                ],
+
+                _filteredEmojis() {
+                    var q = (this._emojiSearch || '').toLowerCase().trim();
+                    if (!q) return this._emojiList;
+                    return this._emojiList.filter(function(em) { return em.n.includes(q); });
+                },
+
+                _insertEmoji(emoji) {
+                    var desc = document.querySelector('.idea-modal textarea.idea-desc-input');
+                    if (desc) {
+                        var start = desc.selectionStart;
+                        var end = desc.selectionEnd;
+                        desc.value = desc.value.substring(0, start) + emoji + desc.value.substring(end);
+                        desc.selectionStart = desc.selectionEnd = start + emoji.length;
+                        desc.focus();
+                        desc.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                    this._emojiSearch = '';
+                },
+
+                // Media file handling
+                _handleFileSelect(event) {
+                    this._enqueueMediaFiles(event.target.files);
+                    event.target.value = '';
+                },
+
+                _handleMediaDrop(event) {
+                    this._enqueueMediaFiles(event.dataTransfer.files);
+                },
+
+                _enqueueMediaFiles(fileList) {
+                    var files = Array.from(fileList || []);
+                    for (var i = 0; i < files.length; i += 1) {
+                        this._uploadIdeaMediaAsset(files[i]);
+                    }
+                },
+
+                _appendUploadedMedia(data, file) {
+                    ideaHelpers.appendUploadedMedia(this.createMediaAssets, data, file);
+                },
+
+                _removeCreateMedia(index) {
+                    if (index < 0 || index >= this.createMediaAssets.length) return;
+                    this.createMediaAssets.splice(index, 1);
+                },
+
+                _getCsrfToken() {
+                    return ideaHelpers.getCsrfToken();
+                },
+
+                _triggerIdeaChanged() {
+                    ideaHelpers.triggerIdeaChanged();
+                },
+
+                _submitIdeaForm(formEl) {
+                    return ideaHelpers.submitIdeaForm.call(ideaHelpers, formEl, () => {
+                        this.closeCreateModal();
+                        formEl.reset();
+                    });
+                },
+
+                submitCreateIdea(event) {
+                    if (this.createMediaUploadCount > 0 || this.isCreateSaving) return;
+                    this.isCreateSaving = true;
+                    this._submitIdeaForm(event.target).finally(() => {
+                        this.isCreateSaving = false;
+                    });
+                },
+
+                _uploadIdeaMediaAsset(file) {
+                    if (!file) return;
+                    this.createMediaUploadCount += 1;
+                    ideaHelpers
+                        .uploadIdeaMediaAsset(
+                            '{% url "composer:idea_upload_media" workspace_id=request.workspace.id %}',
+                            file,
+                            (data, uploadedFile) => {
+                                this._appendUploadedMedia(data, uploadedFile);
+                            }
+                        )
+                        .catch(() => {
+                            window.alert(gettext('One of the files failed to upload. Please try again.'));
+                        })
+                        .finally(() => {
+                            this.createMediaUploadCount = Math.max(0, this.createMediaUploadCount - 1);
+                        });
+                },
+            };
+        }
+    </script>
