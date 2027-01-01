@@ -43,6 +43,28 @@ REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 API_BASE = "https://www.googleapis.com/youtube/v3"
 UPLOAD_BASE = "https://www.googleapis.com/upload/youtube/v3"
 ANALYTICS_BASE = "https://youtubeanalytics.googleapis.com/v2"
+VISIBILITY = ("private", "unlisted", "public")
+
+
+def upload_issue(title: str | None, description: str | None, extra: dict | None) -> str:
+    """One validation boundary for the editor, queue and YouTube upload worker."""
+    options = extra or {}
+    if options.get("privacy_status") not in VISIBILITY:
+        return "Choose who can see this YouTube video: private, unlisted or public."
+    if not isinstance(options.get("self_declared_made_for_kids"), bool):
+        return "Choose whether this YouTube video is made for kids."
+    if not isinstance(title, str) or not title.strip() or len(title) > 100 or any(c in title for c in "<>"):
+        return "Enter a YouTube title of 1–100 characters without angle brackets."
+    if (
+        not isinstance(description, str)
+        or len(description.encode("utf-8")) > 5000
+        or any(c in description for c in "<>")
+    ):
+        return "Use at most 5,000 UTF-8 bytes for the YouTube description and remove angle brackets."
+    if options.get("youtube_notice_acknowledged") is not True:
+        return "Review the YouTube upload notice and confirm the video settings in the composer."
+    return ""
+
 
 # ``videos.insert``: both the resumable-session POST and the PUT that carries
 # the bytes, whose Location URL keeps this path and adds an ``upload_id``.
@@ -139,9 +161,7 @@ class YouTubeMessageBatch(list[InboxMessage]):
 class YouTubeProvider(SocialProvider):
     """YouTube Data API v3 provider using Google OAuth 2.0."""
 
-    # ------------------------------------------------------------------
-    # Metadata
-    # ------------------------------------------------------------------
+    # -- Metadata --
 
     @property
     def platform_name(self) -> str:
@@ -198,9 +218,7 @@ class YouTubeProvider(SocialProvider):
             extra={"quota_units_per_day": 10000, "videos_insert_per_day": 100, "search_list_per_day": 100},
         )
 
-    # ------------------------------------------------------------------
-    # OAuth
-    # ------------------------------------------------------------------
+    # -- OAuth --
 
     def get_auth_url(self, redirect_uri: str, state: str, code_verifier: str | None = None) -> str:
         params = {
@@ -277,9 +295,7 @@ class YouTubeProvider(SocialProvider):
             raw_response=body,
         )
 
-    # ------------------------------------------------------------------
-    # Profile
-    # ------------------------------------------------------------------
+    # -- Profile --
 
     def get_profile(self, access_token: str, *, channel_id: str | None = None) -> AccountProfile:
         resp = self._request(
@@ -326,9 +342,7 @@ class YouTubeProvider(SocialProvider):
             },
         )
 
-    # ------------------------------------------------------------------
-    # Publishing
-    # ------------------------------------------------------------------
+    # -- Publishing --
 
     def publish_post(self, access_token: str, content: PublishContent) -> PublishResult:
         if content.post_type not in (PostType.VIDEO, PostType.SHORT):
@@ -337,8 +351,6 @@ class YouTubeProvider(SocialProvider):
                 platform=self.platform_name,
                 retryable=False,
             )
-
-        from .youtube_upload import upload_issue
 
         title = content.title
         description = content.description if content.description is not None else content.text

@@ -14,20 +14,14 @@ Docs: https://developers.facebook.com/docs/instagram-platform/instagram-api-with
 from __future__ import annotations
 
 import logging
-import time
 from datetime import datetime
 from urllib.parse import urlencode
 
-from .base import SocialProvider
-from .exceptions import APIError, OAuthError, ProviderError, PublishError
+from .exceptions import APIError, OAuthError, ProviderError
+from .instagram import _InstagramGraphProvider
 from .instagram_pages import InstagramPages
 from .instagram_poll import InstagramRead, read_messages
-from .meta_comments import (
-    fetch_instagram_comments,
-    find_own_instagram_comment,
-    resolve_comment_reply_target,
-)
-from .meta_insights import fetch_insights_safe
+from .meta_comments import fetch_instagram_comments
 from .meta_messaging import (
     InstagramMessageBatch,
     build_send_payload,
@@ -36,21 +30,7 @@ from .meta_messaging import (
     resolve_recipient_id,
     validate_instagram_text,
 )
-from .types import (
-    AccountMetrics,
-    AccountProfile,
-    AuthType,
-    CommentResult,
-    InboxMessage,
-    MediaType,
-    OAuthTokens,
-    PostMetrics,
-    PostType,
-    PublishContent,
-    PublishResult,
-    RateLimitConfig,
-    ReplyResult,
-)
+from .types import AccountProfile, InboxMessage, OAuthTokens, RateLimitConfig, ReplyResult
 
 logger = logging.getLogger(__name__)
 
@@ -60,86 +40,21 @@ GRAPH_HOST = "https://graph.instagram.com"
 API_BASE = f"{GRAPH_HOST}/v25.0"
 # Subscribed on the Instagram account itself — this flow has no Facebook Page.
 INSTAGRAM_LOGIN_WEBHOOK_FIELDS = ["comments", "messages"]
-INSTAGRAM_ACCOUNT_INSIGHTS = [
-    "reach",
-    "views",
-    "accounts_engaged",
-    "total_interactions",
-]
-INSTAGRAM_MEDIA_INSIGHTS = [
-    "reach",
-    "views",
-    "likes",
-    "comments",
-    "saved",
-    "shares",
-    "total_interactions",
-]
-INSTAGRAM_MEDIA_FIELDS = [
-    "id",
-    "caption",
-    "media_type",
-    "media_product_type",
-    "media_url",
-    "thumbnail_url",
-    "permalink",
-    "timestamp",
-    "like_count",
-    "comments_count",
-]
-
-# Container polling
-CONTAINER_POLL_INTERVAL = 2  # seconds
-CONTAINER_POLL_TIMEOUT = 120  # seconds
 
 
-class InstagramLoginProvider(SocialProvider):
+class InstagramLoginProvider(_InstagramGraphProvider):
     """Instagram API provider using Instagram Login (OAuth 2.0).
 
     Authenticates Professional (Business or Creator) Instagram accounts
     directly through Instagram, without requiring a linked Facebook Page.
     """
 
-    # Publishes from hosted URLs only — the platform fetches the media
-    # itself, so ``PublishContent.media_files`` is never read and the engine
-    # can skip downloading the asset to local disk entirely.
-    needs_local_media = False
-
-    def __init__(self, credentials: dict | None = None):
-        creds = dict(credentials or {})
-        # Normalize: accept app_id/app_secret as aliases for client_id/client_secret
-        if "app_id" in creds and "client_id" not in creds:
-            creds["client_id"] = creds.pop("app_id")
-        if "app_secret" in creds and "client_secret" not in creds:
-            creds["client_secret"] = creds.pop("app_secret")
-        super().__init__(creds)
-
-    # ------------------------------------------------------------------
-    # Metadata
-    # ------------------------------------------------------------------
+    _api_base = API_BASE
+    _profile_fields_param = "user_id,username,name,profile_picture_url,followers_count,media_count"
 
     @property
     def platform_name(self) -> str:
         return "Instagram (Direct)"
-
-    @property
-    def auth_type(self) -> AuthType:
-        return AuthType.OAUTH2
-
-    @property
-    def max_caption_length(self) -> int:
-        return 2200
-
-    @property
-    def supported_post_types(self) -> list[PostType]:
-        # VIDEO is accepted (and published as a Reel) even though Instagram has
-        # no standalone feed video, because an explicit post_type hint can still
-        # deliver it.
-        return [PostType.IMAGE, PostType.VIDEO, PostType.CAROUSEL, PostType.REEL, PostType.STORY]
-
-    @property
-    def supported_media_types(self) -> list[MediaType]:
-        return [MediaType.JPEG, MediaType.PNG, MediaType.GIF, MediaType.MP4, MediaType.MOV]
 
     @property
     def required_scopes(self) -> list[str]:
@@ -168,9 +83,7 @@ class InstagramLoginProvider(SocialProvider):
             publish_per_day=100,
         )
 
-    # ------------------------------------------------------------------
-    # OAuth
-    # ------------------------------------------------------------------
+    # -- OAuth --
 
     def get_auth_url(self, redirect_uri: str, state: str, code_verifier: str | None = None) -> str:
         params = {
@@ -283,9 +196,7 @@ class InstagramLoginProvider(SocialProvider):
             raw_response=body,
         )
 
-    # ------------------------------------------------------------------
-    # Profile
-    # ------------------------------------------------------------------
+    # -- Profile --
 
     def get_profile(self, access_token: str) -> AccountProfile:
         resp = self._request(
@@ -306,243 +217,7 @@ class InstagramLoginProvider(SocialProvider):
             extra=data,
         )
 
-    # ------------------------------------------------------------------
-    # Publishing
-    # ------------------------------------------------------------------
-
-    def publish_post(self, access_token: str, content: PublishContent) -> PublishResult:
-        if not content.media_urls:
-            raise PublishError(
-                "Instagram requires at least one media item",
-                platform=self.platform_name,
-                retryable=False,
-            )
-
-        if content.post_type == PostType.CAROUSEL and len(content.media_urls) > 1:
-            return self._publish_carousel(access_token, content)
-        return self._publish_single(access_token, content)
-
-    def _publish_single(self, access_token: str, content: PublishContent) -> PublishResult:
-        payload: dict = {}
-        if content.text:
-            payload["caption"] = content.text
-
-        # Route on what the asset *is*, not only on which post types name a
-        # video: any post type carrying a video has to reach a video field, or
-        # the .mp4 goes out as image_url and Instagram rejects it with "The
-        # image format is not supported" (36001).
-        url = content.media_urls[0]
-        is_video = content.is_video(0)
-
-        if content.post_type == PostType.STORY:
-            payload["media_type"] = "STORIES"
-            payload["video_url" if is_video else "image_url"] = url
-        elif is_video or content.post_type in (PostType.REEL, PostType.VIDEO):
-            # Instagram has no standalone feed video: a single video is
-            # published as a Reel. This also catches a lone video that arrived
-            # under some other post type — PostType.VIDEO (the engine's
-            # fallback for one video asset) or a CAROUSEL that ended up with a
-            # single item.
-            payload["media_type"] = "REELS"
-            payload["video_url"] = url
-        else:
-            payload["image_url"] = url
-
-        container_id = self._create_container(access_token, payload)
-        self._wait_for_container(access_token, container_id)
-        return self._publish_container(access_token, container_id)
-
-    def _publish_carousel(self, access_token: str, content: PublishContent) -> PublishResult:
-        child_ids: list[str] = []
-
-        for index, url in enumerate(content.media_urls):
-            child_payload: dict = {"is_carousel_item": True}
-            if content.is_video(index):
-                child_payload["media_type"] = "VIDEO"
-                child_payload["video_url"] = url
-            else:
-                child_payload["image_url"] = url
-
-            child_id = self._create_container(access_token, child_payload)
-            self._wait_for_container(access_token, child_id)
-            child_ids.append(child_id)
-
-        carousel_payload: dict = {
-            "media_type": "CAROUSEL",
-            "children": ",".join(child_ids),
-        }
-        if content.text:
-            carousel_payload["caption"] = content.text
-
-        carousel_id = self._create_container(access_token, carousel_payload)
-        self._wait_for_container(access_token, carousel_id)
-        return self._publish_container(access_token, carousel_id)
-
-    def _create_container(self, access_token: str, payload: dict) -> str:
-        resp = self._request(
-            "POST",
-            f"{API_BASE}/me/media",
-            access_token=access_token,
-            json=payload,
-        )
-        data = resp.json()
-        container_id = data.get("id")
-        if not container_id:
-            raise PublishError(
-                "Failed to create Instagram media container",
-                platform=self.platform_name,
-                raw_response=data,
-            )
-        return container_id
-
-    def _wait_for_container(self, access_token: str, container_id: str) -> None:
-        """Poll container status until FINISHED or error."""
-
-        def finished() -> bool:
-            resp = self._request(
-                "GET",
-                f"{API_BASE}/{container_id}",
-                access_token=access_token,
-                params={"fields": "status_code,status"},
-            )
-            data = resp.json()
-            status = data.get("status_code", "")
-            if status == "ERROR":
-                raise PublishError(
-                    f"Instagram container failed: {data.get('status', 'unknown error')}",
-                    platform=self.platform_name,
-                    raw_response=data,
-                )
-            return status == "FINISHED"
-
-        self._poll_until(
-            finished,
-            deadline=time.monotonic() + CONTAINER_POLL_TIMEOUT,
-            interval=CONTAINER_POLL_INTERVAL,
-            on_timeout=lambda: PublishError("Instagram container processing timed out", platform=self.platform_name),
-        )
-
-    def _publish_container(self, access_token: str, container_id: str) -> PublishResult:
-        resp = self._request(
-            "POST",
-            f"{API_BASE}/me/media_publish",
-            access_token=access_token,
-            json={"creation_id": container_id},
-        )
-        data = resp.json()
-        media_id = data.get("id", "")
-        return PublishResult(
-            platform_post_id=media_id,
-            url=f"https://www.instagram.com/p/{media_id}/",
-            extra=data,
-        )
-
-    # ------------------------------------------------------------------
-    # Comments
-    # ------------------------------------------------------------------
-
-    def publish_comment(self, access_token: str, post_id: str, text: str) -> CommentResult:
-        # No ``fields`` param — see InstagramProvider.publish_comment: Meta
-        # creates the comment and *then* rejects the response format, so the
-        # retry queue duplicates it.
-        resp = self._request(
-            "POST",
-            f"{API_BASE}/{post_id}/comments",
-            access_token=access_token,
-            json={"message": text},
-        )
-        data = resp.json()
-        return CommentResult(platform_comment_id=data["id"], extra=data)
-
-    def find_own_comment(self, access_token: str, post_id: str, text: str) -> str | None:
-        """Find a comment this account already left on ``post_id``.
-
-        Reconciliation before retrying a first comment — see
-        ``InstagramProvider.find_own_comment``.
-        """
-        return find_own_instagram_comment(
-            self._request,
-            api_base=API_BASE,
-            access_token=access_token,
-            media_id=post_id,
-            text=text,
-            own_id=str(self.credentials.get("ig_user_id") or ""),
-            own_handle=str(self.credentials.get("account_handle") or ""),
-        )
-
-    # ------------------------------------------------------------------
-    # Analytics
-    # ------------------------------------------------------------------
-
-    def get_post_metrics(self, access_token: str, post_id: str) -> PostMetrics:
-        fields = self._get_media_fields(access_token, post_id)
-        values, errors = fetch_insights_safe(
-            self._request,
-            platform=self.platform_name,
-            endpoint=f"{API_BASE}/{post_id}/insights",
-            access_token=access_token,
-            metrics=INSTAGRAM_MEDIA_INSIGHTS,
-            endpoint_type="media",
-        )
-        likes = values.get("likes", fields.get("like_count", 0))
-        comments = values.get("comments", fields.get("comments_count", 0))
-
-        return PostMetrics(
-            reach=values.get("reach", 0),
-            likes=likes,
-            comments=comments,
-            saves=values.get("saved", 0),
-            shares=values.get("shares", 0),
-            video_views=values.get("views", 0),
-            extra={
-                "total_interactions": values.get("total_interactions", 0),
-                "raw_fields": fields,
-                "raw_insights": values,
-                "insight_errors": errors,
-            },
-        )
-
-    def get_account_metrics(self, access_token: str, date_range: tuple[datetime, datetime]) -> AccountMetrics:
-        since = int(date_range[0].timestamp())
-        until = int(date_range[1].timestamp())
-        values, errors = fetch_insights_safe(
-            self._request,
-            platform=self.platform_name,
-            endpoint=f"{API_BASE}/me/insights",
-            access_token=access_token,
-            metrics=INSTAGRAM_ACCOUNT_INSIGHTS,
-            base_params={
-                "period": "day",
-                "since": since,
-                "until": until,
-            },
-            metric_params={
-                "views": {"metric_type": "total_value"},
-                "accounts_engaged": {"metric_type": "total_value"},
-                "total_interactions": {"metric_type": "total_value"},
-            },
-            endpoint_type="account",
-        )
-        profile = self._get_profile_fields(access_token)
-        # ``None`` means the fetch FAILED (vs a real 0): leave followers unset so
-        # _account_metrics_to_dict skips it and we don't poison the snapshot with 0.
-        followers = profile.get("followers_count", 0) if profile is not None else None
-
-        return AccountMetrics(
-            reach=values.get("reach", 0),
-            followers=followers,
-            extra={
-                "views": values.get("views", 0),
-                "accounts_engaged": values.get("accounts_engaged", 0),
-                "total_interactions": values.get("total_interactions", 0),
-                "raw_insights": values,
-                "insight_errors": errors,
-            },
-        )
-
-    # ------------------------------------------------------------------
-    # Inbox
-    # ------------------------------------------------------------------
+    # -- Inbox --
 
     def get_messages(
         self, access_token: str, since: datetime | None = None, *, poll: InstagramRead | None = None
@@ -638,27 +313,7 @@ class InstagramLoginProvider(SocialProvider):
         data = resp.json()
         return ReplyResult(platform_message_id=require_message_id(data, platform=self.platform_name), extra=data)
 
-    def reply_to_comment(self, access_token: str, comment_id: str, text: str, extra: dict | None = None) -> ReplyResult:
-        """Reply to a comment, or comment on a media item.
-
-        A comment is answered on its ``replies`` edge, but a mention in a
-        caption gives us only the media ID, which has no ``replies`` edge —
-        that one is answered by commenting on the media itself. The inbox
-        records which applies as ``reply_edge``.
-        """
-        target, edge = resolve_comment_reply_target(comment_id, extra)
-        resp = self._request(
-            "POST",
-            f"{API_BASE}/{target}/{edge}",
-            access_token=access_token,
-            json={"message": text},
-        )
-        data = resp.json()
-        return ReplyResult(platform_message_id=data.get("id", ""), extra=data)
-
-    # ------------------------------------------------------------------
-    # Webhooks
-    # ------------------------------------------------------------------
+    # -- Webhooks & token management --
 
     def subscribe_webhooks(self, access_token: str, account_id: str) -> bool:
         """Subscribe this app to the Instagram account's webhooks.
@@ -682,36 +337,6 @@ class InstagramLoginProvider(SocialProvider):
             access_token=access_token,
         )
         return bool(resp.json().get("success"))
-
-    def _get_profile_fields(self, access_token: str) -> dict | None:
-        # Returns ``None`` on failure so callers can distinguish a failed fetch
-        # from a successful one with no data (a genuine 0).
-        try:
-            return self._request(
-                "GET",
-                f"{API_BASE}/me",
-                access_token=access_token,
-                params={"fields": "user_id,username,name,profile_picture_url,followers_count,media_count"},
-            ).json()
-        except APIError as exc:
-            logger.debug("Instagram Login profile fields unavailable: %s", exc)
-            return None
-
-    def _get_media_fields(self, access_token: str, media_id: str) -> dict:
-        try:
-            return self._request(
-                "GET",
-                f"{API_BASE}/{media_id}",
-                access_token=access_token,
-                params={"fields": ",".join(INSTAGRAM_MEDIA_FIELDS)},
-            ).json()
-        except APIError as exc:
-            logger.debug("Instagram Login media fields unavailable for %s: %s", media_id, exc)
-            return {}
-
-    # ------------------------------------------------------------------
-    # Token management
-    # ------------------------------------------------------------------
 
     def revoke_token(self, access_token: str) -> bool:
         """Revoke this app's grant on the connected Instagram account.

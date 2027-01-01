@@ -698,7 +698,7 @@ _PUBLISH_COMMITTING_ACTIONS = frozenset(
 
 def _youtube_choices(data, account_id):
     """Never infer consent or an audience from a missing, duplicate or stale field."""
-    from providers.youtube_upload import VISIBILITY
+    from providers.youtube import VISIBILITY
 
     def one(field):
         values = data.getlist(f"yt_{field}_{account_id}")
@@ -718,7 +718,7 @@ def _youtube_commit_error(request, workspace, selected, post, action):
         return None
     from apps.ui_zh.language import is_chinese
     from apps.ui_zh.middleware import translate_text
-    from providers.youtube_upload import upload_issue
+    from providers.youtube import upload_issue
 
     channels = SocialAccount.objects.filter(workspace=workspace, platform="youtube", pk__in=selected)
     approved_unchanged = set()

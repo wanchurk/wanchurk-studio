@@ -4,13 +4,19 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 
-from apps.credentials.models import derive_is_configured
+
+def _has_instagram_credentials(app: dict | None) -> bool:
+    creds = app or {}
+    return bool(
+        (str(creds.get("client_id") or "").strip() or str(creds.get("app_id") or "").strip())
+        and (str(creds.get("client_secret") or "").strip() or str(creds.get("app_secret") or "").strip())
+    )
 
 
 def config_id() -> str:
     value = settings.PLATFORM_INSTAGRAM_UNIFIED_CONFIG_ID.strip()
     app = settings.PLATFORM_CREDENTIALS_FROM_ENV.get("instagram", {})
-    if value.isascii() and value.isdigit() and derive_is_configured("instagram", app):
+    if value.isascii() and value.isdigit() and _has_instagram_credentials(app):
         return value
     return ""
 

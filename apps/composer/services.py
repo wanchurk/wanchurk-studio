@@ -574,7 +574,7 @@ def youtube_settings_digest(platform_post):
 
 
 def youtube_publish_issue(platform_post) -> str:
-    from providers.youtube_upload import upload_issue
+    from providers.youtube import upload_issue
 
     extra = platform_post.platform_extra or {}
     issue = upload_issue(platform_post.effective_title, platform_post.effective_caption, extra)

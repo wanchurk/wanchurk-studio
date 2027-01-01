@@ -11,7 +11,9 @@ from apps.accounts.views import health_check
 from apps.api.api import api as agent_api
 from apps.common.first_run import instance_proof
 from apps.common.first_run import setup as first_run
+from apps.common.webhooks import resend_webhook
 from apps.oauth_server import views as oauth_views
+from apps.social_accounts.telegram import webhook as telegram_webhook
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +47,8 @@ urlpatterns = [
     path("workspace/<uuid:workspace_id>/studio/", include("apps.composer.urls_studio")),
     path("workspace/<uuid:workspace_id>/analytics/", include("apps.analytics.urls")),
     path("webhooks/", include("apps.inbox.webhook_urls")),
-    path("webhooks/", include("apps.common.webhook_urls")),
+    path("webhooks/telegram/", telegram_webhook, name="telegram_webhook"),
+    path("webhooks/resend/", resend_webhook, name="resend_webhook"),
     # Agent API (Phase 2) — programmatic access for external AI agents.
     # Authenticated via scoped bearer tokens issued from the Organization
     # → API Keys page. OpenAPI docs at /api/v1/docs. ``agent_api.urls``
