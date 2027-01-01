@@ -1,0 +1,183 @@
+/* ==========================================================================
+   Wanchurk Studio — macOS Sequoia Fluid Workbench Components & Squircles
+   ========================================================================== */
+
+/* ── Unified 8pt Spatial Layout Primitives ────────────────────────────── */
+.sq-page-shell {
+  width: 100%;
+  max-width: var(--page-max-w);
+  margin: 0 auto;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-gap);
+}
+.sq-page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.sq-page-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.22;
+  color: var(--text-primary);
+}
+.sq-card {
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  padding: var(--card-pad);
+  box-shadow: var(--shadow-card);
+}
+.sq-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+.sq-status-pill.is-success { background: var(--success-soft); color: var(--success-700); }
+.sq-status-pill.is-neutral { background: var(--surface-1); color: var(--text-secondary); }
+.sq-status-dot { width: 6px; height: 6px; border-radius: 999px; background: currentColor; flex-shrink: 0; }
+
+/* ── Global Sequoia Glass Sidebar & App Shell ─────────────────────────── */
+.sq-sidebar-glass {
+  background: var(--bg-glass);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-right: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+.sq-main-pane,
+html:not(.dark) .sq-main-pane.bg-white {
+  background-color: #F9F5EC;
+  border-color: var(--border);
+  box-shadow: var(--shadow-card);
+}
+html.dark .sq-main-pane,
+html.dark .sq-main-pane.bg-white {
+  background-color: #000000;
+  border-color: rgba(255, 255, 255, 0.09);
+}
+.sq-sidebar-glass .sidebar-nav-item {
+  min-height: var(--control-h);
+  border-radius: var(--control-radius);
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out);
+}
+.sq-sidebar-glass .sidebar-nav-item:hover { background: var(--surface-1); color: var(--text-primary); }
+.sq-sidebar-glass .sidebar-nav-item.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.sq-sidebar-glass .sidebar-nav-item:active,
+.sq-pressable:active:not(:disabled) { transform: scale(0.985); }
+
+.sq-sidebar-glass .sidebar-workspace-summary.is-current { background: var(--surface-1); color: var(--text-primary); }
+.sq-sidebar-glass .sidebar-workspace-leaf {
+  border-radius: var(--control-radius);
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out);
+}
+.sq-sidebar-glass .sidebar-workspace-leaf[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
+}
+.sq-sidebar-glass .sidebar-workspace-leaf[aria-current="page"]::before { background: var(--accent-primary); }
+
+.sq-sidebar-new-btn {
+  height: var(--control-h);
+  border-radius: var(--control-radius);
+  background: var(--accent-primary);
+  color: #FFFFFF;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  transition: background-color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out);
+}
+.sq-sidebar-new-btn:hover { background: var(--accent-hover); transform: none; }
+.sq-sidebar-new-btn:active { transform: scale(0.985); }
+
+/* ── Apple App-Icon Squircle System (16 Channels, 4 Optical Sizes) ────── */
+.sq-squircle {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: linear-gradient(155deg, #63636B 0%, #3F3F46 100%);
+  color: #FFFFFF;
+  position: relative;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 1px 2px rgba(0, 0, 0, 0.14);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+html.dark .sq-squircle {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 2px 8px rgba(0, 0, 0, 0.65);
+}
+.sq-squircle svg { display: block; flex-shrink: 0; }
+.sq-squircle-xs { width: 22px; height: 22px; border-radius: 6px; }
+.sq-squircle-sm { width: 28px; height: 28px; border-radius: 7.5px; }
+.sq-squircle-md { width: 36px; height: 36px; border-radius: 9.5px; }
+.sq-squircle-lg { width: 44px; height: 44px; border-radius: 12px; }
+.sq-squircle-xs svg { width: 12px; height: 12px; }
+.sq-squircle-sm svg { width: 15.5px; height: 15.5px; }
+.sq-squircle-md svg { width: 20px; height: 20px; }
+.sq-squircle-lg svg { width: 24px; height: 24px; }
+
+/* Official Brand Gradients (shared with composer .pi-* badges) */
+.sq-plat-instagram, .pi-instagram, .pi-instagram_login { background: radial-gradient(circle at 26% 108%, #FFD676 0%, #F56040 34%, #DD2A7B 64%, #8134AF 94%); }
+.sq-plat-tiktok, .pi-tiktok     { background: linear-gradient(155deg, #27272B 0%, #0D0D10 100%); }
+.sq-plat-threads, .pi-threads   { background: linear-gradient(155deg, #2E2E33 0%, #111114 100%); }
+.sq-plat-facebook, .pi-facebook { background: linear-gradient(155deg, #3B93FF 0%, #1877F2 100%); }
+.sq-plat-linkedin, .pi-linkedin, .pi-linkedin_personal, .pi-linkedin_company { background: linear-gradient(155deg, #167EE6 0%, #0A66C2 100%); }
+.sq-plat-pinterest, .pi-pinterest { background: linear-gradient(155deg, #E61E32 0%, #BD081C 100%); }
+.sq-plat-wordpress { background: linear-gradient(155deg, #2D8EB8 0%, #1D6485 100%); }
+.sq-plat-whatsapp  { background: linear-gradient(155deg, #2ED46D 0%, #128C7E 100%); }
+.sq-plat-discord   { background: linear-gradient(155deg, #6E7BFF 0%, #4E5BD5 100%); }
+.sq-plat-bluesky, .pi-bluesky   { background: linear-gradient(155deg, #2C9CFF 0%, #0066E6 100%); }
+.sq-plat-mastodon, .pi-mastodon { background: linear-gradient(155deg, #7458EB 0%, #5336C4 100%); }
+.sq-plat-x         { background: linear-gradient(155deg, #2E2E33 0%, #111114 100%); }
+.sq-plat-telegram  { background: linear-gradient(155deg, #36B5F0 0%, #1D8BC4 100%); }
+.sq-plat-line      { background: linear-gradient(155deg, #18D964 0%, #06B24B 100%); }
+.sq-plat-shopify   { background: linear-gradient(155deg, #A3D154 0%, #6E9E2E 100%); }
+.sq-plat-google_business, .pi-google_business { background: linear-gradient(155deg, #5C9CFF 0%, #2F6FE0 100%); }
+.sq-plat-devto     { background: linear-gradient(155deg, #27272B 0%, #0D0D10 100%); }
+
+/* YouTube Policy III.F.2.a: Official icon-red.png with >=26px height & white clearspace */
+.sq-squircle-yt {
+  background: #FFFFFF !important;
+  color: #1D1D1F;
+  border: 1px solid rgba(0, 0, 0, 0.10);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+html.dark .sq-squircle-yt {
+  background: #FFFFFF !important;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.36);
+}
+.sq-yt-img { display: block; object-fit: contain; width: auto; max-width: none; }
+.sq-squircle-lg .sq-yt-img { height: 31.2px; }
+.sq-squircle-md .sq-yt-img { height: 26px; }
+.sq-squircle-yt-mini {
+  background: var(--surface-1);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-strong);
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sq-sidebar-glass .sidebar-nav-item,
+  .sq-sidebar-glass .sidebar-workspace-leaf,
+  .sq-sidebar-new-btn,
+  .sq-pressable { transition: none !important; }
+  .sq-sidebar-glass .sidebar-nav-item:active,
+  .sq-pressable:active:not(:disabled),
+  .sq-sidebar-new-btn:active { transform: none !important; }
+}

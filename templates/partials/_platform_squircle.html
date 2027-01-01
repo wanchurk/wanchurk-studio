@@ -1,0 +1,12 @@
+{% load static common_extras %}
+{% with sq_size=size|default:"md" sq_plat=platform|canonical_platform %}
+{% if sq_plat == "youtube" %}
+  {% if sq_size == "md" or sq_size == "lg" %}
+  <span class="sq-squircle sq-squircle-{{ sq_size }} sq-squircle-yt" aria-hidden="true"><img src="{% static 'brand/youtube/icon-red.png' %}" alt="YouTube" class="sq-yt-img"></span>
+  {% else %}
+  <span class="sq-squircle sq-squircle-{{ sq_size }} sq-squircle-yt-mini" aria-hidden="true">{% include "partials/_platform_glyph.html" with platform="video" %}</span>
+  {% endif %}
+{% else %}
+  <span class="sq-squircle sq-squircle-{{ sq_size }} sq-plat-{{ sq_plat }}" aria-hidden="true">{% include "partials/_platform_glyph.html" with platform=sq_plat %}</span>
+{% endif %}
+{% endwith %}

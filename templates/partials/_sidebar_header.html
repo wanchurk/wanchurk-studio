@@ -87,12 +87,12 @@
 
             <!-- + New CTA -->
             {% if request.workspace %}
-            <div class="sidebar-new-wrap px-3 pt-2 pb-1" :class="sidebarIsRail && 'px-2'"
+            <div class="sidebar-new-wrap px-3 pt-2.5 pb-1.5" :class="sidebarIsRail && 'px-2'"
                  x-data="sidebarNewMenu()">
                 <div class="relative">
                     <button @click="newMenuOpen = !newMenuOpen"
-                            class="btn-brand w-full flex items-center justify-center gap-1.5 text-sm py-2 cursor-pointer"
-                            :style="sidebarIsRail ? 'padding-left:1.15rem;padding-right:1.15rem' : ''">
+                            class="btn-brand sq-sidebar-new-btn w-full flex items-center justify-center gap-1.5 text-sm py-2 cursor-pointer"
+                            :style="sidebarIsRail ? 'padding-left:0;padding-right:0' : ''">
                         <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
                         <span class="sidebar-new-label" x-show="!sidebarIsRail">{% trans "New" %}</span>
                     </button>

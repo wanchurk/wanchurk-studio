@@ -4,10 +4,23 @@ from django import template
 from django.utils.html import escape
 from django.utils.safestring import mark_safe
 
+from apps.common.context_processors import _SIDEBAR_NETWORKS
 from apps.common.validators import MAX_TAGS
+from apps.credentials.models import PlatformCredential
 from apps.ui_zh.middleware import lookup
 
 register = template.Library()
+
+_CANONICAL_PLATFORM_MAP: dict[str, str] = {
+    **{raw: cid for raw, (cid, _) in _SIDEBAR_NETWORKS.items()},
+    "twitter": "x",
+    "shopify_blog": "shopify",
+}
+_PLATFORM_LABELS: dict[str, str] = {
+    **dict(PlatformCredential.Platform.choices),
+    **{cid: label for cid, label in _SIDEBAR_NETWORKS.values()},
+    "x": "X",
+}
 
 
 @register.simple_tag
@@ -30,6 +43,23 @@ def invite_lapsed(context):
     from apps.accounts.signup_links import has_lapsed_invite
 
     return has_lapsed_invite(context.get("request"))
+
+
+@register.filter
+def canonical_platform(platform: str) -> str:
+    """Canonical channel slug shared by overview deck, templates, and squircles."""
+    key = str(platform or "").strip()
+    return _CANONICAL_PLATFORM_MAP.get(key, key)
+
+
+@register.filter
+def platform_brand_label(platform: str) -> str:
+    """Human-readable channel brand label from repo platform single sources."""
+    key = str(platform or "").strip()
+    if not key:
+        return ""
+    cid = canonical_platform(key)
+    return str(_PLATFORM_LABELS.get(cid) or cid.replace("_", " ").title())
 
 
 @register.filter(is_safe=True)

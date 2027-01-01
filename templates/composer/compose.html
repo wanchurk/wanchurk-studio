@@ -13,13 +13,16 @@
      @keydown.meta.s.prevent="saveDraft()"
      @keydown.ctrl.s.prevent="saveDraft()">
 
-    <!-- Page header -->
-    <div class="flex items-center gap-3 px-4 sm:px-6 py-3 border-b border-stone-100 flex-shrink-0">
-        <button @click="if (document.referrer && document.referrer.startsWith(location.origin)) { history.back(); } else { location.href='{% url 'composer:create_landing' workspace_id=workspace.id %}'; }"
-                class="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-stone-200 text-stone-400 hover:text-stone-700 hover:border-stone-300 hover:bg-stone-50 transition-all duration-150 cursor-pointer">
+    <!-- Page header (Sequoia translucent bar) -->
+    <div class="composer-topbar flex items-center gap-3 px-4 sm:px-6 py-3 flex-shrink-0">
+        <button type="button" @click="if (document.referrer && document.referrer.startsWith(location.origin)) { history.back(); } else { location.href='{% url 'composer:create_landing' workspace_id=workspace.id %}'; }"
+                aria-label="{% trans 'Back' %}"
+                class="sq-pressable inline-flex items-center justify-center w-8 h-8 rounded-[9px] border border-stone-200 text-stone-500 hover:text-stone-800 hover:border-stone-300 hover:bg-stone-50 transition-all duration-150 cursor-pointer">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
         </button>
-        <h1 class="text-base font-semibold text-stone-900" style="letter-spacing: -0.01em;">{% if is_edit %}Edit{% else %}Create{% endif %}</h1>
+        <div class="min-w-0">
+            <h1 class="text-base font-bold text-stone-900 truncate" style="letter-spacing: -0.015em;">{% if is_edit %}{% trans "Edit" %}{% else %}{% trans "Create" %}{% endif %}</h1>
+        </div>
         {% if wp_channels %}
         <details class="relative text-sm" id="wp-menu"><summary class="cursor-pointer font-semibold text-orange-700">{% if ui_is_zh %}撰写 WordPress 文章{% else %}Write a WordPress article{% endif %}</summary>
             <div class="absolute bg-white rounded-xl shadow-xl border border-stone-200 p-4 space-y-3" style="z-index:60;min-width:20rem;max-height:18rem;overflow:auto">
@@ -74,12 +77,14 @@
             <input type="hidden" name="account_scope" value="{{ account_scope }}">
             {% endif %}
 
-            <div class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 sm:space-y-5 panel-scroll relative" style="z-index: 0;">
+            <div class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 panel-scroll relative" style="z-index: 0;">
                 {% include "composer/partials/_compose_accounts_and_banners.html" %}
 
+                <!-- Title & Caption Sequoia Workbench Card -->
+                <div class="composer-card space-y-4">
                 <!-- Title (conditional - only when YouTube/Pinterest selected) -->
                 <div x-show="anyPlatformNeedsTitle" x-transition x-cloak>
-                    <label class="block text-sm font-semibold text-stone-500 uppercase tracking-wider mb-2"
+                    <label class="block text-xs font-semibold text-stone-500 uppercase tracking-wider mb-2"
                            x-text="titleLabel">{% trans "Title" %}</label>
                     <input type="text" name="title"
                            class="w-full text-[15px] font-medium text-stone-900 px-4 py-3 rounded-xl border border-stone-200 bg-white outline-none transition-all duration-150 focus:border-orange-500 focus:ring-2 focus:ring-orange-100"
@@ -214,6 +219,7 @@
                         </div>
                     </div>
                 </div>
+                </div>
 
                 {% if tiktok_inboxes %}{% include "tiktok_inbox/actions.html" %}{% endif %}
                 {% include "composer/partials/_compose_settings_fb_pin_yt.html" %}
@@ -237,7 +243,7 @@
             <div class="flex items-center gap-2">
                 <span class="text-xs text-stone-400 tabular-nums"
                       x-show="selectedAccounts.length > 0"
-                      x-text="selectedAccounts.length + (selectedAccounts.length === 1 ? ' platform' : ' platforms')">
+                      x-text="selectedAccounts.length + ({% if ui_is_zh %}' 个平台'{% else %}selectedAccounts.length === 1 ? ' platform' : ' platforms'{% endif %})">
                 </span>
                 <button type="button" @click="showPreviewPanel = false"
                         class="lg:hidden w-7 h-7 rounded-md text-stone-400 hover:text-stone-600 hover:bg-stone-100 flex items-center justify-center transition-colors cursor-pointer">

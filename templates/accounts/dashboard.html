@@ -1,60 +1,289 @@
 {% extends "base.html" %}
 {% load static i18n tz %}
-{% block title %}{% if ui_is_zh %}我的主页{% else %}My home{% endif %} · {{ brand_name }}{% endblock %}
+{% block title %}{% if ui_is_zh %}运营总览 · 我的主页{% else %}Operations Overview · My home{% endif %} · {{ brand_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'css/member-home.css' %}">{% endblock %}
 {% block content %}
 {% timezone display_tz %}
-<div class="member-home" data-member-home hx-history="false">
-    <header class="home-header">
-        <h1>{% if ui_is_zh %}我的主页{% else %}My home{% endif %}</h1>
-        <div class="home-actions">
+<div class="member-home sq-page-shell" data-member-home data-overview-deck data-ui-lang="{% if ui_is_zh %}zh{% else %}en{% endif %}" hx-history="false">
+    <header class="sq-page-head">
+        <div>
+            <h1 class="sq-page-title">{% if ui_is_zh %}运营总览 · 我的主页{% else %}Operations Overview · My home{% endif %}</h1>
             {% if request.workspace %}
-            <a class="home-action" href="{% url 'calendar:calendar' workspace_id=request.workspace.pk %}?mode=calendar">
-                <svg width="16" height="16" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="4" width="16" height="14" rx="2"/><path d="M6 2v4m8-4v4M2 9h16"/></svg>
-                {% if ui_is_zh %}发布日历{% else %}Publishing calendar{% endif %}
-            </a>
+            <div class="home-head-meta">
+                <span class="home-ws-badge" id="home-workspace"><code translate="no">{{ request.workspace.name }}</code></span>
+                <span class="home-ws-sub">{% if request.org %}<code translate="no">{{ request.org.name }}</code> · {% endif %}<code>{{ display_tz }}</code> · {% if home_custom_role %}<code>{{ home_custom_role.name }}</code>{% else %}{{ home_role }}{% endif %}</span>
+            </div>
             {% endif %}
         </div>
+        {% if request.workspace %}
+        <div class="flex items-center flex-wrap gap-2">
+            <nav data-history-period="{{ history_period }}" class="home-period-nav" aria-label="{% if ui_is_zh %}发布结果范围{% else %}Delivery history period{% endif %}">
+                <span class="home-period-label">{% if ui_is_zh %}发布结果{% else %}Delivery history{% endif %}</span>
+                <a class="home-period-link{% if history_period == 'today' %} is-active{% endif %}" href="?period=today">{% if ui_is_zh %}今日{% else %}Today{% endif %}</a>
+                <a class="home-period-link{% if history_period == 'week' %} is-active{% endif %}" href="?period=week">{% if ui_is_zh %}近 7 天{% else %}Last 7 days{% endif %}</a>
+                <a class="home-period-link{% if history_period == 'all' %} is-active{% endif %}" href="?period=all">{% if ui_is_zh %}全部历史{% else %}All time{% endif %}</a>
+            </nav>
+            <a class="home-action-pill sq-pressable" href="{% url 'calendar:calendar' workspace_id=request.workspace.pk %}?mode=calendar">
+                <svg width="14" height="14" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="4" width="16" height="14" rx="2"/><path d="M6 2v4m8-4v4M2 9h16"/></svg>
+                {% if ui_is_zh %}发布日历{% else %}Publishing calendar{% endif %}
+            </a>
+        </div>
+        {% endif %}
     </header>
-    <div class="home-grid">
-        <div class="home-stack">
-            {% if request.workspace %}
-            {% with ws=request.workspace %}
-            {% url 'calendar:calendar' workspace_id=ws.id as publish_url %}
-            <section class="home-panel" aria-labelledby="home-workspace">
-                <div class="home-line">
-                    <span class="home-note">{% if ui_is_zh %}当前工作区{% else %}Current workspace{% endif %}</span>
-                    <span class="home-note">{% if home_custom_role %}<code>{{ home_custom_role.name }}</code>{% else %}{{ home_role }}{% endif %}</span>
-                </div>
-                <h2 id="home-workspace" class="home-workspace"><code>{{ ws.name }}</code></h2>
-                <p class="home-meta">{% if request.org %}<code>{{ request.org.name }}</code> · {% endif %}<code>{{ display_tz }}</code></p>
-                <nav data-history-period="{{ history_period }}" class="home-line mt-3 mb-2 text-sm" aria-label="{% if ui_is_zh %}发布结果范围{% else %}Delivery history period{% endif %}">
-                    <span class="home-note">{% if ui_is_zh %}发布结果{% else %}Delivery history{% endif %}</span>
-                    <div class="flex gap-3">
-                        <a class="{% if history_period == 'today' %}font-semibold underline{% endif %}" href="?period=today">{% if ui_is_zh %}今日{% else %}Today{% endif %}</a>
-                        <a class="{% if history_period == 'week' %}font-semibold underline{% endif %}" href="?period=week">{% if ui_is_zh %}近 7 天{% else %}Last 7 days{% endif %}</a>
-                        <a class="{% if history_period == 'all' %}font-semibold underline{% endif %}" href="?period=all">{% if ui_is_zh %}全部历史{% else %}All time{% endif %}</a>
+
+    {% if request.workspace %}
+    {% with ws=request.workspace %}
+    {% url 'calendar:calendar' workspace_id=ws.id as publish_url %}
+
+    <!-- Top Compact KPI Summary Strip (exact drilldown contracts) -->
+    <section class="summary-strip" aria-label="{% if ui_is_zh %}核心运营指标{% else %}Key workspace metrics{% endif %}">
+        {% if sidebar_can_manage_channels %}<a class="summary-kpi" href="{% url 'social_accounts:list' workspace_id=ws.id %}">{% else %}<div class="summary-kpi">{% endif %}
+            <span class="summary-kpi-left"><span class="summary-kpi-dot is-connected" aria-hidden="true"></span><span class="summary-kpi-label">{% trans 'Connected accounts' %}</span></span>
+            <strong data-home-metric="connected">{{ connected }}</strong>
+        {% if sidebar_can_manage_channels %}</a>{% else %}</div>{% endif %}
+
+        <a class="summary-kpi" href="{{ publish_url }}?mode=list&amp;tab=drafts">
+            <span class="summary-kpi-left"><span class="summary-kpi-dot is-draft" aria-hidden="true"></span><span class="summary-kpi-label">{% if ui_is_zh %}草稿{% else %}Drafts{% endif %}</span></span>
+            <strong data-home-metric="draft">{{ counts.draft }}</strong>
+        </a>
+
+        <a class="summary-kpi" href="{{ publish_url }}?mode=list&amp;tab=queue">
+            <span class="summary-kpi-left"><span class="summary-kpi-dot is-scheduled" aria-hidden="true"></span><span class="summary-kpi-label">{% trans 'Scheduled' %}</span></span>
+            <strong data-home-metric="scheduled">{{ counts.scheduled }}</strong>
+        </a>
+
+        <a class="summary-kpi" href="{{ publish_url }}?mode=list&amp;tab=sent&amp;outcome=published{% if history_period != 'all' %}&amp;period={{ history_period }}{% endif %}">
+            <span class="summary-kpi-left"><span class="summary-kpi-dot is-published" aria-hidden="true"></span><span class="summary-kpi-label">{% trans 'Published' %}</span></span>
+            <strong data-home-metric="published">{{ counts.published }}</strong>
+        </a>
+    </section>
+
+    {% if sidebar_can_manage_channels and expired_count or counts.failed %}
+    <div class="home-alerts-row">
+        {% if sidebar_can_manage_channels and expired_count %}
+        <a class="home-alert" href="{% url 'social_accounts:list' workspace_id=ws.id %}?health=expired">
+            <span>{% if ui_is_zh %}授权已过期{% else %}Expired connections{% endif %} · <b data-home-metric="expired">{{ expired_count }}</b></span>
+            <span>{% if ui_is_zh %}查看并重连{% else %}Review accounts{% endif %} →</span>
+        </a>
+        {% endif %}
+        {% if counts.failed %}
+        <a class="home-alert" href="{{ publish_url }}?mode=list&amp;tab=sent&amp;outcome=failed{% if history_period != 'all' %}&amp;period={{ history_period }}{% endif %}">
+            <span>{% if ui_is_zh %}发布失败{% else %}Failed to publish{% endif %} · <b data-home-metric="failed">{{ counts.failed }}</b></span>
+            <span>{% if ui_is_zh %}查看记录{% else %}View history{% endif %} →</span>
+        </a>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- Main 2-Column Command Deck -->
+    <div class="command-deck">
+        <!-- Left Hero Card: Persistent-DOM 3D Spring Multi-Platform Fan Deck -->
+        <section class="fan-stage-card" aria-labelledby="fan-heading">
+            <div class="fan-stage-head">
+                <div>
+                    <div id="fan-heading" class="fan-stage-title">
+                        <span>{% if ui_is_zh %}多平台矩阵总览{% else %}Multi-Channel Matrix{% endif %}</span>
+                        <span class="sq-status-pill is-success"><span class="sq-status-dot"></span><span>{% if ui_is_zh %}实时汇总{% else %}Live data{% endif %}</span></span>
                     </div>
-                </nav>
-                <div class="home-stats">
-                    {% if sidebar_can_manage_channels %}<a href="{% url 'social_accounts:list' workspace_id=ws.id %}">{% else %}<div>{% endif %}
-                        <span>{% trans 'Connected accounts' %}</span><strong data-home-metric="connected">{{ connected }}</strong>
-                    {% if sidebar_can_manage_channels %}</a>{% else %}</div>{% endif %}
-                    <a href="{{ publish_url }}?mode=list&amp;tab=drafts"><span>{% if ui_is_zh %}草稿{% else %}Drafts{% endif %}</span><strong data-home-metric="draft">{{ counts.draft }}</strong></a>
-                    <a href="{{ publish_url }}?mode=list&amp;tab=queue"><span>{% trans 'Scheduled' %}</span><strong data-home-metric="scheduled">{{ counts.scheduled }}</strong></a>
-                    <a href="{{ publish_url }}?mode=list&amp;tab=sent&amp;outcome=published{% if history_period != 'all' %}&amp;period={{ history_period }}{% endif %}"><span>{% trans 'Published' %}</span><strong data-home-metric="published">{{ counts.published }}</strong></a>
+                    <div class="fan-stage-sub">{% if ui_is_zh %}拖拽、滑动或点击平台卡片，下方占比环与数据指标弹簧联动（API 未提供指标以 — 区分）{% else %}Drag, flick, or select a card — donut and KPIs follow with spring physics (— when unexposed){% endif %}</div>
                 </div>
-                <p class="home-note">{% if ui_is_zh %}同一条内容发往多个账号时，每个账号单独计数。已发布按实际发布时间，失败按最后更新时间；草稿和排期始终显示当前数量。{% else %}Each destination account counts separately, even for the same post. The period applies to publication times and last updates to failed deliveries. Drafts and scheduled posts show current totals.{% endif %}</p>
-                {% if sidebar_can_manage_channels and expired_count %}
-                <a class="home-alert" href="{% url 'social_accounts:list' workspace_id=ws.id %}?health=expired">
-                    <span>{% if ui_is_zh %}授权已过期{% else %}Expired connections{% endif %} · <b data-home-metric="expired">{{ expired_count }}</b></span>
-                    <span>{% if ui_is_zh %}查看并重连{% else %}Review accounts{% endif %} →</span>
+                {% if analytics_enabled_platforms and sidebar_can_view_analytics %}
+                <a class="home-action-pill sq-pressable" href="{% url 'analytics:index' workspace_id=ws.id %}">{% if ui_is_zh %}进入流量分析{% else %}Open Analytics{% endif %} →</a>
+                {% endif %}
+            </div>
+
+            <div id="fan-viewport" class="fan-viewport{% if not deck_platforms or deck_platforms|length <= 1 %} is-static{% endif %}" tabindex="0" aria-label="{% if ui_is_zh %}可拖拽多平台 3D 卡片轮播{% else %}Draggable multi-platform 3D card deck{% endif %}">
+                {% if deck_platforms and deck_platforms|length > 1 %}
+                <button type="button" id="deck-prev-btn" class="deck-nav-btn is-prev" aria-label="{% if ui_is_zh %}上一个平台{% else %}Previous platform{% endif %}">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 18l-6-6 6-6"/></svg>
+                </button>
+                {% endif %}
+                <div id="fan-cards-track" class="fan-cards-track" role="listbox" aria-label="{% if ui_is_zh %}平台表现卡片组{% else %}Platform performance cards{% endif %}">
+                    {% if deck_platforms %}
+                        {% for p in deck_platforms %}
+                        <button type="button"
+                                class="fan-card{% if forloop.first %} is-focused{% endif %}"
+                                role="option"
+                                aria-selected="{% if forloop.first %}true{% else %}false{% endif %}"
+                                data-deck-idx="{{ forloop.counter0 }}"
+                                data-platform="{{ p.id }}"
+                                data-name="{{ p.name }}"
+                                data-accounts="{{ p.accounts }}"
+                                data-followers-fmt="{{ p.followers_fmt|default:'—' }}"
+                                data-posts="{{ p.posts_published }}"
+                                data-views-fmt="{{ p.views_fmt|default:'' }}"
+                                data-likes-fmt="{{ p.likes_fmt|default:'' }}"
+                                data-comments-fmt="{{ p.comments_fmt|default:'' }}"
+                                data-share="{{ p.share_pct }}"
+                                data-share-fmt="{{ p.share_pct|floatformat:1 }}%"
+                                data-status="{{ p.health }}"
+                                data-next-slot="{{ p.next_slot_display|default:'—' }}">
+                            <div class="fan-card-top">
+                                {% include "partials/_platform_squircle.html" with platform=p.id size="lg" %}
+                                <div class="fan-card-name" translate="no">{{ p.name }}</div>
+                            </div>
+                            <div class="fan-sub-3 tabular-nums">
+                                <div><div class="fan-sub-val">{{ p.accounts }}</div><div class="fan-sub-lbl">{% if ui_is_zh %}账号{% else %}Accounts{% endif %}</div></div>
+                                <div><div class="fan-sub-val">{% if p.followers_fmt %}{{ p.followers_fmt }}{% else %}<span class="metric-missing">—</span>{% endif %}</div><div class="fan-sub-lbl">{% if ui_is_zh %}粉丝{% else %}Followers{% endif %}</div></div>
+                                <div><div class="fan-sub-val">{{ p.posts_published }}</div><div class="fan-sub-lbl">{% if ui_is_zh %}已发{% else %}Posts{% endif %}</div></div>
+                            </div>
+                            <div class="fan-rows tabular-nums">
+                                <div class="fan-row"><span class="fan-row-lbl">{% if ui_is_zh %}播放 / 曝光{% else %}Views{% endif %}</span><span class="fan-row-val">{% if p.views_fmt %}{{ p.views_fmt }}{% else %}<span class="metric-missing">—</span>{% endif %}</span></div>
+                                <div class="fan-row"><span class="fan-row-lbl">{% if ui_is_zh %}点赞{% else %}Likes{% endif %}</span><span class="fan-row-val">{% if p.likes_fmt %}{{ p.likes_fmt }}{% else %}<span class="metric-missing">—</span>{% endif %}</span></div>
+                                <div class="fan-row"><span class="fan-row-lbl">{% if ui_is_zh %}评论{% else %}Comments{% endif %}</span><span class="fan-row-val">{% if p.comments_fmt %}{{ p.comments_fmt }}{% else %}<span class="metric-missing">—</span>{% endif %}</span></div>
+                            </div>
+                        </button>
+                        {% endfor %}
+                    {% else %}
+                        <div class="home-quiet text-center">
+                            <p>{% if ui_is_zh %}当前工作区暂无可用渠道，请先连接社交账号。{% else %}No channels available yet. Connect a social account to get started.{% endif %}</p>
+                        </div>
+                    {% endif %}
+                </div>
+                {% if deck_platforms and deck_platforms|length > 1 %}
+                <button type="button" id="deck-next-btn" class="deck-nav-btn is-next" aria-label="{% if ui_is_zh %}下一个平台{% else %}Next platform{% endif %}">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18l6-6-6-6"/></svg>
+                </button>
+                {% endif %}
+            </div>
+
+            {% if deck_platforms %}
+            <div id="fan-dots-bar" class="fan-dots-bar" aria-label="{% if ui_is_zh %}快速选择平台{% else %}Quick platform selector{% endif %}">
+                <span id="fan-dots-pill-bg" class="fan-dots-pill-bg" aria-hidden="true"></span>
+                {% for p in deck_platforms %}
+                <button type="button" class="fan-chip-pill{% if forloop.first %} is-active{% endif %}" data-deck-idx="{{ forloop.counter0 }}" translate="no">{{ p.name }}</button>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </section>
+
+        <!-- Right Action & Supported Channels Matrix Column -->
+        <aside class="sq-card right-action-col" aria-label="{% if ui_is_zh %}快捷入口与支持渠道{% else %}Quick actions and supported channels{% endif %}">
+            <div class="qa-grid-4">
+                {% if sidebar_can_manage_channels %}
+                <a class="qa-tile" href="{% url 'social_accounts:connect' workspace_id=ws.id %}">
+                    <span class="qa-tile-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg></span>
+                    <span class="qa-tile-text">{% if ui_is_zh %}账号授权{% else %}Connect{% endif %}</span>
                 </a>
                 {% endif %}
-                {% if counts.failed %}<a class="home-alert" href="{{ publish_url }}?mode=list&amp;tab=sent&amp;outcome=failed{% if history_period != 'all' %}&amp;period={{ history_period }}{% endif %}"><span>{% if ui_is_zh %}发布失败{% else %}Failed to publish{% endif %} · <b data-home-metric="failed">{{ counts.failed }}</b></span><span>{% if ui_is_zh %}查看记录{% else %}View history{% endif %} →</span></a>{% endif %}
+                {% if sidebar_can_create_posts %}
+                <a class="qa-tile" href="{% url 'composer:compose' workspace_id=ws.id %}">
+                    <span class="qa-tile-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></span>
+                    <span class="qa-tile-text">{% if ui_is_zh %}发布作品{% else %}Compose{% endif %}</span>
+                </a>
+                {% endif %}
+                <a class="qa-tile" href="{{ publish_url }}?mode=list&amp;tab=queue">
+                    <span class="qa-tile-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>
+                    <span class="qa-tile-text">{% if ui_is_zh %}作品排期{% else %}Schedule{% endif %}</span>
+                </a>
+                {% if sidebar_can_use_inbox %}
+                <a class="qa-tile" href="{% url 'inbox:feed' workspace_id=ws.id %}">
+                    <span class="qa-tile-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg></span>
+                    <span class="qa-tile-text">{% if ui_is_zh %}社交收件箱{% else %}Social Inbox{% endif %}{% if sidebar_unread_inbox_count %} ({{ sidebar_unread_inbox_count }}){% endif %}</span>
+                </a>
+                {% endif %}
+            </div>
+
+            <div class="flex flex-col gap-2 flex-1">
+                <div class="channels-matrix-head">
+                    <span>{% if ui_is_zh %}支持渠道矩阵{% else %}Supported Channels{% endif %}</span>
+                    <span class="channels-matrix-ratio tabular-nums">{{ connected }} {% if ui_is_zh %}已连{% else %}connected{% endif %}</span>
+                </div>
+                <div id="ov-channels-matrix" class="channels-matrix-grid">
+                    {% if supported_channels %}
+                        {% for ch in supported_channels %}
+                        {% if sidebar_can_manage_channels %}
+                        <a href="{% url 'social_accounts:connect' workspace_id=ws.id %}"
+                           class="ch-matrix-badge{% if not ch.connected %} is-ready{% endif %}"
+                           data-matrix-platform="{{ ch.id }}"
+                           title="{{ ch.name }}">
+                        {% else %}
+                        <div class="ch-matrix-badge{% if not ch.connected %} is-ready{% endif %}" data-matrix-platform="{{ ch.id }}" title="{{ ch.name }}">
+                        {% endif %}
+                            <span class="ch-matrix-dot{% if ch.health == 'error' %} is-error{% elif ch.health == 'expiring' %} is-expiring{% elif ch.connected %} is-healthy{% endif %}" aria-hidden="true"></span>
+                            {% include "partials/_platform_squircle.html" with platform=ch.id size="sm" %}
+                            <span class="ch-matrix-name" translate="no">{{ ch.name }}</span>
+                        {% if sidebar_can_manage_channels %}</a>{% else %}</div>{% endif %}
+                        {% endfor %}
+                    {% else %}
+                        <p class="home-note col-span-full">{% if ui_is_zh %}当前暂无可用渠道。{% else %}No enabled channels available.{% endif %}</p>
+                    {% endif %}
+                </div>
+            </div>
+            <p class="home-note">{% if ui_is_zh %}同一条内容发往多个账号时，每个账号单独计数。已发布按实际发布时间，失败按最后更新时间；草稿和排期始终显示当前数量。{% else %}Each destination account counts separately, even for the same post. The period applies to publication times and last updates to failed deliveries. Drafts and scheduled posts show current totals.{% endif %}</p>
+        </aside>
+    </div>
+
+    <!-- Bottom Linked Breakdown: Donut + Platform Detail Triplet & Up Next -->
+    <div class="overview-bottom{% if not deck_platforms %} is-single{% endif %}">
+        {% if deck_platforms %}
+        <section class="sq-card panel-card" aria-labelledby="donut-heading">
+            <div class="panel-head">
+                <h2 id="donut-heading" class="panel-title">{% if ui_is_zh %}跨平台活跃占比{% else %}Cross-Platform Activity Share{% endif %}</h2>
+                <span class="sq-status-pill is-neutral">{% if history_period == 'today' %}{% if ui_is_zh %}今日{% else %}Today{% endif %}{% elif history_period == 'week' %}{% if ui_is_zh %}近 7 天{% else %}Last 7 days{% endif %}{% else %}{% if ui_is_zh %}全部历史{% else %}All time{% endif %}{% endif %}</span>
+            </div>
+            <div class="donut-layout">
+                <div id="ov-donut-legend" class="donut-legend"></div>
+                <div class="donut-svg-wrap">
+                    <svg id="ov-donut-svg" width="140" height="140" viewBox="0 0 140 140" aria-label="{% if ui_is_zh %}跨平台占比环形图{% else %}Cross-platform activity donut{% endif %}"></svg>
+                    <div class="donut-center">
+                        <div id="donut-center-pct" class="donut-pct tabular-nums">{{ deck_platforms.0.share_pct|floatformat:1 }}%</div>
+                        <div id="donut-center-name" class="donut-lbl">{{ deck_platforms.0.name }}</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+        {% endif %}
+
+        <div class="flex flex-col gap-4 min-w-0">
+            {% if deck_platforms %}
+            <!-- Selected Platform Detail Triplet -->
+            <section class="sq-card panel-card" aria-labelledby="detail-heading">
+                <div class="panel-head">
+                    <div class="flex items-center gap-2.5">
+                        <span id="ov-detail-emblem"></span>
+                        <h2 id="detail-heading" class="panel-title"><span id="ov-detail-plat-name">{% if ui_is_zh %}当前选中平台{% else %}Selected Platform{% endif %}</span></h2>
+                    </div>
+                    {% if sidebar_can_create_posts %}
+                    <a class="home-action-pill sq-pressable" href="{% url 'composer:compose' workspace_id=ws.id %}">{% if ui_is_zh %}为此平台发帖{% else %}Compose Post{% endif %}</a>
+                    {% endif %}
+                </div>
+                <div id="ov-detail-meta" class="detail-meta-strip tabular-nums"></div>
+                <div id="ov-detail-triplet" class="detail-triplet">
+                    <div class="detail-col">
+                        <div class="detail-col-label">{% if ui_is_zh %}播放 / 曝光总量{% else %}Views / Impressions{% endif %}</div>
+                        <div class="detail-col-big tabular-nums" data-detail-big>—</div>
+                        <div class="detail-col-foot tabular-nums">
+                            <div><div class="detail-sub-k">{% if ui_is_zh %}粉丝总量{% else %}Followers{% endif %}</div><div class="detail-sub-v" data-detail-v1>—</div></div>
+                            <div><div class="detail-sub-k">{% if ui_is_zh %}授权账号{% else %}Accounts{% endif %}</div><div class="detail-sub-v" data-detail-v2>0</div></div>
+                        </div>
+                    </div>
+                    <div class="detail-col">
+                        <div class="detail-col-label">{% if ui_is_zh %}点赞互动{% else %}Likes{% endif %}</div>
+                        <div class="detail-col-big tabular-nums" data-detail-big>—</div>
+                        <div class="detail-col-foot tabular-nums">
+                            <div><div class="detail-sub-k">{% if ui_is_zh %}已发作品{% else %}Published{% endif %}</div><div class="detail-sub-v" data-detail-v1>0</div></div>
+                            <div><div class="detail-sub-k">{% if ui_is_zh %}占比{% else %}Share{% endif %}</div><div class="detail-sub-v" data-detail-v2>—</div></div>
+                        </div>
+                    </div>
+                    <div class="detail-col">
+                        <div class="detail-col-label">{% if ui_is_zh %}评论互动{% else %}Comments{% endif %}</div>
+                        <div class="detail-col-big tabular-nums" data-detail-big>—</div>
+                        <div class="detail-col-foot tabular-nums">
+                            <div><div class="detail-sub-k">{% if ui_is_zh %}下一排期{% else %}Next Slot{% endif %}</div><div class="detail-sub-v" data-detail-v1>—</div></div>
+                            <div><div class="detail-sub-k">{% if ui_is_zh %}渠道状态{% else %}Health{% endif %}</div><div class="detail-sub-v" data-detail-v2>—</div></div>
+                        </div>
+                    </div>
+                </div>
             </section>
-            <section class="home-panel" aria-labelledby="home-queue">
-                <div class="home-line"><h2 id="home-queue">{% if ui_is_zh %}即将发布{% else %}Up next{% endif %}</h2><a class="home-link" href="{{ publish_url }}?mode=list&amp;tab=queue">{% if ui_is_zh %}全部排期{% else %}Full queue{% endif %} →</a></div>
+            {% endif %}
+
+            <!-- Up Next Queue Card -->
+            <section class="sq-card panel-card" aria-labelledby="home-queue">
+                <div class="panel-head">
+                    <h2 id="home-queue" class="panel-title">{% if ui_is_zh %}即将发布{% else %}Up next{% endif %}</h2>
+                    <a class="home-link" href="{{ publish_url }}?mode=list&amp;tab=queue">{% if ui_is_zh %}全部排期{% else %}Full queue{% endif %} →</a>
+                </div>
                 {% if upcoming %}
                 <div class="home-slot-list">
                 {% for item in upcoming %}
@@ -76,62 +305,74 @@
                     {% endif %}
                 </div>
                 {% endif %}
-                {% if sidebar_can_use_inbox %}<div class="home-panel-footer"><a class="home-link" href="{% url 'inbox:feed' workspace_id=ws.id %}">{% if ui_is_zh %}社交收件箱{% else %}Social inbox{% endif %} →</a><span class="home-note">{% if ui_is_zh %}未读{% else %}Unread{% endif %} · {{ sidebar_unread_inbox_count }}</span></div>{% endif %}
-            </section>
-            {% endwith %}
-            {% elif sidebar_workspaces %}
-            <section class="home-panel home-empty" data-home-select-workspace>
-                <h2>{% if ui_is_zh %}请选择工作区{% else %}Choose a workspace{% endif %}</h2>
-                <ul>
-                    {% for choice in sidebar_workspaces %}
-                    <li><a class="home-link" style="overflow-wrap: anywhere" href="{% url 'calendar:calendar' workspace_id=choice.pk %}">
-                        <span translate="no">{{ choice.name }}</span>
-                        <span translate="no">{% firstof choice.picker_hint choice.organization.name %}</span>
-                    </a></li>
-                    {% endfor %}
-                </ul>
-            </section>
-            {% else %}
-            <section class="home-panel home-empty" data-home-empty>
-                <h2>{% trans 'No workspaces yet' %}</h2>
-                {% if can_create_workspace %}
-                <form method="post" action="{% url 'workspaces:create' %}">{% csrf_token %}
-                    <input type="hidden" name="organization_context" value="{{ request.org.pk }}">
-                    <label for="home-workspace-name">{% trans 'Workspace name' %}</label>
-                    <input id="home-workspace-name" class="form-input-styled" type="text" name="name" maxlength="100" required>
-                    <button type="submit" class="btn-brand">{% trans 'Create Workspace' %}</button>
-                </form>
-                {% else %}<p class="home-note">{% if ui_is_zh %}请联系团队管理员加入工作区。{% else %}Ask your team administrator for workspace access.{% endif %}</p>{% endif %}
-            </section>
-            {% endif %}
-        </div>
-        <div class="home-stack">
-            <section class="home-panel" aria-labelledby="home-name">
-                <div class="home-identity">
-                    {% if user.avatar %}<img class="home-avatar" src="{{ user.avatar.url }}" alt="">{% else %}<span class="home-avatar" aria-hidden="true">{{ user.display_name|first|upper }}</span>{% endif %}
-                    <div><h2 id="home-name"><code>{{ user.display_name }}</code></h2><small><code>{{ user.email }}</code></small></div>
+                {% if sidebar_can_use_inbox %}
+                <div class="home-panel-footer">
+                    <a class="home-link" href="{% url 'inbox:feed' workspace_id=ws.id %}">{% if ui_is_zh %}社交收件箱{% else %}Social inbox{% endif %} →</a>
+                    <span class="home-note">{% if ui_is_zh %}未读{% else %}Unread{% endif %} · {{ sidebar_unread_inbox_count }}</span>
                 </div>
-                <dl class="home-data">
-                    <div><dt>{% if ui_is_zh %}邮箱状态{% else %}Email status{% endif %}</dt><dd>{% if email_verified %}<span class="home-verified">{% if ui_is_zh %}已验证{% else %}Verified{% endif %}</span>{% else %}{% if ui_is_zh %}未验证{% else %}Not verified{% endif %} · <a class="home-link" data-verify-email href="{% url 'account_email' %}">{% if ui_is_zh %}验证邮箱{% else %}Verify email{% endif %}</a>{% endif %}</dd></div>
-                    <div><dt>{% if ui_is_zh %}注册日期{% else %}Member since{% endif %}</dt><dd>{{ user.created_at|date:'Y-m-d' }}</dd></div>
-                    <div><dt>{% if ui_is_zh %}最近登录{% else %}Last sign-in{% endif %}</dt><dd>{% if user.last_login %}{{ user.last_login|date:'Y-m-d H:i' }}{% else %}—{% endif %}</dd></div>
-                    <div><dt>{% if ui_is_zh %}我的工作区{% else %}My workspaces{% endif %}</dt><dd>{{ sidebar_workspaces|length }}</dd></div>
-                </dl>
-                <div class="home-panel-footer"><a class="home-link" href="{% url 'accounts:settings' %}">{% if ui_is_zh %}账号设置{% else %}Account settings{% endif %} →</a></div>
+                {% endif %}
             </section>
-            {% url 'billing:manage' as home_billing_url %}
-            {% if home_billing and home_billing_url %}
-            <section class="home-panel" data-home-billing>
-                <h2>{% if ui_is_zh %}团队订阅与积分{% else %}Team subscription &amp; credits{% endif %}</h2>
-                <dl class="home-data">
-                    <div><dt>{% if ui_is_zh %}当前套餐{% else %}Current plan{% endif %}</dt><dd>{% if home_billing.plan %}<code>{{ home_billing.plan.name }}</code>{% else %}{% if ui_is_zh %}暂无有效订阅{% else %}No active plan{% endif %}{% endif %}</dd></div>
-                    <div><dt>{% if ui_is_zh %}可用积分{% else %}Available credits{% endif %}</dt><dd>{{ home_billing.available }}</dd></div>
-                </dl>
-                <div class="home-panel-footer"><a class="home-link" href="{{ home_billing_url }}">{% if ui_is_zh %}管理订阅{% else %}Manage subscription{% endif %} →</a></div>
-            </section>
-            {% endif %}
         </div>
+    </div>
+    {% endwith %}
+
+    {% elif sidebar_workspaces %}
+    <section class="sq-card home-empty" data-home-select-workspace>
+        <h2 class="panel-title">{% if ui_is_zh %}请选择工作区{% else %}Choose a workspace{% endif %}</h2>
+        <ul class="mt-3 space-y-2">
+            {% for choice in sidebar_workspaces %}
+            <li><a class="home-link" href="{% url 'calendar:calendar' workspace_id=choice.pk %}">
+                <span translate="no">{{ choice.name }}</span>
+                <span translate="no">{% firstof choice.picker_hint choice.organization.name %}</span>
+            </a></li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% else %}
+    <section class="sq-card home-empty" data-home-empty>
+        <h2 class="panel-title">{% trans 'No workspaces yet' %}</h2>
+        {% if can_create_workspace %}
+        <form method="post" action="{% url 'workspaces:create' %}">{% csrf_token %}
+            <input type="hidden" name="organization_context" value="{{ request.org.pk }}">
+            <label for="home-workspace-name">{% trans 'Workspace name' %}</label>
+            <input id="home-workspace-name" class="form-input-styled" type="text" name="name" maxlength="100" required>
+            <button type="submit" class="btn-brand">{% trans 'Create Workspace' %}</button>
+        </form>
+        {% else %}<p class="home-note mt-2">{% if ui_is_zh %}请联系团队管理员加入工作区。{% else %}Ask your team administrator for workspace access.{% endif %}</p>{% endif %}
+    </section>
+    {% endif %}
+
+    <!-- Member Identity & Security + Conditional Team Billing Row -->
+    {% url 'billing:manage' as home_billing_url %}
+    <div class="home-account-row{% if not home_billing or not home_billing_url %} is-single{% endif %}">
+        <section class="sq-card" aria-labelledby="home-name">
+            <div class="home-identity">
+                {% if user.avatar %}<img class="home-avatar" src="{{ user.avatar.url }}" alt="">{% else %}<span class="home-avatar" aria-hidden="true">{{ user.display_name|first|upper }}</span>{% endif %}
+                <div><h2 id="home-name"><code>{{ user.display_name }}</code></h2><small><code>{{ user.email }}</code></small></div>
+            </div>
+            <dl class="home-data">
+                <div><dt>{% if ui_is_zh %}邮箱状态{% else %}Email status{% endif %}</dt><dd>{% if email_verified %}<span class="home-verified">{% if ui_is_zh %}已验证{% else %}Verified{% endif %}</span>{% else %}{% if ui_is_zh %}未验证{% else %}Not verified{% endif %} · <a class="home-link" data-verify-email href="{% url 'account_email' %}">{% if ui_is_zh %}验证邮箱{% else %}Verify email{% endif %}</a>{% endif %}</dd></div>
+                <div><dt>{% if ui_is_zh %}注册日期{% else %}Member since{% endif %}</dt><dd>{{ user.created_at|date:'Y-m-d' }}</dd></div>
+                <div><dt>{% if ui_is_zh %}最近登录{% else %}Last sign-in{% endif %}</dt><dd>{% if user.last_login %}{{ user.last_login|date:'Y-m-d H:i' }}{% else %}—{% endif %}</dd></div>
+                <div><dt>{% if ui_is_zh %}我的工作区{% else %}My workspaces{% endif %}</dt><dd>{{ sidebar_workspaces|length }}</dd></div>
+            </dl>
+            <div class="home-panel-footer"><a class="home-link" href="{% url 'accounts:settings' %}">{% if ui_is_zh %}账号设置{% else %}Account settings{% endif %} →</a></div>
+        </section>
+
+        {% if home_billing and home_billing_url %}
+        <section class="sq-card" data-home-billing>
+            <h2 class="panel-title">{% if ui_is_zh %}团队订阅与积分{% else %}Team subscription &amp; credits{% endif %}</h2>
+            <dl class="home-data">
+                <div><dt>{% if ui_is_zh %}当前套餐{% else %}Current plan{% endif %}</dt><dd>{% if home_billing.plan %}<code>{{ home_billing.plan.name }}</code>{% else %}{% if ui_is_zh %}暂无有效订阅{% else %}No active plan{% endif %}{% endif %}</dd></div>
+                <div><dt>{% if ui_is_zh %}可用积分{% else %}Available credits{% endif %}</dt><dd>{{ home_billing.available }}</dd></div>
+            </dl>
+            <div class="home-panel-footer"><a class="home-link" href="{{ home_billing_url }}">{% if ui_is_zh %}管理订阅{% else %}Manage subscription{% endif %} →</a></div>
+        </section>
+        {% endif %}
     </div>
 </div>
 {% endtimezone %}
+{% endblock %}
+{% block extra_js %}
+<script src="{% static 'js/overview-deck.js' %}" defer></script>
 {% endblock %}

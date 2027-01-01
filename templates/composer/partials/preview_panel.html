@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n common_extras %}
 {% comment %}
 Preview Panel - platform-specific post previews.
 Context: previews (list of dicts with account, title, caption, first_comment, char_count, char_limit, is_over_limit, truncated_caption, needs_title), media_items, workspace.
@@ -9,10 +9,10 @@ Context: previews (list of dicts with account, title, caption, first_comment, ch
     <div class="preview-card" style="animation: slideUp 200ms {{ forloop.counter0|add:0 }}50ms cubic-bezier(0.16,1,0.3,1) both">
 
         <!-- Platform label + char badge -->
-        <div class="px-3.5 py-2 border-b flex items-center gap-2" style="border-color: #E7E5E4;">
-            {% if p.account.platform != "youtube" %}{% include "partials/_platform_icon.html" with platform=p.account.platform size="sm" %}{% endif %}
-            <span class="text-[11px] font-semibold text-stone-500 flex-1">{% if p.account.platform == "youtube" %}YouTube{% else %}{{ p.account.platform|title }}{% endif %} Preview</span>
-            <span class="text-[10px] font-semibold tabular-nums px-2 py-0.5 rounded-full
+        <div class="px-3.5 py-2.5 border-b border-stone-200 flex items-center gap-2">
+            {% if p.account.platform != "youtube" %}{% include "partials/_platform_squircle.html" with platform=p.account.platform size="xs" %}{% endif %}
+            <span class="text-[11.5px] font-semibold text-stone-600 flex-1">{{ p.account.platform|platform_brand_label }}{% if ui_is_zh %} 预览{% else %} Preview{% endif %}</span>
+            <span class="text-[10.5px] font-semibold tabular-nums px-2 py-0.5 rounded-full
                          {% if p.is_over_limit %}bg-red-50 text-red-600{% else %}bg-stone-100 text-stone-500{% endif %}">
                 {{ p.char_count }}/{{ p.char_limit }}
             </span>
@@ -65,9 +65,9 @@ Context: previews (list of dicts with account, title, caption, first_comment, ch
         <div class="bg-white">
             <div class="flex items-center gap-2.5 px-3 py-2.5">
                 {% if p.account.avatar_url %}
-                <img src="{{ p.account.avatar_url }}" class="w-8 h-8 rounded-full object-cover" style="border: 2px solid #E7E5E4;">
+                <img src="{{ p.account.avatar_url }}" class="w-8 h-8 rounded-full object-cover" style="border: 2px solid var(--border);">
                 {% else %}
-                <div class="w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-bold text-white" style="background: linear-gradient(135deg, #F58529, #DD2A7B, #8134AF);">{{ p.account.account_name|default:p.account.account_handle|make_list|first|upper }}</div>
+                <div class="w-8 h-8 rounded-full sq-plat-instagram flex items-center justify-center text-[10px] font-bold text-white">{{ p.account.account_name|default:p.account.account_handle|make_list|first|upper }}</div>
                 {% endif %}
                 <span class="text-[13px] font-semibold text-stone-900">{{ p.account.account_name|default:p.account.account_handle }}</span>
                 <svg class="w-4 h-4 text-stone-400 ml-auto" fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="6" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="18" r="2"/></svg>

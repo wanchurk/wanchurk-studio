@@ -40,38 +40,63 @@ class ProfileMetric:
     captured_at: datetime | None = None
 
 
-def metrics_notice(account, permissions):
-    if not permissions.get("view_analytics"):
-        return "Your workspace role cannot view analytics."
-    if account.connection_status != SocialAccount.ConnectionStatus.CONNECTED:
+def base_analytics_denial_reason(
+    *,
+    platform: str,
+    connection_status: str,
+    analytics_status: str,
+    facebook_user_token_expires_at: datetime | None,
+    analytics_needs_reconnect: bool,
+    missing_scopes,
+    enabled_platforms: list[str],
+    now: datetime,
+    instagram_analytics_message: str = "",
+) -> str:
+    """Shared non-TikTok analytics eligibility check used by profile detail and member home."""
+    if connection_status != SocialAccount.ConnectionStatus.CONNECTED:
         return "Profile totals are unavailable for the current connection status."
-    enabled = AnalyticsPlatformConfig.enabled_platforms()
-    verdict = analytics_availability(account.platform, enabled)
+    verdict = analytics_availability(platform, enabled_platforms)
     if verdict and verdict.cause != CAUSE_NO_API:
         return verdict.message
-    if account.platform not in enabled:
+    if platform not in enabled_platforms:
         return "Analytics is not currently enabled for this platform."
-    if account.platform == "instagram" and account.analytics_status not in (
+    if platform == "instagram" and analytics_status not in (
         SocialAccount.AnalyticsStatus.UNKNOWN,
         SocialAccount.AnalyticsStatus.READY,
     ):
-        return account.instagram_analytics_message or "Analytics access for this account could not be confirmed."
-    if (
-        account.platform == "instagram"
-        and account.facebook_user_token_expires_at
-        and account.facebook_user_token_expires_at <= timezone.now()
-    ):
+        return instagram_analytics_message or "Analytics access for this account could not be confirmed."
+    if platform == "instagram" and facebook_user_token_expires_at and facebook_user_token_expires_at <= now:
         return INSTAGRAM_ACCESS_MESSAGES["expired_user_token"]
     # A scope readback can report the missing grant before the next sync runs.
     # Missing publishing or messaging permissions do not deny profile statistics.
-    scope = META_INSIGHTS_SCOPE.get(account.platform)
-    if account.analytics_needs_reconnect or (scope and scope in (account.missing_scopes or [])):
+    scope = META_INSIGHTS_SCOPE.get(platform)
+    if analytics_needs_reconnect or (scope and scope in (missing_scopes or [])):
         return "Analytics access needs to be reconnected for this account."
+    return ""
+
+
+def metrics_notice(account, permissions):
+    if not permissions.get("view_analytics"):
+        return "Your workspace role cannot view analytics."
+    now = timezone.now()
+    denial = base_analytics_denial_reason(
+        platform=account.platform,
+        connection_status=account.connection_status,
+        analytics_status=account.analytics_status,
+        facebook_user_token_expires_at=account.facebook_user_token_expires_at,
+        analytics_needs_reconnect=account.analytics_needs_reconnect,
+        missing_scopes=account.missing_scopes,
+        enabled_platforms=AnalyticsPlatformConfig.enabled_platforms(),
+        now=now,
+        instagram_analytics_message=account.instagram_analytics_message,
+    )
+    if denial:
+        return denial
     if account.platform == "tiktok":
         credentials = resolve_platform_credentials("tiktok", account.workspace.organization_id)
         if credentials.get("account_stats_enabled") is not True or not derive_is_configured("tiktok", credentials):
             return "TikTok account statistics are not enabled for this connection."
-        expired = account.token_expires_at and account.token_expires_at <= timezone.now()
+        expired = account.token_expires_at and account.token_expires_at <= now
         if (
             expired
             or not account.oauth_access_token

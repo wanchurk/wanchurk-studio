@@ -62,12 +62,12 @@
              class="fixed inset-0 bg-black/30 z-30 lg:hidden"></div>
 
         <!-- Sidebar -->
-        <aside id="workspace-sidebar" class="flex flex-col flex-shrink-0 sidebar-initial
-                      fixed inset-y-0 left-0 z-40 w-60 bg-white
+        <aside id="workspace-sidebar" class="sq-sidebar-glass flex flex-col flex-shrink-0 sidebar-initial
+                      fixed inset-y-0 left-0 z-40 w-[248px]
                       transition-transform duration-200
-                      lg:relative lg:z-auto lg:translate-x-0 lg:bg-transparent"
+                      lg:relative lg:z-auto lg:translate-x-0"
                :class="[
-                   sidebarIsRail ? 'lg:w-[60px] sidebar-collapsed' : 'lg:w-60',
+                   sidebarIsRail ? 'lg:w-[64px] sidebar-collapsed' : 'lg:w-[248px]',
                    mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
                ]"
                x-effect="$el.inert = !desktopSidebar &amp;&amp; !mobileMenuOpen"
@@ -205,7 +205,7 @@
                 <div class="w-9"></div>
             </div>
             <!-- Main content -->
-            <main{% if request.resolver_match.view_name == 'dashboard' or request.resolver_match.app_name == 'member_ops' or request.resolver_match.app_name == 'referrals' %} hx-history="false"{% endif %} class="lg:border lg:border-stone-200 lg:m-2.5 bg-white lg:rounded-xl flex-1 p-3 sm:p-4 lg:p-6 overflow-y-auto flex flex-col">
+            <main{% if request.resolver_match.view_name == 'dashboard' or request.resolver_match.app_name == 'member_ops' or request.resolver_match.app_name == 'referrals' %} hx-history="false"{% endif %} class="sq-main-pane lg:border lg:border-stone-200 lg:m-2.5 bg-white lg:rounded-2xl flex-1 p-4 sm:p-5 lg:p-6 overflow-y-auto flex flex-col">
                 {% block page_header %}{% endblock %}
                 {% if messages %}
                 <div class="mb-4 space-y-2">

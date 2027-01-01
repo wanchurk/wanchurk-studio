@@ -36,8 +36,8 @@
             .sidebar-collapsed #workspace-picker { width: 14rem; right: auto; }
         }
         /* Initial sidebar width - applied before Alpine loads */
-        .sidebar-initial { width: 240px; }
-        html.sidebar-is-collapsed .sidebar-initial { width: 60px; }
+        .sidebar-initial { width: 248px; }
+        html.sidebar-is-collapsed .sidebar-initial { width: 64px; }
         html.sidebar-is-collapsed .sidebar-initial .sidebar-nav-item { justify-content: center; padding: 8px; gap: 0; }
         html.sidebar-is-collapsed .sidebar-initial .sidebar-nav-label,
         html.sidebar-is-collapsed .sidebar-initial .sidebar-section-label,
@@ -63,10 +63,10 @@
                 top: 0; bottom: 0; left: 0;
                 transform: translateX(-100%);
                 z-index: 40;
-                width: 240px !important;
+                width: 248px !important;
             }
             /* On mobile, never show collapsed state pre-Alpine */
-            html.sidebar-is-collapsed .sidebar-initial { width: 240px !important; }
+            html.sidebar-is-collapsed .sidebar-initial { width: 248px !important; }
         }
 
         /* Idea modal styles (shared with create_landing) */
@@ -77,8 +77,9 @@
             z-index: 200;
         }
         .idea-modal {
-            background: white; border-radius: 16px; width: 100%; max-width: 640px;
-            box-shadow: 0 20px 60px rgba(0,0,0,0.15);
+            background: var(--surface-0); border-radius: 16px; width: 100%; max-width: 640px;
+            border: 1px solid var(--border);
+            box-shadow: var(--shadow-popover, 0 20px 60px rgba(0,0,0,0.15));
             display: flex; flex-direction: column; max-height: calc(100vh - 80px); position: relative;
             margin: 0 1rem;
         }

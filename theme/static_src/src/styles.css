@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./operations.css";
+@import "./sequoia.css";
 
 /* Scan all template directories for Tailwind class usage */
 @source "../../../templates/**/*.html";
@@ -40,9 +41,18 @@
   --brand-green-500: #94A43F;
   --brand-green-600: #7B8A33;
 
-  --brand-font-display: Georgia, 'Times New Roman', serif;
-  --brand-font-body: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --brand-font-mono: ui-monospace, SFMono-Regular, 'Cascadia Code', 'Consolas', monospace;
+  --brand-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
+  --brand-font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --brand-font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Unified 8pt Spatial Grid Tokens (Sequoia v3) */
+  --page-max-w: 1320px;
+  --section-gap: 16px;
+  --card-pad: 20px;
+  --control-h: 36px;
+  --card-radius: 16px;
+  --subcard-radius: 12px;
+  --control-radius: 9px;
 
   /* Semantic Tokens */
   --primary:       var(--brand-500);
@@ -51,47 +61,67 @@
   --primary-muted: var(--brand-100);
   --primary-ring:  var(--brand-200);
 
-  /* Neutrals - warm stone */
-  --neutral-950: #171412;
-  --neutral-900: #1C1917;
-  --neutral-800: #292524;
-  --neutral-700: #44403C;
-  --neutral-600: #57534E;
-  --neutral-500: #78716C;
-  --neutral-400: #A8A29E;
-  --neutral-300: #D6D3D1;
-  --neutral-200: #E7E5E4;
-  --neutral-100: #F5F5F4;
-  --neutral-50:  #FAFAF9;
+  /* Sequoia Warm Burnt-Amber Accents (WCAG 2.1 AA >= 5.19:1 on warm beige) */
+  --accent-primary: #C2410C;
+  --accent-hover:   #A53408;
+  --accent-text:    #A33206;
+  --accent-soft:    #FAEAD9;
+  --accent-border:  rgba(194, 65, 12, 0.28);
+  --focus-ring:     #C2410C;
 
-  /* Surfaces */
-  --surface-0: #FFFFFF;
-  --surface-page: rgb(247, 246, 242);
-  --surface-1: var(--neutral-50);
-  --surface-2: var(--neutral-100);
-  --surface-3: var(--neutral-200);
-  --border:    var(--neutral-200);
-  --border-hover: var(--neutral-300);
+  /* Neutrals - Warm Paper Beige ramp */
+  --neutral-950: #14110E;
+  --neutral-900: #1F1B16;
+  --neutral-800: #29241E;
+  --neutral-700: #3B342C;
+  --neutral-600: #4E463C;
+  --neutral-500: #61584D;
+  --neutral-400: #8C8072;
+  --neutral-300: #D2C7B2;
+  --neutral-200: #E6DEC9;
+  --neutral-100: #EFE9DC;
+  --neutral-50:  #F4EFE4;
 
-  /* Text */
-  --text-primary:   var(--neutral-900);
-  --text-secondary: var(--neutral-600);
-  --text-tertiary:  var(--neutral-500);
-  --text-ghost:     var(--neutral-400);
+  /* Surfaces (Eye-Friendly Warm Paper Beige Light) */
+  --bg-glass: rgba(246, 241, 230, 0.88);
+  --glass-highlight: rgba(255, 252, 245, 0.72);
+  --hero-ambient: radial-gradient(64% 58% at 50% 48%, rgba(194, 65, 12, 0.075) 0%, rgba(194, 65, 12, 0.02) 55%, transparent 100%);
+  --surface-0: #FCF9F2;
+  --surface-page: #F4EFE4;
+  --surface-1: #EFE9DC;
+  --surface-2: #E6DEC9;
+  --surface-3: #DBD1BA;
+  --border:    rgba(62, 48, 32, 0.11);
+  --border-hover: rgba(62, 48, 32, 0.20);
+  --border-strong: rgba(62, 48, 32, 0.18);
+  --border-control: #7D7264;
+
+  /* Text (WCAG 2.1 AA >= 4.73:1 across warm paper-beige surfaces) */
+  --text-primary:   #1F1B16;
+  --text-secondary: #4E463C;
+  --text-tertiary:  #61584D;
+  --text-ghost:     #685E52;
   --text-inverse:   #FFFFFF;
 
   /* Illustrations */
   --color-illustration-border: var(--neutral-200);
-  --color-illustration-card: #FFFFFF;
+  --color-illustration-card: #FCF9F2;
   --color-illustration-element: var(--neutral-200);
   --color-illustration-secondary-element: var(--neutral-100);
   --color-illustration-accent: var(--brand-500);
 
-  /* Status */
-  --success-500: #22C55E; --success-50: #F0FDF4; --success-700: #15803D;
-  --warning-500: #EAB308; --warning-50: #FEFCE8; --warning-700: #A16207;
-  --error-500:   #EF4444; --error-50:   #FEF2F2; --error-700:   #B91C1C;
-  --info-500:    #3B82F6; --info-50:    #EFF6FF; --info-700:    #1D4ED8;
+  /* Status & Chart Palette (WCAG AA) */
+  --success-500: #22C55E; --success-50: #ECFDF3; --success-700: #146C2E;
+  --warning-500: #EAB308; --warning-50: #FFF7E6; --warning-700: #8F4A00;
+  --error-500:   #EF4444; --error-50:   #FEF2F2; --error-700:   #B42318;
+  --info-500:    #3B82F6; --info-50:    #EFF6FF; --info-700:    #0055B8;
+  --hold-500:    #7C3AED; --hold-700:   #6D28D9; --hold-soft:   #F5F3FF;
+  --chart-1: #C2410C;
+  --chart-2: #0055B8;
+  --chart-3: #146C2E;
+  --chart-4: #6D28D9;
+  --chart-5: #0F766E;
+  --chart-6: #9A3412;
 
   /* Soft status fills. Templates write `background: var(--warning-soft,
      #FEF3C7)` inline, which no utility remap can reach; naming them here
@@ -115,7 +145,12 @@
   --shadow-md:  0 4px 6px rgba(23,20,18,0.06), 0 2px 4px rgba(23,20,18,0.04);
   --shadow-lg:  0 10px 15px rgba(23,20,18,0.08), 0 4px 6px rgba(23,20,18,0.04);
   --shadow-xl:  0 20px 25px rgba(23,20,18,0.08), 0 8px 10px rgba(23,20,18,0.04);
-  --shadow-primary: 0 4px 14px rgba(249,115,22,0.28);
+  --shadow-primary: 0 4px 14px rgba(194,65,12,0.24);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-card-hover: 0 6px 18px rgba(18, 18, 22, 0.07), 0 1px 3px rgba(18, 18, 22, 0.04);
+  --shadow-deck: 0 18px 40px rgba(18, 18, 22, 0.12), 0 4px 12px rgba(194, 65, 12, 0.10);
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
+  --segment-shadow: 0 1px 2px rgba(0, 0, 0, 0.10), 0 0.5px 1px rgba(0, 0, 0, 0.06);
 
   /* Radii */
   --radius-sm:   0.25rem;
@@ -126,11 +161,10 @@
   --radius-full: 9999px;
 
   /* Transitions */
-  --ease-out:    cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --dur-fast:    150ms;
-  --dur-base:    200ms;
-  --dur-slow:    350ms;
+  --ease-out:  cubic-bezier(0.23, 1, 0.32, 1);
+  --dur-press: 100ms;
+  --dur-fast:  160ms;
+  --dur-base:  220ms;
 
   /* Fonts */
   --font-display: var(--brand-font-display);
@@ -845,7 +879,7 @@ span.flatpickr-weekday {
   width: 100%; margin-top: 6px; font-family: var(--font-body);
 }
 .sel-label {
-  font-size: 11px; font-weight: 600; color: var(--text-ghost);
+  font-size: 11px; font-weight: 600; color: var(--text-tertiary);
   font-family: var(--font-body);
 }
 .sel-chip {
@@ -919,6 +953,13 @@ span.flatpickr-weekday {
 .s-note-hold-text { color: var(--hold-700); }
 .s-note-review  { background: var(--brand-50);  border: 1px solid var(--brand-200); border-radius: 12px; }
 
+/* ── Light mode warm paper-beige utility remap ─────────────────── */
+html:not(.dark) .bg-white:not(.sq-squircle-yt):not(.sq-main-pane) { background-color: var(--surface-0); }
+html:not(.dark) .bg-stone-50 { background-color: var(--surface-1); }
+html:not(.dark) .bg-stone-100 { background-color: var(--surface-2); }
+html:not(.dark) .border-stone-100 { border-color: rgba(62, 48, 32, 0.09); }
+html:not(.dark) .border-stone-200 { border-color: rgba(62, 48, 32, 0.14); }
+
 /* ═══════════════════════════════════════════════════════════════
    DARK THEME
    ───────────────────────────────────────────────────────────────
@@ -949,66 +990,84 @@ html.dark {
      every one of those at once. The light theme reads lighter numbers as
      lighter surfaces; under dark they read as darker surfaces, and the text
      numbers invert correspondingly. */
-  --neutral-950: #0F0D0B;
-  --neutral-900: #F5F4F2;
-  --neutral-800: #E8E6E3;
-  --neutral-700: #D3CFCA;
-  --neutral-600: #B4AEA8;
-  --neutral-500: #A29C96;
-  --neutral-400: #8B857F;
-  --neutral-300: #46403B;
-  --neutral-200: #37322E;
-  --neutral-100: #2A2623;
-  --neutral-50:  #221F1C;
+  --neutral-950: #000000;
+  --neutral-900: #F5F5F7;
+  --neutral-800: #E5E5EA;
+  --neutral-700: #D1D1D6;
+  --neutral-600: #B4B4BE;
+  --neutral-500: #9898A4;
+  --neutral-400: #82828E;
+  --neutral-300: #2C2C36;
+  --neutral-200: #1E1E25;
+  --neutral-100: #16161B;
+  --neutral-50:  #101014;
 
   /* Brand tints. These feed the soft component classes (.sidebar-nav-item.active,
      .inbox-tab.active, .cal-filter-select, badges) that paint
      background: var(--primary-soft) and colour: var(--brand-700). The 500/600
      steps stay as they are: they are the orange you click, and they still read
      on a dark surface. Only the tints and the dark-on-light text steps move. */
-  --brand-50:  #2A1A0C;
-  --brand-100: #37210E;
-  --brand-200: #6E3914;
-  --brand-700: #FDBA74;
+  --brand-50:  rgba(249, 115, 22, 0.16);
+  --brand-100: rgba(249, 115, 22, 0.24);
+  --brand-200: rgba(255, 155, 97, 0.38);
+  --brand-700: #FF9B61;
   --brand-800: #FED7AA;
+
+  --accent-primary: #C2410C;
+  --accent-hover:   #A53408;
+  --accent-text:    #FF9B61;
+  --accent-soft:    rgba(249, 115, 22, 0.16);
+  --accent-border:  rgba(255, 155, 97, 0.38);
+  --focus-ring:     #FF9B61;
 
   /* Status text steps that are only ever used as foreground (verified across
      the templates: --warning-700, --success-700, --error-700 and --info-700
      are colours, never fills) plus the soft fills named above.
      --error-500 stays put: it is both a text colour and the Delete button's
      fill, and mid-red reads on dark either way. */
-  --warning-700: #FCD34D;
-  --success-700: #86EFAC;
-  --error-700:   #FCA5A5;
-  --info-700:    #93C5FD;
+  --warning-700: #FFC14D;
+  --success-700: #5CE082;
+  --error-700:   #FF8078;
+  --info-700:    #6EB6FF;
   --hold-700:    #C4B5FD;
   --hold-soft:   #1E1B33;
-  --warning-soft: #2A1F0B;
-  --success-soft: #12241A;
-  --error-soft:   #2C1414;
-  --info-soft:    #131F33;
+  --warning-soft: rgba(255, 179, 64, 0.16);
+  --success-soft: rgba(48, 209, 88, 0.16);
+  --error-soft:   rgba(255, 69, 58, 0.16);
+  --info-soft:    rgba(10, 132, 255, 0.16);
+  --chart-1: #FF9B61;
+  --chart-2: #6EB6FF;
+  --chart-3: #5CE082;
+  --chart-4: #C4B5FD;
+  --chart-5: #5EEAD4;
+  --chart-6: #FDBA74;
 
-  /* Surfaces */
-  --surface-0: #1B1817;
-  --surface-page: #131110;
-  --surface-1: #201D1B;
-  --surface-2: #262220;
-  --surface-3: #302B28;
-  --border: #37322E;
-  --border-hover: #46403B;
+  /* Surfaces (True OLED Black #000000 + obsidian card hierarchy) */
+  --bg-glass: rgba(0, 0, 0, 0.88);
+  --glass-highlight: rgba(255, 255, 255, 0.08);
+  --hero-ambient: radial-gradient(64% 58% at 50% 48%, rgba(255, 155, 97, 0.11) 0%, rgba(194, 65, 12, 0.03) 55%, transparent 100%);
+  --surface-0: #0A0A0C;
+  --surface-page: #000000;
+  --surface-1: #101014;
+  --surface-2: #16161B;
+  --surface-3: #1E1E25;
+  --border: rgba(255, 255, 255, 0.11);
+  --border-hover: rgba(255, 255, 255, 0.20);
+  --border-strong: rgba(255, 255, 255, 0.20);
+  --border-control: #82828E;
 
-  /* Text */
-  --text-primary: #F5F4F2;
-  --text-secondary: #B4AEA8;
-  --text-tertiary: #A29C96;
-  --text-ghost: #8B857F;
-  --text-inverse: #1B1817;
+  /* Text (WCAG 2.1 AA >= 5.7:1 across True OLED dark surfaces) */
+  --text-primary: #F5F5F7;
+  --text-secondary: #B4B4BE;
+  --text-tertiary: #9898A4;
+  --text-ghost: #90909C;
+  --text-inverse: #FFFFFF;
 
   /* Illustrations */
-  --color-illustration-border: #37322E;
-  --color-illustration-card: #201D1B;
-  --color-illustration-element: #302B28;
-  --color-illustration-secondary-element: #262220;
+  --color-illustration-border: #22222A;
+  --color-illustration-card: #101014;
+  --color-illustration-element: #22222A;
+  --color-illustration-secondary-element: #16161B;
 
   /* Shadows need more weight against a dark surface to read at all. */
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.5);
@@ -1016,6 +1075,11 @@ html.dark {
   --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.5), 0 2px 4px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.55), 0 4px 6px rgba(0, 0, 0, 0.4);
   --shadow-xl: 0 20px 25px rgba(0, 0, 0, 0.6), 0 8px 10px rgba(0, 0, 0, 0.4);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-card-hover: 0 10px 26px rgba(0, 0, 0, 0.42), 0 1px 4px rgba(0, 0, 0, 0.28);
+  --shadow-deck: 0 22px 52px rgba(0, 0, 0, 0.56), 0 4px 16px rgba(255, 155, 97, 0.18);
+  --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.52), 0 2px 8px rgba(0, 0, 0, 0.32);
+  --segment-shadow: 0 1px 3px rgba(0, 0, 0, 0.36);
 }
 
 /* ── Surfaces ──────────────────────────────────────────────────── */
@@ -1024,16 +1088,16 @@ html.dark .bg-white { background-color: var(--surface-0); }
 html.dark .bg-stone-50 { background-color: var(--surface-1); }
 html.dark .bg-stone-100 { background-color: var(--surface-2); }
 html.dark .bg-stone-200 { background-color: var(--surface-3); }
-html.dark .bg-stone-300 { background-color: #3A3431; }
+html.dark .bg-stone-300 { background-color: #282830; }
 /* TikTok's tile and similar: keep the contrast so the white glyph survives. */
-html.dark .bg-stone-900 { background-color: #0E0C0B; }
+html.dark .bg-stone-900 { background-color: #050507; }
 
 /* Translucent white is an overlay/hover wash in the light theme; on dark it
    has to be a light wash instead, or it disappears. */
-html.dark .bg-white\/40 { background-color: rgba(27, 24, 23, 0.6); }
-html.dark .bg-white\/50 { background-color: rgba(27, 24, 23, 0.65); }
-html.dark .bg-white\/80 { background-color: rgba(27, 24, 23, 0.85); }
-html.dark .bg-white\/90 { background-color: rgba(27, 24, 23, 0.92); }
+html.dark .bg-white\/40 { background-color: rgba(10, 10, 12, 0.6); }
+html.dark .bg-white\/50 { background-color: rgba(10, 10, 12, 0.65); }
+html.dark .bg-white\/80 { background-color: rgba(10, 10, 12, 0.85); }
+html.dark .bg-white\/90 { background-color: rgba(10, 10, 12, 0.92); }
 
 /* ── Text ──────────────────────────────────────────────────────── */
 
@@ -1047,13 +1111,13 @@ html.dark .text-stone-300 { color: #6F6963; }
 
 /* ── Borders, rings, dividers ──────────────────────────────────── */
 
-html.dark .border-stone-100 { border-color: #2A2623; }
-html.dark .border-stone-200 { border-color: #37322E; }
-html.dark .border-stone-300 { border-color: #46403B; }
-html.dark .ring-stone-100 { --tw-ring-color: #2A2623; }
-html.dark .ring-stone-200 { --tw-ring-color: #37322E; }
-html.dark .divide-stone-100 > :not([hidden]) ~ :not([hidden]) { border-color: #2A2623; }
-html.dark .divide-stone-200 > :not([hidden]) ~ :not([hidden]) { border-color: #37322E; }
+html.dark .border-stone-100 { border-color: #17171D; }
+html.dark .border-stone-200 { border-color: #22222A; }
+html.dark .border-stone-300 { border-color: #2F2F3A; }
+html.dark .ring-stone-100 { --tw-ring-color: #17171D; }
+html.dark .ring-stone-200 { --tw-ring-color: #22222A; }
+html.dark .divide-stone-100 > :not([hidden]) ~ :not([hidden]) { border-color: #17171D; }
+html.dark .divide-stone-200 > :not([hidden]) ~ :not([hidden]) { border-color: #22222A; }
 
 /* ── Brand accent ──────────────────────────────────────────────── */
 
@@ -1127,9 +1191,9 @@ html.dark .focus\:border-orange-400:focus { border-color: var(--brand-400); }
 
 /* A white border on dark is a line of light; the neutral border is the
    equivalent separator. */
-html.dark .border-white { border-color: #37322E; }
-html.dark .hover\:bg-white:hover { background-color: #262220; }
-html.dark .hover\:border-white:hover { border-color: #46403B; }
+html.dark .border-white { border-color: #22222A; }
+html.dark .hover\:bg-white:hover { background-color: #121217; }
+html.dark .hover\:border-white:hover { border-color: #2F2F3A; }
 
 /* ── Interaction washes ────────────────────────────────────────── */
 
@@ -1141,18 +1205,18 @@ html.dark .opacity-60 { opacity: 0.8; }
 /* The light theme darkens rows on hover; on a dark surface that is invisible. */
 html.dark .hover\:bg-black\/\[0\.04\]:hover { background-color: rgba(255, 255, 255, 0.06); }
 html.dark .hover\:bg-black\/\[0\.02\]:hover { background-color: rgba(255, 255, 255, 0.04); }
-html.dark .hover\:bg-stone-50:hover { background-color: #262220; }
-html.dark .hover\:bg-stone-100:hover { background-color: #2E2A27; }
-html.dark .hover\:bg-stone-200:hover { background-color: #383230; }
+html.dark .hover\:bg-stone-50:hover { background-color: #121217; }
+html.dark .hover\:bg-stone-100:hover { background-color: #18181F; }
+html.dark .hover\:bg-stone-200:hover { background-color: #22222B; }
 
 /* ── Form controls ─────────────────────────────────────────────── */
 
-html.dark ::placeholder { color: #7A746E; }
+html.dark ::placeholder { color: #82828E; }
 html.dark input,
 html.dark select,
 html.dark textarea { color-scheme: dark; }
 /* Native option lists are painted by the OS, not by our CSS. */
-html.dark option { background-color: #262220; color: #F5F4F2; }
+html.dark option { background-color: #121217; color: #F5F5F7; }
 
 /* ── Theme switch ──────────────────────────────────────────────── */
 

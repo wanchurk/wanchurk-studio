@@ -1,11 +1,11 @@
 {% load i18n %}
             <!-- Organization footer -->
-            <div class="sidebar-org-footer shrink-0 border-t border-stone-100 relative px-3 py-3" x-data="{ orgMenuOpen: false }"
-                 :class="sidebarIsRail ? 'px-2 py-2' : 'px-3 py-3'">
+            <div class="sidebar-org-footer shrink-0 border-t border-stone-100 relative px-3 py-2.5" x-data="{ orgMenuOpen: false }"
+                 :class="sidebarIsRail ? 'px-2 py-2' : 'px-3 py-2.5'">
                 <!-- Expanded: single row with org button + collapse toggle -->
                 <div class="sidebar-org-expanded flex items-center gap-1" x-show="!sidebarIsRail">
                     <button @click="orgMenuOpen = !orgMenuOpen"
-                            class="flex-1 flex items-center gap-2 px-1 py-1 rounded-lg hover:bg-black/[0.04] transition-colors cursor-pointer min-w-0">
+                            class="sq-pressable flex-1 flex items-center gap-2 px-1.5 py-1.5 rounded-[9px] hover:bg-black/[0.04] transition-colors cursor-pointer min-w-0">
                         {% if user.avatar %}
                         <img src="{{ user.avatar.url }}" alt="" class="w-8 h-8 rounded-full object-cover flex-shrink-0">
                         {% else %}
@@ -49,7 +49,7 @@
                      x-transition:leave="transition ease-in duration-75"
                      x-transition:leave-start="opacity-100 scale-100"
                      x-transition:leave-end="opacity-0 scale-95"
-                     class="absolute bottom-full left-3 right-3 mb-2 bg-white rounded-xl shadow-lg ring-1 ring-stone-200 z-50 overflow-hidden">
+                     class="absolute bottom-full left-3 right-3 mb-2 bg-white rounded-2xl shadow-lg ring-1 ring-stone-200 z-50 overflow-hidden">
 
                     <!-- User info -->
                     <div class="px-4 pt-4 pb-3">

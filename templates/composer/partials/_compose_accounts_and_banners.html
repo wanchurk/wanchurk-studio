@@ -1,5 +1,6 @@
 {% load i18n %}
-                <!-- Platform account pills -->
+                <!-- Platform account pills (Sequoia card container) -->
+                <div class="composer-card">
                 <div class="flex items-center gap-2 flex-wrap">
                     {% if social_accounts and not post_is_readonly %}
                     {% include "components/_picker_controls.html" with group="composer-accounts" selected="selectedAccounts" apply="setAccounts" only %}
@@ -12,17 +13,17 @@
                                 <button type="button" class="sel-chip-main" x-text="group.name"
                                         :aria-pressed="group.account_ids.length && group.account_ids.every(id => selectedAccounts.includes(id)) ? 'true' : 'false'"
                                         @click="toggleAccountGroup(group.account_ids)"></button>
-                                <button type="button" class="sel-chip-del" :title="gettext('Delete group')"
+                                <button type="button" class="sel-chip-del" title="{% if ui_is_zh %}删除分组{% else %}Delete group{% endif %}"
                                         @click="removeAccountGroup(group.id)">×</button>
                             </span>
                         </template>
                         <span class="sel-new">
                             <span class="sel-new-plus" aria-hidden="true">+</span>
                             <input type="text" class="sel-new-input" x-model="groupName" maxlength="80"
-                                   :placeholder="gettext('Name this group from the selected accounts')"
+                                   placeholder="{% if ui_is_zh %}为所选账号命名分组{% else %}Name this group from the selected accounts{% endif %}"
                                    @keydown.enter.prevent="createAccountGroup()">
                             <button type="button" class="sel-btn" :disabled="!groupName.trim() || !selectedAccounts.length || groupBusy"
-                                    @click="createAccountGroup()" x-text="gettext('Save group')"></button>
+                                    @click="createAccountGroup()">{% if ui_is_zh %}保存分组{% else %}Save group{% endif %}</button>
                         </span>
                         <span x-show="groupError" x-cloak class="sel-error" x-text="groupError"></span>
                     </div>
@@ -50,14 +51,18 @@
                         <div class="relative flex-shrink-0">
                             {% if account.avatar_url %}
                             <img src="{{ account.avatar_url }}" alt="{{ account.account_name|default:account.account_handle }}" class="w-7 h-7 rounded-full object-cover">
-                            {% else %}
-                            <div class="w-7 h-7 rounded-full bg-stone-100 flex items-center justify-center text-stone-400">
-                                {% if account.platform == "youtube" %}<span class="text-xs font-semibold">{{ account.account_name|default:account.account_handle|make_list|first|upper }}</span>{% else %}{% include "partials/_platform_icon.html" with platform=account.platform size="sm" %}{% endif %}
-                            </div>
-                            {% endif %}
                             {% if account.platform != "youtube" %}<div class="absolute -bottom-0.5 -right-0.5 w-4 h-4 bg-white rounded-full flex items-center justify-center">
                                 {% include "partials/_platform_icon.html" with platform=account.platform size="sm" %}
                             </div>{% endif %}
+                            {% else %}
+                            {% if account.platform == "youtube" %}
+                            <div class="w-7 h-7 rounded-full bg-stone-100 flex items-center justify-center text-stone-500">
+                                <span class="text-xs font-semibold">{{ account.account_name|default:account.account_handle|make_list|first|upper }}</span>
+                            </div>
+                            {% else %}
+                            {% include "partials/_platform_squircle.html" with platform=account.platform size="sm" %}
+                            {% endif %}
+                            {% endif %}
                         </div>
                         <span class="text-sm font-medium text-stone-700 truncate">{{ account.account_name|default:account.account_handle }}{% if account.platform == "youtube" %} <small>YouTube</small>{% endif %}</span>
                     </button>
@@ -88,6 +93,7 @@
                               x-text="gettext('Mixed — choosing one applies to every selected Page')"></span>
                     </div>
                     {% endif %}
+                </div>
                 </div>
 
                 {% if failed_platform_posts %}

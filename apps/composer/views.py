@@ -65,14 +65,7 @@ from .views_helpers import (
     _youtube_commit_error,
 )
 from .views_media_attach import _asset_in_use
-from .views_post_actions import (
-    autosave,
-    clone_post_view,
-    drafts_list,
-    post_delete,
-    preview,
-    transition_platform_post,
-)
+from .views_post_actions import preview
 from .views_unsplash import UNSPLASH_MAX_IMPORT
 
 __all__ = [
@@ -82,16 +75,11 @@ __all__ = [
     "_composer_media_types",
     "_save_version",
     "_validate_rss_url",
-    "autosave",
-    "clone_post_view",
     "compose",
-    "drafts_list",
     "httpx",
-    "post_delete",
     "preview",
     "require_publishable",
     "save_post",
-    "transition_platform_post",
 ]
 
 
